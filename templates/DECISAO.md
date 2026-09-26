@@ -1,0 +1,25 @@
+# TEMPLATE — DECISÃO
+
+## QUESTÃO
+
+## OBJETIVO
+
+## RESTRIÇÕES
+
+## OPÇÕES
+
+## EVIDÊNCIAS
+
+## VANTAGENS
+
+## DESVANTAGENS
+
+## INCERTEZAS
+
+## IMPACTOS
+
+## DECISÃO HUMANA
+
+## PRÓXIMA AÇÃO
+
+## DATA DE REVISÃO (se aplicável)
