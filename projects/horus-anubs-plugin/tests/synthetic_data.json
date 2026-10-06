@@ -1,0 +1,16 @@
+{
+  "timeline": {
+    "data_classification": "synthetic",
+    "events": [
+      {"date": "2026-01-15", "domain": "laboratory", "event": "Synthetic biomarker", "result": "42", "unit": "U/L", "source": "synthetic-lab", "evidence_type": "original_result", "confidence": "high"},
+      {"date": "2025-12-01", "domain": "medication", "event": "Synthetic treatment start", "source": "synthetic-record", "evidence_type": "original_result", "confidence": "high"}
+    ]
+  },
+  "host": {
+    "data_classification": "synthetic",
+    "variants": [
+      {"rsid": "rs429358", "genotype": "CT", "gene": "APOE", "source": "synthetic-array"},
+      {"rsid": "rs7412", "genotype": "CC", "gene": "APOE", "source": "synthetic-array"}
+    ]
+  }
+}
