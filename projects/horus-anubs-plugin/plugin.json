@@ -1,0 +1,27 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "horus-anubs",
+  "version": "0.1.0",
+  "description": "Clinical, genomic and HIV research workbench. v0.1 is read-only/sandbox and blocks real clinical/genomic data in personal-data tools.",
+  "author": { "name": "Edmilson dos Santos Almeida" },
+  "repository": "https://github.com/edmilsonalmeida-ai/general-comandante",
+  "keywords": ["health", "genomics", "HIV", "clinical-trials", "research"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "HÓRUS ANUBS",
+        "shortDescription": "Clinical & genomic research",
+        "longDescription": "Personal research workbench for longitudinal health structure, host-genome reference checks, official clinical-trial retrieval and scientific-evidence discovery. v0.1 is a sandbox.",
+        "developerName": "Edmilson dos Santos Almeida",
+        "category": "Health",
+        "capabilities": ["Clinical timeline normalization", "Host variant reference lookup", "Clinical trial search", "PubMed evidence search", "NGS bridge status"],
+        "defaultPrompt": [
+          "Use HÓRUS to search official HIV cure/remission trials in Brazil.",
+          "Use HÓRUS Evidence to find recent PubMed studies about HIV reservoirs.",
+          "Show the HÓRUS NGS bridge status."
+        ]
+      },
+      "onboardingSkill": "./skills/get-started/SKILL.md"
+    }
+  }
+}
