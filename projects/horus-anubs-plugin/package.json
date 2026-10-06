@@ -1,0 +1,16 @@
+{
+  "name": "horus-anubs-workbench",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "HÓRUS ANUBS Clinical & Genomic Workbench v0.1 sandbox MCP server",
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.20.2",
+    "zod": "^3.25.76"
+  }
+}
