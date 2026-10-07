@@ -10,6 +10,53 @@ const syntheticOnly = value => {
   if (value !== "synthetic") throw new Error("HÓRUS v0.1 is SANDBOX_ONLY. Real clinical/genomic data are blocked until private authentication and encrypted storage exist.");
 };
 
+const provenanceSchema = z.object({
+  source: z.string().optional(),
+  retrieved_at: z.string().optional(),
+  request_url: z.string().optional(),
+  method: z.string().optional(),
+  version: z.string().optional()
+});
+
+const timelineOutputSchema = {
+  mode: z.literal("SANDBOX_ONLY"),
+  stored: z.boolean(),
+  normalized: z.array(z.record(z.any())),
+  invalid_dates: z.array(z.string()),
+  provenance: provenanceSchema,
+  confidence: z.string()
+};
+
+const hostOutputSchema = {
+  mode: z.literal("SANDBOX_ONLY"),
+  stored: z.boolean(),
+  results: z.array(z.record(z.any())),
+  provenance: provenanceSchema,
+  confidence: z.string()
+};
+
+const trialsOutputSchema = {
+  studies: z.array(z.record(z.any())),
+  provenance: provenanceSchema,
+  interpretation_limits: z.array(z.string()),
+  confidence: z.string()
+};
+
+const evidenceOutputSchema = {
+  query: z.string(),
+  articles: z.array(z.record(z.any())),
+  provenance: provenanceSchema,
+  evidence_note: z.string().optional(),
+  confidence: z.string().optional()
+};
+
+const ngsOutputSchema = {
+  status: z.string(),
+  accepted_real_files: z.boolean(),
+  planned_inputs: z.array(z.string()),
+  planned_controls: z.array(z.string())
+};
+
 function buildServer() {
   const server = new McpServer(
     { name: NAME, version: VERSION },
@@ -18,7 +65,7 @@ function buildServer() {
 
   server.registerTool("horus.timeline", {
     title: "HÓRUS Timeline",
-    description: "Normalize/sort SYNTHETIC longitudinal clinical events. Stores nothing.",
+    description: "Normalize and sort explicitly synthetic longitudinal clinical events. Stores nothing. Do not send real health data in v0.1; the server cannot reliably detect mislabeled real values.",
     inputSchema: {
       data_classification: z.literal("synthetic"),
       events: z.array(z.object({
@@ -28,6 +75,7 @@ function buildServer() {
         confidence: z.enum(["high","moderate","low","unknown"]).default("unknown")
       })).min(1).max(200)
     },
+    outputSchema: timelineOutputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   }, async ({ data_classification, events }) => {
     syntheticOnly(data_classification);
@@ -43,7 +91,7 @@ function buildServer() {
 
   server.registerTool("horus.host", {
     title: "HÓRUS Host Genome",
-    description: "Validate SYNTHETIC rsIDs against public NCBI RefSNP metadata. No clinical interpretation.",
+    description: "Look up explicitly synthetic rsIDs in public NCBI RefSNP metadata. No disease-risk or pharmacogenomic interpretation. Do not send real genomic data in v0.1.",
     inputSchema: {
       data_classification: z.literal("synthetic"),
       variants: z.array(z.object({
@@ -51,6 +99,7 @@ function buildServer() {
         gene:z.string().optional(), source:z.string().optional()
       })).min(1).max(20)
     },
+    outputSchema: hostOutputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
   }, async ({ data_classification, variants }) => {
     syntheticOnly(data_classification);
@@ -85,6 +134,7 @@ function buildServer() {
       query:z.string().min(2).max(300).optional(),
       page_size:z.number().int().min(1).max(10).default(5)
     },
+    outputSchema: trialsOutputSchema,
     annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true}
   }, async ({nct_id,query,page_size=5})=>{
     if(!nct_id&&!query) throw new Error("Provide nct_id or query.");
@@ -122,13 +172,14 @@ function buildServer() {
     title:"HÓRUS Evidence",
     description:"Search PubMed via NCBI E-utilities and return bibliographic metadata.",
     inputSchema:{query:z.string().min(2).max(500),limit:z.number().int().min(1).max(10).default(5)},
+    outputSchema: evidenceOutputSchema,
     annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true}
   }, async ({query,limit=5})=>{
     const sp=new URLSearchParams({db:"pubmed",term:query,retmode:"json",retmax:String(limit),sort:"date",tool:"horus_anubs_v0_1"});
     const sr=await fetch(`https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?${sp}`);
     if(!sr.ok) throw new Error(`PubMed search returned HTTP ${sr.status}`);
     const sj=await sr.json(), ids=sj?.esearchresult?.idlist||[];
-    if(!ids.length) return reply("No PubMed records found.",{query,articles:[],provenance:{source:"NCBI PubMed E-utilities",retrieved_at:new Date().toISOString()}});
+    if(!ids.length) return reply("No PubMed records found.",{query,articles:[],provenance:{source:"NCBI PubMed E-utilities",retrieved_at:new Date().toISOString()},evidence_note:"Metadata only; evidence strength requires reading/appraising the full study.",confidence:"high_for_bibliographic_search"});
     const qp=new URLSearchParams({db:"pubmed",id:ids.join(","),retmode:"json",tool:"horus_anubs_v0_1"});
     const rr=await fetch(`https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?${qp}`);
     if(!rr.ok) throw new Error(`PubMed summary returned HTTP ${rr.status}`);
@@ -140,7 +191,8 @@ function buildServer() {
     }});
     return reply(`Retrieved ${articles.length} PubMed record(s).`,{
       query,articles,provenance:{source:"NCBI PubMed E-utilities",retrieved_at:new Date().toISOString(),method:"esearch + esummary"},
-      evidence_note:"Metadata only; evidence strength requires reading/appraising the full study."
+      evidence_note:"Metadata only; evidence strength requires reading/appraising the full study.",
+      confidence:"high_for_bibliographic_metadata"
     });
   });
 
@@ -148,6 +200,7 @@ function buildServer() {
     title:"HÓRUS NGS Bridge Status",
     description:"Describe future NGS bridge. Real genomic files are disabled in v0.1.",
     inputSchema:{},
+    outputSchema: ngsOutputSchema,
     annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}
   }, async()=>reply("NGS bridge scaffolded; real files disabled in v0.1.",{
     status:"SCAFFOLDED_NOT_CONNECTED",accepted_real_files:false,
