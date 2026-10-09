@@ -1,0 +1,16 @@
+{
+  "tested_at": "2026-10-09T01:59:57.915Z",
+  "version": "0.2.0-alpha.1",
+  "scope": "local_synthetic_foundation",
+  "node": "v24.19.0",
+  "command": "npm test",
+  "tests": 14,
+  "pass": 14,
+  "fail": 0,
+  "production_identity_adapter_tested": false,
+  "persistent_vault_implemented": false,
+  "ngs_analysis_implemented": false,
+  "real_data_accepted": false,
+  "site_changed": false,
+  "coordia_changed": false
+}

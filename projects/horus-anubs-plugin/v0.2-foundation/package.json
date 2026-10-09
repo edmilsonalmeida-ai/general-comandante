@@ -1,0 +1,13 @@
+{
+  "name": "horus-anubs-v02-foundation",
+  "version": "0.2.0-alpha.1",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test tests/security.test.mjs"
+  },
+  "dependencies": {}
+}

@@ -52,3 +52,10 @@ recomendação de interrupção de TARV fora de protocolo aprovado e supervision
 ## Correção validada
 RefSNP: rota pública /variation/v0/refsnp/ substituiu a antiga rota /beta/ que retornava 404.
 Histórico de testes preservado; resultados finais estão identificados explicitamente.
+
+
+## Evolução v0.2
+A fundação experimental está em v0.2-foundation/ na branch feat/horus-anubs-v0.2-foundation.
+Arquitetura, modelo de ameaças, auditoria e protótipo local sintético com 14 testes PASS.
+Ainda não publicado: identidade OAuth real no adapter, cofre persistente e bridge NGS
+não foram implementados/homologados. Nenhum dado real foi habilitado.
