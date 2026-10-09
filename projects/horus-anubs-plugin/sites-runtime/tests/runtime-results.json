@@ -1,0 +1,75 @@
+{
+  "tested_at": "2026-10-09T01:44:58.760Z",
+  "mode": "deployed_private_runtime",
+  "url": "https://horus-anubs.edmilsonpva.chatgpt.site",
+  "results": [
+    {
+      "name": "health",
+      "status": "PASS",
+      "detail": {
+        "status": "ok",
+        "version": "0.1.0",
+        "mode": "SANDBOX_ONLY",
+        "stored": false
+      }
+    },
+    {
+      "name": "initialize",
+      "status": "FAIL",
+      "error": "MCP HTTP response\n\n401 !== 200\n"
+    },
+    {
+      "name": "discovery",
+      "status": "FAIL",
+      "error": "MCP HTTP response\n\n401 !== 200\n"
+    },
+    {
+      "name": "timeline",
+      "status": "FAIL",
+      "error": "MCP HTTP response\n\n401 !== 200\n"
+    },
+    {
+      "name": "host",
+      "status": "FAIL",
+      "error": "MCP HTTP response\n\n401 !== 200\n"
+    },
+    {
+      "name": "trials_lookup",
+      "status": "FAIL",
+      "error": "MCP HTTP response\n\n401 !== 200\n"
+    },
+    {
+      "name": "trials_search",
+      "status": "FAIL",
+      "error": "MCP HTTP response\n\n401 !== 200\n"
+    },
+    {
+      "name": "evidence",
+      "status": "FAIL",
+      "error": "MCP HTTP response\n\n401 !== 200\n"
+    },
+    {
+      "name": "ngs",
+      "status": "FAIL",
+      "error": "MCP HTTP response\n\n401 !== 200\n"
+    },
+    {
+      "name": "negative_timeline",
+      "status": "FAIL",
+      "error": "MCP HTTP response\n\n401 !== 200\n"
+    },
+    {
+      "name": "negative_host",
+      "status": "FAIL",
+      "error": "MCP HTTP response\n\n401 !== 200\n"
+    },
+    {
+      "name": "private_access",
+      "status": "PASS",
+      "detail": {
+        "unauthenticated_status": 401
+      }
+    }
+  ],
+  "passed": false
+}
