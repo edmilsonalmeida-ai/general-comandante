@@ -1,55 +1,66 @@
-# Deployment status — 2026-10-08 (America/Campo_Grande)
+# Deployment status — HÓRUS ANUBS v0.1.0
+Atualizado: 08/10/2026, America/Campo_Grande (testes em UTC no relatório).
 
-## ChatGPT Sites: publicado, validação final pendente
-- Nome: HÓRUS ANUBS
-- Site privado: https://horus-anubs.edmilsonpva.chatgpt.site
-- MCP: https://horus-anubs.edmilsonpva.chatgpt.site/mcp
+## Estado: FUNCIONAL / HOMOLOGADO
+- Site PRIVADO: https://horus-anubs.edmilsonpva.chatgpt.site
+- MCP HTTPS: https://horus-anubs.edmilsonpva.chatgpt.site/mcp
+- OAuth resource: https://horus-anubs.edmilsonpva.chatgpt.site/mcp
+- Plugin: HÓRUS ANUBS
+- Plugin ID: plugin_asdk_app_sites_ca043a36ef608191b196e88a32cbdd8a
+- Plugin instalado/conectado: confirmado por chamadas reais das cinco ferramentas.
 - Project ID: appgprj_6ac8461739f081919f584ad3549b4729
-- Plugin provisionado: plugin_asdk_app_sites_ca043a36ef608191b196e88a32cbdd8a
-- Deployment: appgdep_6ac846c03ec481918d56dfe8e0d3051f (succeeded; has_mcp=true)
-- Source commit Sites: 5a8519587b8c2bea333094d2908b55363d8a7947
-- Acesso: somente proprietário; sem visitantes ou editores adicionais.
-- Versão runtime: 0.1.0.
-- PR #1 permanece draft. Missão NÃO concluída.
+- Deployment final: appgdep_6ac8486054ec8191b796e018a2383d66 — succeeded; has_mcp=true.
+- Version ID: appgprj_6ac8461739f081919f584ad3549b4729~appgver_04116eb07c848191adac389a5ce2cb9f
+- Source commit Sites: 3df9599d13c25cee4acef9151dda8e059223afb3
+- Runtime: 0.1.0; SDK 1.32.1; Zod 3.25.76.
+- Acesso owner-only: custom, proprietário único, sem outros editores/visitantes.
+- Configuração definitiva: mcp.json. OAuth/instalação são geridos por Sites.
+- Branch: feat/horus-anubs-v0.1; PR #1.
 
-## Adaptação reutilizando o código existente
-sites-runtime/src/tools.js conserva os cinco handlers e schemas de server.js.
-sites-runtime/src/worker.js usa o transporte oficial WebStandardStreamableHTTPServerTransport,
-stateless, JSON, em POST /mcp, compatível com Cloudflare Workers.
-Build ESM com esbuild; SDK instalado 1.32.1; zod 3.25.76; lockfile preservado.
-O servidor Node original permanece disponível. Nenhuma infraestrutura CoorDIA foi alterada.
-Sites gerencia OAuth e o plugin privado; nenhuma credencial incluída no código.
+## Validação final
+PASS:
+- Build ESM e export default.fetch.
+- Health HTTPS autenticado HTTP 200; stored=false.
+- Acesso anônimo HTTP 401.
+- Discovery: cinco ferramentas disponíveis no ChatGPT.
+- horus.timeline: exemplos sintéticos originais ordenados; fonte, confiança e stored=false.
+- horus.host: rs429358 e rs7412 sintéticos resolvidos pelo NCBI RefSNP; stored=false; sem interpretação clínica.
+- horus.trials: NCT06805656 e busca HIV reservoir remission Brazil via API oficial.
+- horus.evidence: busca HIV reservoir cure remission broadly neutralizing antibodies; cinco registros com PMID, título, data e proveniência.
+- horus.ngs.status: SCAFFOLDED_NOT_CONNECTED; accepted_real_files=false.
+- Teste negativo timeline/classification=real: erro MCP -32602, INVALID_ARGUMENT.
+- Teste negativo host/classification=real: erro MCP -32602, INVALID_ARGUMENT.
+Relatório: sites-runtime/tests/connected-results-final.json.
+Health final: sites-runtime/tests/health-results-final.json.
 
-## Verificação local do Worker
-PASS: health, initialize, discovery das cinco ferramentas, timeline sintética,
-trials NCT06805656, trials busca HIV reservoir remission Brazil,
-evidence busca HIV reservoir cure remission broadly neutralizing antibodies,
-ngs status e os dois testes negativos synthetic-only.
-FAIL: host — as duas variantes não satisfizeram ncbi_found/source_url.
-É necessário verificar RefSNP pelo runtime conectado; não houve interpretação clínica.
-Relatório: sites-runtime/tests/local-results.json.
+## Correção concreta
+A rota antiga /variation/v0/beta/refsnp/ retornou HTTP 404 no runtime.
+Corrigida para /variation/v0/refsnp/ no servidor Node e no Worker.
+Após republicação, a consulta host conectada passou nas duas variantes.
+Resultados anteriores local-results.json e runtime-results.json são históricos:
+o primeiro registrou a falha RefSNP; o segundo registrou 401 por falta de OAuth
+usando acesso de serviço, antes da instalação. Eles não descrevem o estado final.
 
-## Verificação HTTPS
-PASS: /health autenticado por acesso de serviço; versão 0.1.0, stored=false.
-PASS: acesso não autenticado a /health recebe HTTP 401.
-POST /mcp retorna HTTP 401 ao mecanismo de acesso de serviço:
-o gateway MCP requer conexão OAuth. Esses erros não contam como execução dos handlers
-nem como sucesso dos testes negativos. Não foi contornado o gateway.
-Relatório: sites-runtime/tests/runtime-results.json.
+## Arquitetura e segurança
+Sites Worker usa o transporte oficial WebStandardStreamableHTTPServerTransport,
+stateless e JSON; tools.js reutiliza os handlers/schemas de server.js.
+Nenhuma ferramenta foi renomeada ou adicionada. Todas são READ_ONLY.
+Sites gerencia autenticação e OAuth; nenhuma credencial em fonte, GitHub ou relatório.
+Somente dados sintéticos de tests/synthetic_data.json e metadados públicos.
+Sem banco, D1/R2, persistência intencional, upload ou arquivos genômicos reais.
+Anexos clínicos/genômicos desta conversa não foram abertos ou transferidos.
+Nenhum recurso CoorDIA ou Railway foi modificado ou reutilizado.
 
-## Próxima intervenção obrigatória
-Instalar/conectar o plugin provisionado na conta ChatGPT através de Plugins > Personal > Created by you.
-Após a conexão: executar as cinco ferramentas e dois testes negativos por OAuth;
-corrigir horus.host se necessário; repetir testes afetados; gerar mcp.json definitivo;
-atualizar documentação e PR. Não marcar funcional antes disso.
+## Limitações v0.1
+synthetic é uma barreira contratual, não detector automático de dados reais rotulados incorretamente.
+NGS é apenas scaffold; nenhuma análise de arquivos.
+Metadados PubMed não equivalem à avaliação integral de evidência.
+Registro de ensaio não determina elegibilidade pessoal ou cura.
+Sem diagnóstico ou recomendação para interrupção de TARV fora de protocolo aprovado e supervisionado.
+OAuth já existe no Site; o recebimento de dados reais permanece proibido.
+A validação de health usou acesso de serviço; ferramentas foram validadas pelo plugin/OAuth.
 
-## Segurança
-Somente os exemplos tests/synthetic_data.json e registros públicos.
-Anexos clínicos e genômicos desta conversa não foram abertos ou transferidos.
-READ_ONLY, SANDBOX_ONLY, sem D1/R2/banco/persistência, sem upload NGS.
-synthetic é uma barreira contratual, não detector automático de dados reais.
-Nenhum token, cookie, credencial ou segredo gravado no GitHub ou código do Site.
-
-## Railway
-Nenhuma operação Railway realizada nesta implantação.
-O bloqueio anterior de limite de recursos é apenas histórico.
+## v0.2 — proposta, não implantada
+Definir autorização por usuário, modelo de ameaças, auditoria de dependências,
+retenção/exclusão, cofre criptografado e bridge local antes de qualquer dado real.
+Nenhum desses recursos foi ativado nesta missão.

@@ -107,7 +107,7 @@ function buildServer() {
     for (const v of variants) {
       const id=v.rsid.toLowerCase().replace("rs","");
       try {
-        const r=await fetch(`https://api.ncbi.nlm.nih.gov/variation/v0/beta/refsnp/${encodeURIComponent(id)}`,
+        const r=await fetch(`https://api.ncbi.nlm.nih.gov/variation/v0/refsnp/${encodeURIComponent(id)}`,
           {headers:{"user-agent":"horus-anubs-v0.1 research-sandbox"}});
         if(!r.ok){results.push({...v,ncbi_found:false,http_status:r.status});continue;}
         const j=await r.json();
