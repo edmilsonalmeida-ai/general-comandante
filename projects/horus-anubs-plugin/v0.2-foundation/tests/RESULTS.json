@@ -1,17 +1,364 @@
 {
-  "tested_at": "2026-10-09T02:02:55.658Z",
-  "version": "0.2.0-alpha.1",
-  "scope": "local_synthetic_foundation",
-  "node": "v24.19.0",
-  "command": "npm test",
-  "tests": 20,
-  "pass": 20,
+  "tested_at": "2026-10-09T02:14:24.336Z",
+  "local_tests": 27,
+  "passed": 27,
   "fail": 0,
-  "production_identity_adapter_tested": false,
-  "persistent_vault_implemented": false,
-  "ngs_analysis_implemented": false,
-  "real_data_accepted": false,
-  "site_changed": false,
-  "coordia_changed": false,
-  "identity_adapter_contract_tested": true
+  "android_browser_verified": false,
+  "production_real_data_enabled": false,
+  "version": "0.2.0-alpha.1",
+  "deployment": "appgdep_6ac84d7721388191b5676b8ddc921e46",
+  "regression": [
+    {
+      "name": "timeline",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Normalized 2 synthetic event(s). No data stored."
+          }
+        ],
+        "structuredContent": {
+          "mode": "SANDBOX_ONLY",
+          "stored": false,
+          "normalized": [
+            {
+              "id": "synthetic-2",
+              "date": "2025-12-01",
+              "domain": "medication",
+              "event": "Synthetic treatment start",
+              "source": "synthetic-record",
+              "evidence_type": "original_result",
+              "confidence": "high",
+              "date_valid": true
+            },
+            {
+              "id": "synthetic-1",
+              "date": "2026-01-15",
+              "domain": "laboratory",
+              "event": "Synthetic biomarker",
+              "result": "42",
+              "unit": "U/L",
+              "source": "synthetic-lab",
+              "evidence_type": "original_result",
+              "confidence": "high",
+              "date_valid": true
+            }
+          ],
+          "invalid_dates": [],
+          "provenance": {
+            "method": "deterministic normalization/sort",
+            "version": "0.1.0"
+          },
+          "confidence": "high"
+        },
+        "isError": false
+      }
+    },
+    {
+      "name": "host",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Checked 2 synthetic variant(s). No clinical interpretation."
+          }
+        ],
+        "structuredContent": {
+          "mode": "SANDBOX_ONLY",
+          "stored": false,
+          "results": [
+            {
+              "rsid": "rs429358",
+              "genotype": "CT",
+              "gene": "APOE",
+              "source": "synthetic-array",
+              "ncbi_found": true,
+              "refsnp_id": "rs429358",
+              "reference_accession": "NC_000019.10",
+              "position_zero_based": 44908683,
+              "source_url": "https://www.ncbi.nlm.nih.gov/snp/rs429358"
+            },
+            {
+              "rsid": "rs7412",
+              "genotype": "CC",
+              "gene": "APOE",
+              "source": "synthetic-array",
+              "ncbi_found": true,
+              "refsnp_id": "rs7412",
+              "reference_accession": "NC_000019.10",
+              "position_zero_based": 44908821,
+              "source_url": "https://www.ncbi.nlm.nih.gov/snp/rs7412"
+            }
+          ],
+          "provenance": {
+            "source": "NCBI Variation RefSNP API",
+            "retrieved_at": "2026-10-09T02:12:33.189Z",
+            "method": "rsID metadata lookup"
+          },
+          "confidence": "reference_metadata_only"
+        },
+        "isError": false
+      }
+    },
+    {
+      "name": "trials",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Retrieved 1 official ClinicalTrials.gov record(s)."
+          }
+        ],
+        "structuredContent": {
+          "studies": [
+            {
+              "nct_id": "NCT06805656",
+              "title": "Multi Interventional Approaches to Mitigate HIV Reservoirs for the Sustained HIV Remission Without Antiretrovirals",
+              "overall_status": "RECRUITING",
+              "phases": [
+                "PHASE2"
+              ],
+              "study_type": "INTERVENTIONAL",
+              "enrollment": {
+                "count": 70,
+                "type": "ESTIMATED"
+              },
+              "eligibility": {
+                "sex": "ALL",
+                "minimum_age": "18 Years",
+                "maximum_age": "65 Years",
+                "healthy_volunteers": false,
+                "criteria": "Inclusion Criteria:\n\n\\- \\> 18 years old \\< 65 years old Documented HIV-1 infection. Has voluntarily signed ICF. On HAART ≥ 2 years, without changes in the 24 weeks immediately prior to screening.\n\nHIV viral load \\<50 copies/mL, and never \\> 50 copies/mL on 2 consecutive occasions in the last 2 years. CD4 count nadir.\n\n\\> 350 cells/ mm3 Current CD4 count \\> 500 cells/ mm3. R5 HIV-1 at Screening as defined by proviral DNA genotropism.\n\nExclusion Criteria:\n\n\\- Any evidence of an active AIDS-defining condition. Any significant acute medical illness in the past 8 weeks. Women who are pregnant or breastfeeding. Use of any of the following within 90 days prior to entry: systemic cytotoxic chemotherapy; investigational agents; immunomodulators (colonystimulating factors, growth factors, systemic corticosteroids, HIV vaccines, immune globulin, interleukins, interferons); coumadin, warfarin, or other coumadin derivative anticoagulants. Use of an agent definitely or possibly associated with effects on QT intervals: amiodarone, arsenic trioxide, astemizole, bepridil, chloroquine, chlorpromazine, cisapride, clarithromycin, disopyramide, dofetilide, domperidone, droperidol, erythromycin, halofantrine, haloperidol, ibutilide, levomethadyl, mesoridazine, methadone, pentamidine, pimozide, probucol, procainamide, quinidine, sotalol, sparfloxacin, terfenadine, thioridazine.\n\nReceipt of compounds with HDAC inhibitor-like activity, such as valproic acid or nicotinamide within the last 30 days. Potential participants may enroll after a 30-day washout period.\n\nKnown hypersensitivity to the components of gold salt, nicotinamide or its analogs.\n\nHepatitis B (HBsAg +) or Hepatitis C (HCV RNA +) infection. Known renal insufficiency defined as calculated creatinine clearance (Cockcroft Gault formula) \\<60 mL/min.\n\nSubjects with a laboratory abnormality grade 3 or 4 with the following exceptions: pancreatic amylase, cholesterol, triglyceride, gamma glutamyl transpeptidase, bilirubin.\n\nAny condition which, in the investigators opinion, could compromise the subject's safety or adherence to the trial protocol."
+              },
+              "central_contacts": [
+                {
+                  "name": "Ricardo S Diaz, M.D.; PhD",
+                  "role": "CONTACT",
+                  "phone": "+55 11 991090445",
+                  "email": "rsdiaz@catg.com.br"
+                }
+              ],
+              "locations": [
+                {
+                  "facility": "CCDI",
+                  "status": "RECRUITING",
+                  "city": "São Paulo",
+                  "state": "São Paulo",
+                  "country": "Brazil",
+                  "contacts": [
+                    {
+                      "name": "Ricardo S Diaz, M.D.; /PhD",
+                      "role": "CONTACT",
+                      "phone": "55-11-5576-4834",
+                      "email": "rsdiaz@unifesp.br"
+                    }
+                  ],
+                  "geoPoint": {
+                    "lat": -23.5475,
+                    "lon": -46.63611
+                  }
+                }
+              ],
+              "interventions": [
+                {
+                  "type": "DRUG",
+                  "name": "Maraviroc"
+                },
+                {
+                  "type": "DRUG",
+                  "name": "Dolutegravir"
+                },
+                {
+                  "type": "BIOLOGICAL",
+                  "name": "Dendritic Cell Vaccine"
+                },
+                {
+                  "type": "DRUG",
+                  "name": "Auranofin"
+                },
+                {
+                  "type": "DRUG",
+                  "name": "Sirtuin Histone deacetylase inhibitor"
+                }
+              ],
+              "official_url": "https://clinicaltrials.gov/study/NCT06805656"
+            }
+          ],
+          "provenance": {
+            "source": "ClinicalTrials.gov API v2",
+            "retrieved_at": "2026-10-09T02:12:31.597Z",
+            "request_url": "https://clinicaltrials.gov/api/v2/studies/NCT06805656"
+          },
+          "interpretation_limits": [
+            "No personal eligibility determination",
+            "Registry status can change",
+            "Confirm current site availability with the study team"
+          ],
+          "confidence": "high_for_registry_fields"
+        },
+        "isError": false
+      }
+    },
+    {
+      "name": "evidence",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Retrieved 5 PubMed record(s)."
+          }
+        ],
+        "structuredContent": {
+          "query": "HIV reservoir cure remission broadly neutralizing antibodies",
+          "articles": [
+            {
+              "pmid": "42564274",
+              "title": "Broadly neutralizing antibodies for treatment of HIV in children in the Global South: rationale and challenges.",
+              "journal": "Frontiers in pediatrics",
+              "pubdate": "2026",
+              "authors": [
+                "Tagarro A",
+                "Cobela-García A",
+                "Malhotra S",
+                "Chapman K",
+                "Rojo P"
+              ],
+              "doi": "10.3389/fped.2026.1833681",
+              "url": "https://pubmed.ncbi.nlm.nih.gov/42564274/"
+            },
+            {
+              "pmid": "42387620",
+              "title": "Broadly neutralizing antibodies for HIV therapy in clinical trials: a systematic review.",
+              "journal": "Infectious diseases of poverty",
+              "pubdate": "2026 Jul 2",
+              "authors": [
+                "Zhao J",
+                "Wu H",
+                "He J",
+                "Luo Y",
+                "Liu J"
+              ],
+              "doi": "10.1186/s40249-026-01471-4",
+              "url": "https://pubmed.ncbi.nlm.nih.gov/42387620/"
+            },
+            {
+              "pmid": "42093252",
+              "title": "How nonhuman primate infant and mother-infant models can inform pediatric HIV-1 cure research.",
+              "journal": "Current opinion in HIV and AIDS",
+              "pubdate": "2026 Jul 1",
+              "authors": [
+                "Fovet CM",
+                "Seddiki N"
+              ],
+              "doi": "10.1097/COH.0000000000001035",
+              "url": "https://pubmed.ncbi.nlm.nih.gov/42093252/"
+            },
+            {
+              "pmid": "41143136",
+              "title": "Meeting Summary for Keystone Symposia on HIV Cure: Antiretroviral Therapy (ART)-Free Control of HIV Infection in Durban, South Africa, 2025.",
+              "journal": "Pathogens & immunity",
+              "pubdate": "2025",
+              "authors": [
+                "Tanaka K",
+                "Chikowore TJB",
+                "Deeks SG",
+                "Estes JD",
+                "Ho YC",
+                "Jiang S",
+                "Lee MJ",
+                "Li C",
+                "Machinda A",
+                "Martins M",
+                "Mdletshe P",
+                "Ndhlovu ZM"
+              ],
+              "doi": "10.20411/pai.v10i2.885",
+              "url": "https://pubmed.ncbi.nlm.nih.gov/41143136/"
+            },
+            {
+              "pmid": "40048578",
+              "title": "Use of broadly neutralizing antibodies in pediatric HIV for treatment and remission.",
+              "journal": "Current opinion in HIV and AIDS",
+              "pubdate": "2025 May 1",
+              "authors": [
+                "Shapiro RL",
+                "Masheto G",
+                "Ajibola G"
+              ],
+              "doi": "10.1097/COH.0000000000000927",
+              "url": "https://pubmed.ncbi.nlm.nih.gov/40048578/"
+            }
+          ],
+          "provenance": {
+            "source": "NCBI PubMed E-utilities",
+            "retrieved_at": "2026-10-09T02:12:32.089Z",
+            "method": "esearch + esummary"
+          },
+          "evidence_note": "Metadata only; evidence strength requires reading/appraising the full study.",
+          "confidence": "high_for_bibliographic_metadata"
+        },
+        "isError": false
+      }
+    },
+    {
+      "name": "ngs",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "NGS bridge scaffolded; real files disabled in v0.1."
+          }
+        ],
+        "structuredContent": {
+          "status": "SCAFFOLDED_NOT_CONNECTED",
+          "accepted_real_files": false,
+          "planned_inputs": [
+            "FASTQ",
+            "BAM/CRAM",
+            "VCF/gVCF"
+          ],
+          "planned_controls": [
+            "local execution",
+            "SHA-256",
+            "tool/reference versions",
+            "QC",
+            "explicit user authorization"
+          ]
+        },
+        "isError": false
+      }
+    }
+  ],
+  "negative_tests": [
+    {
+      "status": "fulfilled",
+      "value": {
+        "content": [
+          {
+            "type": "text",
+            "text": "MCP error -32602: Input validation error: Invalid arguments for tool horus.timeline: Invalid literal value, expected \"synthetic\" at data_classification"
+          }
+        ],
+        "structuredContent": {
+          "error_code": "INVALID_ARGUMENT"
+        },
+        "isError": true
+      }
+    },
+    {
+      "status": "fulfilled",
+      "value": {
+        "content": [
+          {
+            "type": "text",
+            "text": "MCP error -32602: Input validation error: Invalid arguments for tool horus.host: Invalid literal value, expected \"synthetic\" at data_classification"
+          }
+        ],
+        "structuredContent": {
+          "error_code": "INVALID_ARGUMENT"
+        },
+        "isError": true
+      }
+    }
+  ]
 }
