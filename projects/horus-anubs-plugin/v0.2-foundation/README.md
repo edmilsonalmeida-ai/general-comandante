@@ -8,7 +8,7 @@ A v0.1.0 continua sendo a versão homologada do Site/plugin.
 - Primitivas AES-256-GCM em memória, sem persistência, chave exportada ou upload.
 - Manifesto local SHA-256 de bytes explicitamente sintéticos; sem análise genômica.
 - Expiração, revogação de acesso local e eventos de auditoria por lista permitida.
-- 14 testes PASS usando só fixtures sintéticos.
+- 20 testes PASS usando só fixtures sintéticos.
 - Auditoria npm do lockfile da v0.1: 0 vulnerabilidades conhecidas reportadas.
 
 ## Executar
@@ -41,3 +41,8 @@ Os testes não certificam um cofre de produção nem segurança integral.
 
 Documentos: docs/ARCHITECTURE.md, docs/THREAT_MODEL.md, docs/RELEASE_GATES.md,
 docs/DEPENDENCY_AUDIT.md; resultados: tests/RESULTS.json.
+
+
+
+Contrato do adapter Sites implementado e testado sinteticamente; ver docs/SITES_IDENTITY_STATUS.md.
+Integração real no gateway MCP/OAuth continua pendente; nenhuma publicação da v0.2.
