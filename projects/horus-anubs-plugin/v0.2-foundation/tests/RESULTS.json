@@ -372,13 +372,16 @@
       "encrypted_export": "PASS_STRUCTURE_3_RECORDS",
       "overwrite_prevention": "PASS_SCREENSHOT",
       "restore": "PASS_SCREENSHOT_BACKUP_RESTORED_LOCALLY",
-      "read_restored_six_events": "PASS_USER_CONFIRMED"
+      "read_restored_six_events": "PASS_USER_CONFIRMED",
+      "password_change": "PASS_USER_CONFIRMED",
+      "automatic_inactivity_lock_and_unlock": "PASS_USER_CONFIRMED"
     },
     "limitations": [
-      "Automatic inactivity lock and password change not manually verified on Android",
-      "Two-account runtime isolation and independent security audit pending"
+      "Two-account runtime isolation and independent security audit pending",
+      "Additional password and inactivity checks are user reports, without agent control of Android"
     ],
-    "real_data_enabled": false
+    "real_data_enabled": false,
+    "confirmation_recorded_at": "2026-10-09T12:13:12-04:00"
   },
   "android_browser_verification_method": "user-provided screenshots and explicit confirmation; no agent control of Android",
   "local_retest": {

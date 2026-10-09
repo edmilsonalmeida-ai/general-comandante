@@ -54,6 +54,9 @@ botão Restaurar backup evita perda da senha ao ocultar a página no Android.
 Deployment: appgdep_6ac859502fe481919a468805a2d3617e — succeeded, has_mcp=true.
 Source commit Sites: 3badac1dbb8befb082f8bb243bba9f5a9605d962.
 27 testes locais repetidos: PASS (09/10/2026). Build ESM validado antes da publicação.
-Limites: troca de senha/bloqueio por inatividade não testados manualmente no Android;
-isolamento com duas contas e auditoria independente pendentes. Dados reais bloqueados.
+Limites: isolamento com duas contas e auditoria independente pendentes. Dados reais bloqueados.
 PR #2 permanece draft para os gates restantes; não representa liberação clínica/NGS.
+
+## Confirmação manual adicional — 09/10/2026
+O proprietário confirmou troca de senha, desbloqueio com a nova senha e preservação dos eventos às 09:45; confirmou bloqueio automático após o teste de inatividade e novo desbloqueio com eventos preservados às 12:13 (America/Campo_Grande).
+Resultado: PASS_USER_CONFIRMED. Relato do usuário; sem controle remoto do Android ou captura específica do temporizador. Isolamento com duas contas e auditoria independente permanecem pendentes; dados reais continuam bloqueados.
