@@ -1,15 +1,15 @@
 # HÓRUS — implantação atual
-Data: 08/10/2026, America/Campo_Grande.
+Data: 09/10/2026, America/Campo_Grande.
 Estado: MCP v0.1 funcional + demonstração Android v0.2 alpha publicada;
-homologação Android autenticada pelo usuário ainda pendente.
+fluxo básico Android confirmado pelo proprietário; gates avançados pendentes.
 
 Site privado: https://horus-anubs.edmilsonpva.chatgpt.site
 Cofre Android: https://horus-anubs.edmilsonpva.chatgpt.site/cofre
 MCP: https://horus-anubs.edmilsonpva.chatgpt.site/mcp
 Project ID: appgprj_6ac8461739f081919f584ad3549b4729
 Plugin ID: plugin_asdk_app_sites_ca043a36ef608191b196e88a32cbdd8a
-Deployment: appgdep_6ac84d7721388191b5676b8ddc921e46 — succeeded, has_mcp=true.
-Source commit Sites: 4f546bc56b7d4d83d3bab4fd2fe05a52209f7523.
+Deployment: appgdep_6ac859502fe481919a468805a2d3617e — succeeded, has_mcp=true.
+Source commit Sites: 3badac1dbb8befb082f8bb243bba9f5a9605d962.
 Acesso: proprietário único, sem outros editores, grupos ou visitantes externos.
 
 ## Implementado para Android
@@ -38,18 +38,17 @@ Contrato local /api/session: exige ID + email do gateway; não retorna email.
 Cinco ferramentas MCP conectadas testadas novamente: PASS.
 Timeline/host classification=real rejeitados: INVALID_ARGUMENT.
 
-## Pendente real e limitação de conclusão
-Não foi possível realizar browser QA nesta superfície; navegador Android pertence ao usuário.
-Falta o usuário abrir /cofre autenticado, criar senha local na interface e testar exemplo/backup.
-Não alegar que o adapter browser foi homologado com a sessão real ou duas contas.
-Identidade no caminho MCP ainda não foi promovida a autorização de dados pessoais.
-Não houve auditoria independente, validação Android keystore/hardware-backed ou análise NGS.
-Esta é uma demonstração sintética publicada, não liberação de dados reais.
-As cinco ferramentas MCP e restrições da v0.1 continuam intactas.
-Nenhum anexo real foi aberto/transferido; nenhum banco ou segredo no servidor; CoorDIA intacto.
-PR #2 permanece draft até homologação da v0.2.
 
-## Próxima intervenção indispensável
-No Android, abrir /cofre em navegador, entrar na conta proprietária,
-aceitar o teste sintético e criar a senha no campo local da página.
-Nunca fornecer senha no chat. Não enviar dados clínicos/genômicos reais.
+## Homologação Android — 09/10/2026
+Criação, bloqueio/desbloqueio, leitura, exportação cifrada, proteção contra sobrescrita,
+restauração em navegador sem cofre e leitura dos seis eventos: PASS.
+Evidência: capturas fornecidas pelo proprietário e confirmação explícita de leitura após restauração.
+Não foi QA por controle remoto do agente. Nenhuma senha, backup ou captura anexada ao GitHub.
+Correção: seletor de arquivos separado da restauração; senha digitada após escolher arquivo;
+botão Restaurar backup evita perda da senha ao ocultar a página no Android.
+Deployment: appgdep_6ac859502fe481919a468805a2d3617e — succeeded, has_mcp=true.
+Source commit Sites: 3badac1dbb8befb082f8bb243bba9f5a9605d962.
+27 testes locais repetidos: PASS (09/10/2026). Build ESM validado antes da publicação.
+Limites: troca de senha/bloqueio por inatividade não testados manualmente no Android;
+isolamento com duas contas e auditoria independente pendentes. Dados reais bloqueados.
+PR #2 permanece draft para os gates restantes; não representa liberação clínica/NGS.

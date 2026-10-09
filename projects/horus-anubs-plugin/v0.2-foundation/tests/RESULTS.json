@@ -3,10 +3,10 @@
   "local_tests": 27,
   "passed": 27,
   "fail": 0,
-  "android_browser_verified": false,
+  "android_browser_verified": true,
   "production_real_data_enabled": false,
   "version": "0.2.0-alpha.1",
-  "deployment": "appgdep_6ac84d7721388191b5676b8ddc921e46",
+  "deployment": "appgdep_6ac859502fe481919a468805a2d3617e",
   "regression": [
     {
       "name": "timeline",
@@ -360,5 +360,30 @@
         "isError": true
       }
     }
-  ]
+  ],
+  "android_validation": {
+    "date": "2026-10-09",
+    "timezone": "America/Campo_Grande",
+    "method": "user-provided screenshots and explicit confirmation; no agent control of Android",
+    "checks": {
+      "create": "PASS",
+      "lock_unlock": "PASS_USER_REPORTED",
+      "read_synthetic_timeline": "PASS_SCREENSHOT",
+      "encrypted_export": "PASS_STRUCTURE_3_RECORDS",
+      "overwrite_prevention": "PASS_SCREENSHOT",
+      "restore": "PASS_SCREENSHOT_BACKUP_RESTORED_LOCALLY",
+      "read_restored_six_events": "PASS_USER_CONFIRMED"
+    },
+    "limitations": [
+      "Automatic inactivity lock and password change not manually verified on Android",
+      "Two-account runtime isolation and independent security audit pending"
+    ],
+    "real_data_enabled": false
+  },
+  "android_browser_verification_method": "user-provided screenshots and explicit confirmation; no agent control of Android",
+  "local_retest": {
+    "date": "2026-10-09",
+    "passed": 27,
+    "failed": 0
+  }
 }
