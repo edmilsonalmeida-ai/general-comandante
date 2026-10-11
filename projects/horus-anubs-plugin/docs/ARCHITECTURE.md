@@ -14,3 +14,7 @@ Genoma humano, HIV viral/proviral, reservatório e sistema imune são domínios 
 
 ## Fluxo de evidência
 fonte bruta → resultado original → derivado reproduzível → interpretação → hipótese.
+
+## Ponte clínico-científica privada (tópico dedicado)
+
+A especificação `HORUS_PONTE_CLINICO_CIENTIFICA.md` organiza a ligação futura entre **fontes públicas de pesquisa** e o **histórico individual mantido em cofre privado**, sob regras de isolamento estrito. Esse tópico corresponde à expansão prevista `HÓRUS.CURE-MATCH / HÓRUS.RESEARCH-BRIDGE`, mas **não ativa dados reais**, não altera o runtime HÓRUS v0.1 (SANDBOX_ONLY) e não é um endpoint público. A autorização, o armazenamento privado e os testes de segurança devem ser homologados antes de qualquer cruzamento individual.
