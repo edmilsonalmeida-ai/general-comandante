@@ -1,0 +1,946 @@
+{
+  "tested_at": "2026-10-09T01:51:11.654Z",
+  "mode": "connected_ChatGPT_plugin_OAuth",
+  "site": "https://horus-anubs.edmilsonpva.chatgpt.site",
+  "mcp": "https://horus-anubs.edmilsonpva.chatgpt.site/mcp",
+  "plugin_id": "plugin_asdk_app_sites_ca043a36ef608191b196e88a32cbdd8a",
+  "version": "0.1.0",
+  "deployment": "appgdep_6ac8486054ec8191b796e018a2383d66",
+  "site_source_commit": "3df9599d13c25cee4acef9151dda8e059223afb3",
+  "tool_discovery": [
+    "mcp__codex_apps__h_rus_anubs_horus_evidence",
+    "mcp__codex_apps__h_rus_anubs_horus_host",
+    "mcp__codex_apps__h_rus_anubs_horus_ngs_status",
+    "mcp__codex_apps__h_rus_anubs_horus_timeline",
+    "mcp__codex_apps__h_rus_anubs_horus_trials"
+  ],
+  "passed": true,
+  "results": [
+    {
+      "name": "timeline",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Normalized 2 synthetic event(s). No data stored."
+          }
+        ],
+        "structuredContent": {
+          "mode": "SANDBOX_ONLY",
+          "stored": false,
+          "normalized": [
+            {
+              "id": "synthetic-2",
+              "date": "2025-12-01",
+              "domain": "medication",
+              "event": "Synthetic treatment start",
+              "source": "synthetic-record",
+              "evidence_type": "original_result",
+              "confidence": "high",
+              "date_valid": true
+            },
+            {
+              "id": "synthetic-1",
+              "date": "2026-01-15",
+              "domain": "laboratory",
+              "event": "Synthetic biomarker",
+              "result": "42",
+              "unit": "U/L",
+              "source": "synthetic-lab",
+              "evidence_type": "original_result",
+              "confidence": "high",
+              "date_valid": true
+            }
+          ],
+          "invalid_dates": [],
+          "provenance": {
+            "method": "deterministic normalization/sort",
+            "version": "0.1.0"
+          },
+          "confidence": "high"
+        },
+        "isError": false
+      }
+    },
+    {
+      "name": "host",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Checked 2 synthetic variant(s). No clinical interpretation."
+          }
+        ],
+        "structuredContent": {
+          "mode": "SANDBOX_ONLY",
+          "stored": false,
+          "results": [
+            {
+              "rsid": "rs429358",
+              "genotype": "CT",
+              "gene": "APOE",
+              "source": "synthetic-array",
+              "ncbi_found": true,
+              "refsnp_id": "rs429358",
+              "reference_accession": "NC_000019.10",
+              "position_zero_based": 44908683,
+              "source_url": "https://www.ncbi.nlm.nih.gov/snp/rs429358"
+            },
+            {
+              "rsid": "rs7412",
+              "genotype": "CC",
+              "gene": "APOE",
+              "source": "synthetic-array",
+              "ncbi_found": true,
+              "refsnp_id": "rs7412",
+              "reference_accession": "NC_000019.10",
+              "position_zero_based": 44908821,
+              "source_url": "https://www.ncbi.nlm.nih.gov/snp/rs7412"
+            }
+          ],
+          "provenance": {
+            "source": "NCBI Variation RefSNP API",
+            "retrieved_at": "2026-10-09T01:50:46.202Z",
+            "method": "rsID metadata lookup"
+          },
+          "confidence": "reference_metadata_only"
+        },
+        "isError": false
+      }
+    },
+    {
+      "name": "trials_lookup",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Retrieved 1 official ClinicalTrials.gov record(s)."
+          }
+        ],
+        "structuredContent": {
+          "studies": [
+            {
+              "nct_id": "NCT06805656",
+              "title": "Multi Interventional Approaches to Mitigate HIV Reservoirs for the Sustained HIV Remission Without Antiretrovirals",
+              "overall_status": "RECRUITING",
+              "phases": [
+                "PHASE2"
+              ],
+              "study_type": "INTERVENTIONAL",
+              "enrollment": {
+                "count": 70,
+                "type": "ESTIMATED"
+              },
+              "eligibility": {
+                "sex": "ALL",
+                "minimum_age": "18 Years",
+                "maximum_age": "65 Years",
+                "healthy_volunteers": false,
+                "criteria": "Inclusion Criteria:\n\n\\- \\> 18 years old \\< 65 years old Documented HIV-1 infection. Has voluntarily signed ICF. On HAART ≥ 2 years, without changes in the 24 weeks immediately prior to screening.\n\nHIV viral load \\<50 copies/mL, and never \\> 50 copies/mL on 2 consecutive occasions in the last 2 years. CD4 count nadir.\n\n\\> 350 cells/ mm3 Current CD4 count \\> 500 cells/ mm3. R5 HIV-1 at Screening as defined by proviral DNA genotropism.\n\nExclusion Criteria:\n\n\\- Any evidence of an active AIDS-defining condition. Any significant acute medical illness in the past 8 weeks. Women who are pregnant or breastfeeding. Use of any of the following within 90 days prior to entry: systemic cytotoxic chemotherapy; investigational agents; immunomodulators (colonystimulating factors, growth factors, systemic corticosteroids, HIV vaccines, immune globulin, interleukins, interferons); coumadin, warfarin, or other coumadin derivative anticoagulants. Use of an agent definitely or possibly associated with effects on QT intervals: amiodarone, arsenic trioxide, astemizole, bepridil, chloroquine, chlorpromazine, cisapride, clarithromycin, disopyramide, dofetilide, domperidone, droperidol, erythromycin, halofantrine, haloperidol, ibutilide, levomethadyl, mesoridazine, methadone, pentamidine, pimozide, probucol, procainamide, quinidine, sotalol, sparfloxacin, terfenadine, thioridazine.\n\nReceipt of compounds with HDAC inhibitor-like activity, such as valproic acid or nicotinamide within the last 30 days. Potential participants may enroll after a 30-day washout period.\n\nKnown hypersensitivity to the components of gold salt, nicotinamide or its analogs.\n\nHepatitis B (HBsAg +) or Hepatitis C (HCV RNA +) infection. Known renal insufficiency defined as calculated creatinine clearance (Cockcroft Gault formula) \\<60 mL/min.\n\nSubjects with a laboratory abnormality grade 3 or 4 with the following exceptions: pancreatic amylase, cholesterol, triglyceride, gamma glutamyl transpeptidase, bilirubin.\n\nAny condition which, in the investigators opinion, could compromise the subject's safety or adherence to the trial protocol."
+              },
+              "central_contacts": [
+                {
+                  "name": "Ricardo S Diaz, M.D.; PhD",
+                  "role": "CONTACT",
+                  "phone": "+55 11 991090445",
+                  "email": "rsdiaz@catg.com.br"
+                }
+              ],
+              "locations": [
+                {
+                  "facility": "CCDI",
+                  "status": "RECRUITING",
+                  "city": "São Paulo",
+                  "state": "São Paulo",
+                  "country": "Brazil",
+                  "contacts": [
+                    {
+                      "name": "Ricardo S Diaz, M.D.; /PhD",
+                      "role": "CONTACT",
+                      "phone": "55-11-5576-4834",
+                      "email": "rsdiaz@unifesp.br"
+                    }
+                  ],
+                  "geoPoint": {
+                    "lat": -23.5475,
+                    "lon": -46.63611
+                  }
+                }
+              ],
+              "interventions": [
+                {
+                  "type": "DRUG",
+                  "name": "Maraviroc"
+                },
+                {
+                  "type": "DRUG",
+                  "name": "Dolutegravir"
+                },
+                {
+                  "type": "BIOLOGICAL",
+                  "name": "Dendritic Cell Vaccine"
+                },
+                {
+                  "type": "DRUG",
+                  "name": "Auranofin"
+                },
+                {
+                  "type": "DRUG",
+                  "name": "Sirtuin Histone deacetylase inhibitor"
+                }
+              ],
+              "official_url": "https://clinicaltrials.gov/study/NCT06805656"
+            }
+          ],
+          "provenance": {
+            "source": "ClinicalTrials.gov API v2",
+            "retrieved_at": "2026-10-09T01:48:57.208Z",
+            "request_url": "https://clinicaltrials.gov/api/v2/studies/NCT06805656"
+          },
+          "interpretation_limits": [
+            "No personal eligibility determination",
+            "Registry status can change",
+            "Confirm current site availability with the study team"
+          ],
+          "confidence": "high_for_registry_fields"
+        },
+        "isError": false
+      }
+    },
+    {
+      "name": "trials_search",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Retrieved 3 official ClinicalTrials.gov record(s)."
+          }
+        ],
+        "structuredContent": {
+          "studies": [
+            {
+              "nct_id": "NCT05719441",
+              "title": "A Clinical Trial of Combination HIV-Specific Broadly Neutralizing Monoclonal Antibodies Combined With ART Initiation During Acute HIV Infection to Induce HIV Remission",
+              "overall_status": "RECRUITING",
+              "phases": [
+                "PHASE2"
+              ],
+              "study_type": "INTERVENTIONAL",
+              "enrollment": {
+                "count": 48,
+                "type": "ESTIMATED"
+              },
+              "eligibility": {
+                "sex": "ALL",
+                "minimum_age": "18 Years",
+                "maximum_age": "70 Years",
+                "healthy_volunteers": false,
+                "criteria": "Inclusion Criteria:\n\nStep 1:\n\n1. Appropriate documentation from medical records of diagnosis of AHI prior to enrollment that includes one of the following:\n\n   1. A detectable HIV-1 RNA within 28 days prior to study entry AND a non-reactive HIV-1 antibody within 7 days prior to entry; OR\n   2. A detectable HIV-1 RNA or a reactive HIV-1 antibody within 28 days prior to study entry AND a negative/indeterminate Western Blot (WB) or negative/indeterminate Geenius HIV-1/HIV-2 Supplemental Assay within 7 days prior to entry; OR\n   3. A documented non-reactive HIV-1 antibody or negative HIV-1 RNA within 90 days prior to study entry AND a documented reactive HIV-1 antibody or positive WB that is negative for p31 band or a positive Geenius HIV-1/HIV-2 Supplemental Assay that is negative for p31 band within 7 days prior to entry; OR\n   4. ARCHITECT or GSCOMBO S/CO ≥10 within 7 days prior to entry AND a non-reactive HIV-1 antibody within 7 days prior to entry; OR\n   5. ARCHITECT or GSCOMBO S/CO ≥1 within 7 days prior to entry AND a non-reactive HIV-1 antibody within 7 days prior to entry AND a known prior S/CO \\<0.5 within 90 days prior to entry; OR\n   6. ARCHITECT or GSCOMBO S/CO \\>0.5 but \\<10 within 7 days prior to entry AND a non-reactive HIV-1 antibody within 7 days prior to entry AND detectable HIV-1 RNA within 7 days prior to entry\n2. The following laboratory values obtained within 21 days prior to entry:\n\n   * Absolute neutrophil count (ANC) ˃1,000/mm3\n   * Hemoglobin:\n\n     * \\>10 g/dL for cisgender men and transgender women\n     * \\>9 g/dL for cisgender women and transgender men\n   * Platelet count ˃100,000/mm3\n   * Estimated glomerular filtration rate (eGFR) ≥50 mL/min/1.73m2 using the Chronic Kidney Disease Epidemiology Collaboration (CKD-Epi) equation, with consideration for lower rates in special circumstances.\n   * ALT (SGPT) ≤2.5 x ULN\n   * AST (SGOT) ≤2.5 x ULN\n   * Total bilirubin \\<1.5 x ULN\n3. For persons who are able to become pregnant, negative urine or serum pregnancy test within 24 hours prior to study entry.\n4. Persons who are able to become pregnant must agree to use two methods of contraception throughout Step 1 if participating in sexual activity that could lead to pregnancy. One contraceptive method must be a highly effective method and the second method of contraception must be a barrier method.\n5. Participants of reproductive potential who engage in sexual activity that could lead to their partner's becoming pregnant must agree to use a barrier method of contraception throughout Step 1.\n6. Ability and willingness to use a barrier method or abstinence from sexual intercourse with all partners who are vulnerable to HIV or whose HIV serostatus is unknown in order to prevent HIV transmission during Step 2, Step 3, and until plasma HIV-1 RNA is less than the limit of detection after ART restart in Step 4.\n7. Age ≥18 and ≤70 years.\n8. Ability and willingness to initiate ART at enrollment.\n9. Ability and willingness to participate in scheduled study visits, including during the ATI, per Schedule of Evaluations (SOE).\n10. Ability and willingness of participant to provide informed consent.\n\nStep 2:\n\n1. Documented negative hepatitis B virus (HBV) surface antigen (HBsAg) obtained within 16 weeks prior to Step 2 registration.\n2. Documented negative hepatitis C virus (HCV) antibody (anti-HCV) or negative HCV RNA PCR obtained within 16 weeks prior to Step 2 registration.\n3. Receipt of full doses of study infusions at enrollment (VRC07-523LS + PGT121.414.LS or placebo \\[Sodium Chloride for Injection USP, 0.9%\\]).\n4. HIV-1 RNA \\<200 copies/mL obtained within 6 weeks prior to Step 2 registration.\n5. CD4+ T-cell count ≥450 cells/mm3 obtained within 6 weeks prior to Step 2 registration.\n6. For participants who are able to become pregnant, negative serum or urine pregnancy test within 48 hours prior to Step 2 entry.\n7. To avoid pregnancy, participants who are able to become pregnant must agree to use contraception or practice abstinence from sexual activity that could lead to pregnancy throughout Step 2.\n8. Ability and willingness to use a barrier method or abstinence from sexual intercourse with partners who are vulnerable to HIV or whose HIV serostatus is unknown in order to prevent HIV transmission throughout Step 2.\n9. Ability and willingness to interrupt ART.\n10. Completion of Step 1.\n\nStep 3:\n\n1. Has not met ART restart criteria.\n2. Completion of Step 2.\n3. Willing to continue ATI.\n4. To avoid pregnancy, participants who are able to become pregnant must agree to use contraception or practice abstinence from sexual activity that could lead to pregnancy throughout Step 3.\n5. Ability and willingness to use a barrier method or abstinence from sexual intercourse with all partners who are vulnerable to HIV or whose HIV serostatus is unknown in order to prevent HIV transmission throughout Step 3.\n\nStep 4:\n\n1. Has met any of the ART restart criteria during Step 2 or Step 3. -OR- Has completed Step 3 and is not enrolling to ACTG A5385.\n2. To avoid pregnancy, participants who are able to become pregnant must agree to use contraception or practice abstinence from sexual activity that could lead to pregnancy throughout Step 4.\n3. Ability and willingness to use a barrier method or abstinence from sexual intercourse with all partners who are vulnerable to HIV or whose HIV serostatus is unknown in order to prevent HIV transmission until plasma HIV-1 RNA is less than the limit of detection after ART restart.\n\nExclusion Criteria:\n\nStep 1:\n\n1. Previous receipt of immunoglobulin (IgG) therapy.\n2. Previous receipt of humanized or human monoclonal antibody whether licensed or investigational (other than for the prevention and/or treatment of SARS-CoV-2/COVID-19).\n3. History of a severe allergic reaction with generalized urticaria, angioedema or anaphylaxis in the 2 years prior to enrollment.\n4. History of chronic urticaria requiring daily treatment.\n5. Receipt of investigational study agent within 28 days prior to enrollment.\n6. Past participation in an investigational study of a candidate HIV vaccine or immune prophylaxis for HIV-1 infection with receipt of active product or with receipt of active product or placebo and remains blinded to what they actually received.\n7. Active or recent non-HIV-associated malignancy requiring systemic chemotherapy or surgery in the preceding 36 months or for whom such therapies are expected in the subsequent 12 months.\n8. Use of any immunomodulatory medications within 6 months of study entry including systemic corticosteroids (long-term), immunosuppressants, anti-cancer, interleukins, systemic interferons, systemic chemotherapy, or other medications that the site investigator feels could have an immune modulatory effect.\n9. Use of ART for any reason, including pre- or post-exposure prophylaxis, within 60 days prior to study entry.\n10. Active drug or alcohol use or dependence that, in the opinion of the site investigator, would interfere with adherence to study requirements.\n11. Known history of active Hepatitis B or Hepatitis C infection.\n12. Any acute, chronic, or recent and clinically significant medical condition that, in the opinion of the site investigator, would interfere with adherence to study requirements or jeopardize the safety or rights of the participant.\n13. History of or current clinical atherosclerotic cardiovascular disease (ASCVD) as defined by 2013 American College of Cardiology (ACC)/American Heart Association (AHA) guidelines, including a previous diagnosis of any of the following:\n\n    * Acute myocardial infarction\n    * Acute coronary syndromes\n    * Stable or unstable angina\n    * Coronary or other arterial revascularization\n    * Stroke\n    * TIA\n    * Peripheral arterial disease presumed to be of atherosclerotic origin\n14. Currently breastfeeding or pregnant.\n15. Weight \\>115 kg.\n16. Use of prohibited medications for bictegravir, emtricitabine, and tenofovir alafenamide (refer to protocol section 5.8) within 7 days prior to entry, or planned use of prohibited medications during the period of study participation.\n17. Absence of adequate venous access for the administration of infusion or for phlebotomy to assess for the primary study endpoint.\n\nStep 2:\n\n1. Viral failure, as defined in protocol section 6.2.4, after Step 1 week 24.\n2. Failure to initiate ART in Step 1.\n3. Receipt of any non-nucleoside reverse transcriptase inhibitor (NNRTI) or long-acting ART (any therapy dosed at an interval less than daily), such as cabotegravir or rilpivirine injections, after Step 1 entry.\n4. Receipt of any immunoglobulin therapy or immunomodulatory medications after Step 1 entry including systemic corticosteroids (long-term), immunosuppressants, anti-cancer, interleukins, systemic interferons, systemic chemotherapy, or other medications that the site investigator feels could have an immune modulatory effect.\n5. Does not have HIV-1.\n6. Participant was in Fiebig stage VI at the time of study entry.\n7. Failure by the participant to attend three consecutive Step 1 study visits.\n8. Intercurrent illness, new medical diagnosis, laboratory abnormality, sign, or symptom that, in the opinion of the site investigator, would place participant at higher risk of morbidity during ATI.\n9. Pregnancy or breastfeeding.\n10. Active drug or alcohol use or dependence that, in the opinion of the site investigator, would interfere with adherence to study requirements.\n\nStep 3:\n\n1. Transfer to A5385 (The Post-Intervention Cohort Study).\n2. ART restart in Step 2.\n3. Intercurrent illness, new medical diagnosis, laboratory abnormality, sign, or symptom that, in the opinion of the site investigator, would place participant at higher risk of morbidity during analytic treatment interruption.\n4. Active drug or alcohol use or dependence that, in the opinion of the site investigator, would interfere with adherence to study requirements.\n\nStep 4:\n\n1\\. Unwillingness or inability to restart ART after meeting an ART restart criterion in Step 2 or Step 3."
+              },
+              "central_contacts": [],
+              "locations": [
+                {
+                  "facility": "31788, Alabama CRS",
+                  "status": "RECRUITING",
+                  "city": "Birmingham",
+                  "state": "Alabama",
+                  "zip": "35222",
+                  "country": "United States",
+                  "contacts": [
+                    {
+                      "name": "Heather Logan",
+                      "role": "CONTACT",
+                      "phone": "205-873-8686",
+                      "email": "heatherlogan@uabmc.edu"
+                    }
+                  ],
+                  "geoPoint": {
+                    "lat": 33.52066,
+                    "lon": -86.80249
+                  }
+                },
+                {
+                  "facility": "1201, University of Southern California CRS",
+                  "status": "NOT_YET_RECRUITING",
+                  "city": "Los Angeles",
+                  "state": "California",
+                  "zip": "90033-1079",
+                  "country": "United States",
+                  "contacts": [
+                    {
+                      "name": "Luis Mendez",
+                      "role": "CONTACT",
+                      "phone": "323-409-8283",
+                      "email": "lmendez@usc.edu"
+                    }
+                  ],
+                  "geoPoint": {
+                    "lat": 34.05223,
+                    "lon": -118.24368
+                  }
+                },
+                {
+                  "facility": "601, University of California, Los Angeles CARE Center CRS",
+                  "status": "NOT_YET_RECRUITING",
+                  "city": "Los Angeles",
+                  "state": "California",
+                  "zip": "90035",
+                  "country": "United States",
+                  "contacts": [
+                    {
+                      "name": "Aleen Khodabakhshian",
+                      "role": "CONTACT",
+                      "phone": "310-557-3798",
+                      "email": "akhodabakhshian@mednet.ucla.edu"
+                    }
+                  ],
+                  "geoPoint": {
+                    "lat": 34.05223,
+                    "lon": -118.24368
+                  }
+                },
+                {
+                  "facility": "701, UCSD Antiviral Research Center CRS",
+                  "status": "NOT_YET_RECRUITING",
+                  "city": "San Diego",
+                  "state": "California",
+                  "zip": "92103",
+                  "country": "United States",
+                  "contacts": [
+                    {
+                      "name": "Steven Hendrickx",
+                      "role": "CONTACT",
+                      "phone": "619-543-6968",
+                      "email": "smhendrickx@health.ucsd.edu"
+                    }
+                  ],
+                  "geoPoint": {
+                    "lat": 32.71571,
+                    "lon": -117.16472
+                  }
+                },
+                {
+                  "facility": "801, University of California, San Francisco HIV/AIDS CRS",
+                  "status": "NOT_YET_RECRUITING",
+                  "city": "San Francisco",
+                  "state": "California",
+                  "zip": "94110",
+                  "country": "United States",
+                  "contacts": [
+                    {
+                      "name": "Elvira Gomez",
+                      "role": "CONTACT",
+                      "phone": "415-476-4082",
+                      "email": "elvira.gomez@ucsf.edu"
+                    }
+                  ],
+                  "geoPoint": {
+                    "lat": 37.77493,
+                    "lon": -122.41942
+                  }
+                },
+                {
+                  "facility": "603, Harbor University of California Los Angeles Center CRS",
+                  "status": "NOT_YET_RECRUITING",
+                  "city": "Torrance",
+                  "state": "California",
+                  "zip": "90502",
+                  "country": "United States",
+                  "contacts": [
+                    {
+                      "name": "Mario Guerrero",
+                      "role": "CONTACT",
+                      "phone": "424-201-3000",
+                      "phoneExt": "7318",
+                      "email": "mguerrero@lundquist.org"
+                    }
+                  ],
+                  "geoPoint": {
+                    "lat": 33.83585,
+                    "lon": -118.34063
+                  }
+                },
+                {
+                  "facility": "6101, University of Colorado Hospital CRS",
+                  "status": "RECRUITING",
+                  "city": "Aurora",
+                  "state": "Colorado",
+                  "zip": "80045",
+                  "country": "United States",
+                  "contacts": [
+                    {
+                      "name": "Nicola Haakonsen",
+                      "role": "CONTACT",
+                      "phone": "1-303-7240708",
+                      "email": "nicola.haakonsen@cuanschutz.edu"
+                    }
+                  ],
+                  "geoPoint": {
+                    "lat": 39.72943,
+                    "lon": -104.83192
+                  }
+                },
+                {
+                  "facility": "31791, Whitman-Walker Institute, Inc. CRS",
+                  "status": "NOT_YET_RECRUITING",
+                  "city": "Washington D.C.",
+                  "state": "District of Columbia",
+                  "zip": "20005",
+                  "country": "United States",
+                  "contacts": [
+                    {
+                      "name": "Avery Wimpelberg",
+                      "role": "CONTACT",
+                      "phone": "202-797-3589",
+                      "email": "awimpelberg@whitman-walker.org"
+                    }
+                  ],
+                  "geoPoint": {
+                    "lat": 38.89511,
+                    "lon": -77.03637
+                  }
+                },
+                {
+                  "facility": "5802, The Ponce de Leon Center CRS",
+                  "status": "RECRUITING",
+                  "city": "Atlanta",
+                  "state": "Georgia",
+                  "zip": "30308-2012",
+                  "country": "United States",
+                  "contacts": [
+                    {
+                      "name": "Ericka R. Patrick",
+                      "role": "CONTACT",
+                      "phone": "404-616-6313",
+                      "email": "erpatri@emory.edu"
+                    }
+                  ],
+                  "geoPoint": {
+                    "lat": 33.749,
+                    "lon": -84.38798
+                  }
+                },
+                {
+                  "facility": "2701, Northwestern University CRS",
+                  "status": "NOT_YET_RECRUITING",
+                  "city": "Chicago",
+                  "state": "Illinois",
+                  "zip": "60611",
+                  "country": "United States",
+                  "contacts": [
+                    {
+                      "name": "Baiba Berzins",
+                      "role": "CONTACT",
+                      "phone": "312-695-5012",
+                      "email": "baiba@northwestern.edu"
+                    }
+                  ],
+                  "geoPoint": {
+                    "lat": 41.85003,
+                    "lon": -87.65005
+                  }
+                }
+              ],
+              "interventions": [
+                {
+                  "type": "BIOLOGICAL",
+                  "name": "VRC07-523LS"
+                },
+                {
+                  "type": "BIOLOGICAL",
+                  "name": "PGT121.414.LS"
+                },
+                {
+                  "type": "OTHER",
+                  "name": "Placebo"
+                },
+                {
+                  "type": "DRUG",
+                  "name": "ART"
+                }
+              ],
+              "official_url": "https://clinicaltrials.gov/study/NCT05719441"
+            },
+            {
+              "nct_id": "NCT06805656",
+              "title": "Multi Interventional Approaches to Mitigate HIV Reservoirs for the Sustained HIV Remission Without Antiretrovirals",
+              "overall_status": "RECRUITING",
+              "phases": [
+                "PHASE2"
+              ],
+              "study_type": "INTERVENTIONAL",
+              "enrollment": {
+                "count": 70,
+                "type": "ESTIMATED"
+              },
+              "eligibility": {
+                "sex": "ALL",
+                "minimum_age": "18 Years",
+                "maximum_age": "65 Years",
+                "healthy_volunteers": false,
+                "criteria": "Inclusion Criteria:\n\n\\- \\> 18 years old \\< 65 years old Documented HIV-1 infection. Has voluntarily signed ICF. On HAART ≥ 2 years, without changes in the 24 weeks immediately prior to screening.\n\nHIV viral load \\<50 copies/mL, and never \\> 50 copies/mL on 2 consecutive occasions in the last 2 years. CD4 count nadir.\n\n\\> 350 cells/ mm3 Current CD4 count \\> 500 cells/ mm3. R5 HIV-1 at Screening as defined by proviral DNA genotropism.\n\nExclusion Criteria:\n\n\\- Any evidence of an active AIDS-defining condition. Any significant acute medical illness in the past 8 weeks. Women who are pregnant or breastfeeding. Use of any of the following within 90 days prior to entry: systemic cytotoxic chemotherapy; investigational agents; immunomodulators (colonystimulating factors, growth factors, systemic corticosteroids, HIV vaccines, immune globulin, interleukins, interferons); coumadin, warfarin, or other coumadin derivative anticoagulants. Use of an agent definitely or possibly associated with effects on QT intervals: amiodarone, arsenic trioxide, astemizole, bepridil, chloroquine, chlorpromazine, cisapride, clarithromycin, disopyramide, dofetilide, domperidone, droperidol, erythromycin, halofantrine, haloperidol, ibutilide, levomethadyl, mesoridazine, methadone, pentamidine, pimozide, probucol, procainamide, quinidine, sotalol, sparfloxacin, terfenadine, thioridazine.\n\nReceipt of compounds with HDAC inhibitor-like activity, such as valproic acid or nicotinamide within the last 30 days. Potential participants may enroll after a 30-day washout period.\n\nKnown hypersensitivity to the components of gold salt, nicotinamide or its analogs.\n\nHepatitis B (HBsAg +) or Hepatitis C (HCV RNA +) infection. Known renal insufficiency defined as calculated creatinine clearance (Cockcroft Gault formula) \\<60 mL/min.\n\nSubjects with a laboratory abnormality grade 3 or 4 with the following exceptions: pancreatic amylase, cholesterol, triglyceride, gamma glutamyl transpeptidase, bilirubin.\n\nAny condition which, in the investigators opinion, could compromise the subject's safety or adherence to the trial protocol."
+              },
+              "central_contacts": [
+                {
+                  "name": "Ricardo S Diaz, M.D.; PhD",
+                  "role": "CONTACT",
+                  "phone": "+55 11 991090445",
+                  "email": "rsdiaz@catg.com.br"
+                }
+              ],
+              "locations": [
+                {
+                  "facility": "CCDI",
+                  "status": "RECRUITING",
+                  "city": "São Paulo",
+                  "state": "São Paulo",
+                  "country": "Brazil",
+                  "contacts": [
+                    {
+                      "name": "Ricardo S Diaz, M.D.; /PhD",
+                      "role": "CONTACT",
+                      "phone": "55-11-5576-4834",
+                      "email": "rsdiaz@unifesp.br"
+                    }
+                  ],
+                  "geoPoint": {
+                    "lat": -23.5475,
+                    "lon": -46.63611
+                  }
+                }
+              ],
+              "interventions": [
+                {
+                  "type": "DRUG",
+                  "name": "Maraviroc"
+                },
+                {
+                  "type": "DRUG",
+                  "name": "Dolutegravir"
+                },
+                {
+                  "type": "BIOLOGICAL",
+                  "name": "Dendritic Cell Vaccine"
+                },
+                {
+                  "type": "DRUG",
+                  "name": "Auranofin"
+                },
+                {
+                  "type": "DRUG",
+                  "name": "Sirtuin Histone deacetylase inhibitor"
+                }
+              ],
+              "official_url": "https://clinicaltrials.gov/study/NCT06805656"
+            },
+            {
+              "nct_id": "NCT02140255",
+              "title": "Very Early Intensive Treatment of Infants Living With HIV to Achieve HIV Remission",
+              "overall_status": "RECRUITING",
+              "phases": [
+                "PHASE1",
+                "PHASE2"
+              ],
+              "study_type": "INTERVENTIONAL",
+              "enrollment": {
+                "count": 1120,
+                "type": "ESTIMATED"
+              },
+              "eligibility": {
+                "sex": "ALL",
+                "minimum_age": null,
+                "maximum_age": "48 Hours",
+                "healthy_volunteers": false,
+                "criteria": "Maternal Inclusion Criteria\n\n1. Presumed or confirmed maternal HIV infection:\n\n   * Mothers will be eligible to enroll with EITHER:\n\n     * Presumed HIV infection defined as at least one positive rapid HIV antibody-based test result from a sample collected in the peripartum period. Presumed infection must be confirmed within 10 business days of enrollment OR\n     * Confirmed HIV infection defined as positive results from two samples collected at different timepoints\n2. Willing and able to provide written informed consent for participation of herself and her infant. The mother must be of legal age or circumstance to provide independent informed consent as determined by site standard operating procedures (SOPs) and consistent with IRB/EC policies and procedures. Otherwise, informed consent must be obtained from a legal guardian and the mother must provide written assent.\n3. Was not previously enrolled in this study with another infant.\n4. Did not receive ARVs during the current pregnancy.\n5. Infant is eligible per inclusion criteria.\n\nInfant Inclusion Criteria for Step 1\n\n1. Less than or equal to 48 hours of age.\n2. Greater than or equal to 37 weeks gestational age at birth (assessment of gestational age will be based on the best clinical estimate determined by date of last menstrual period, antenatal ultrasound, fundal height, or Ballard Score).\n3. Greater than or equal to 2 kilograms (kg) at birth.\n4. Able to take ARVs by mouth, nasogastric tube, or gastrostomy tube.\n5. Has no clinically significant diseases (other than HIV infection) or clinically significant findings during review of medical history or physical examination prior to entry that, in the site investigator's opinion, would interfere with study participation or interpretation.\n6. Mother is eligible per inclusion criteria.\n\nInfant Inclusion Criteria for Step 2\n\n1. Enrolled in Step 1.\n2. Confirmed in utero HIV infection.\n3. Able to take ARVs by mouth, nasogastric tube, or gastrostomy tube.\n4. Has no clinically significant diseases (other than HIV infection) or clinically significant findings during review of medical history or physical examination prior to entry that, in the site investigator's opinion, would interfere with study participation or interpretation.\n5. Mother (or legal guardian if applicable) is willing and able to provide written informed consent for child's participation in Step 2.\n\nInfant Inclusion Criteria for Step 3\n\n1. Enrolled in Step 2.\n2. Has reached Step 2 Week 96.\n3. Has the following results based on testing:\n\n   * No confirmed plasma HIV RNA ≥200 copies/mL at Step 2 Week 24 and up to but excluding Step 2 Week 48.\n   * No plasma HIV RNA detected at Step 2 Week 48 and thereafter, with two possible exceptions\n\n     * (i) First possible exception: If HIV RNA is detected at or after Step 2 Week 48 with a result \\<200 copies/mL, testing will be repeated within three weeks (specimen collection for the confirmatory test must occur within three weeks of specimen collection for the initial test).\n     * If no HIV RNA is detected on the confirmatory test, or if HIV RNA is detected with a result \\<200 copies/mL, the infant will be potentially eligible for Step 3 after an additional 48 weeks of follow-up in Step 2, provided no HIV RNA is detected on any subsequent tests in Step 2.\n     * If HIV RNA is detected on the confirmatory test with a result ≥200 copies/mL, the infant will not be eligible for Step 3.\n     * (ii) Second possible exception: If HIV RNA is detected after Step 2 Week 48 with a result \\<LOD, the infant will be potentially eligible for Step 3 after an additional 48 weeks of follow-up in Step 2 with no RNA detected. There is no limit on the number of times HIV RNA may be detected with a result \\<LOD after Week 48. However, infants with detectable RNA with a result \\<LOD after Week 48 will not be considered for entry into Step 3 until after an additional 48 weeks of no RNA detected.\n     * Participants may experience either or both exceptions at different timepoints during follow-up in Step 2.\n4. If breastfed, must have permanently ceased breastfeeding, with no exposure to breast milk for at least six weeks prior to specimen collection for the testing specified in the criterion (#5) below.\n5. Has met ALL of the following additional criteria while in Step 2, based on testing between Step 2 Week 84 and Step 2 Week 192 (inclusive):\n\n   * Two consecutive negative HIV antibody tests by fourth generation ELISA at least eight weeks apart.\n   * Two consecutive HIV DNA tests with no DNA detected in at least 850,000 PBMCs assayed at least eight weeks apart.\n   * CD4 cell percentage greater than or equal to 25% and CD4 cell absolute count greater than or equal to the lower limit of normal for age (≥1000 cells/mL if 2 to less than 3 years of age; ≥750 cells/mL if 3 to less than 5 years of age; ≥500 cells/mL if 5 years of age or older).\n   * Infant assessed by the site investigator or designee as expected to adhere to the Step 3 Schedule of Evaluations.\n   * Mother (or legal guardian if applicable) willing and able to provide written informed consent for child's participation in Step 3 and Step 4.\n6. No plasma HIV RNA detected by testing after criteria have been confirmed, with specimen collection for the assay within 14 days prior to Step 3 Entry.\n\nInfant Inclusion Criteria for Step 4\n\n1. Enrolled in Step 3.\n2. Has met at least one of the following:\n\n   * Plasma HIV RNA ≥LOD based on two assays.\n   * Plasma HIV RNA ≥1000 copies/mL in the presence of fever or other sign or symptom of acute retroviral syndrome.\n   * Confirmed or suspected diagnosis of acute retroviral syndrome.\n   * Confirmed or suspected diagnosis of a new WHO Clinical Stage 3 or 4 condition.\n   * Confirmed CD4 cell percentage less than 25% and CD4 cell absolute count less than the lower limit of normal for age (\\<1000 cells/mL if 2 to less than 3 years of age; \\<750 cells/mL if 3 to less than 5 years of age; \\<500 cells/mL if 5 years of age or older).\n   * Otherwise assessed by the site investigator or designee, in consultation with the Clinical Management Committee (CMC), as having an indication to re-initiate treatment."
+              },
+              "central_contacts": [
+                {
+                  "name": "Anne Coletti, MS",
+                  "role": "CONTACT",
+                  "phone": "919-627-6445",
+                  "email": "acoletti@fhi360.org"
+                }
+              ],
+              "locations": [
+                {
+                  "facility": "4601, University of California, San Diego Clinical Research Site",
+                  "status": "COMPLETED",
+                  "city": "La Jolla",
+                  "state": "California",
+                  "zip": "92093-0672",
+                  "country": "United States",
+                  "geoPoint": {
+                    "lat": 32.84727,
+                    "lon": -117.2742
+                  }
+                },
+                {
+                  "facility": "5048, University of Southern California Clinical Research Site",
+                  "status": "RECRUITING",
+                  "city": "Los Angeles",
+                  "state": "California",
+                  "zip": "90089",
+                  "country": "United States",
+                  "contacts": [
+                    {
+                      "name": "Yvonne A. Morales",
+                      "role": "CONTACT",
+                      "phone": "(323) 865-1561",
+                      "email": "ytr@usc.edu"
+                    }
+                  ],
+                  "geoPoint": {
+                    "lat": 34.05223,
+                    "lon": -118.24368
+                  }
+                },
+                {
+                  "facility": "5112, David Geffen School of Medicine at UCLA Clinical Research Site",
+                  "status": "RECRUITING",
+                  "city": "Los Angeles",
+                  "state": "California",
+                  "zip": "90095-1752",
+                  "country": "United States",
+                  "contacts": [
+                    {
+                      "name": "Margaret F. Bradley",
+                      "role": "CONTACT",
+                      "phone": "310-206-3895",
+                      "email": "mabradley@mednet.ucla.edu"
+                    }
+                  ],
+                  "geoPoint": {
+                    "lat": 34.05223,
+                    "lon": -118.24368
+                  }
+                },
+                {
+                  "facility": "5052, University of Colorado, Denver Clinical Research Site",
+                  "status": "RECRUITING",
+                  "city": "Aurora",
+                  "state": "Colorado",
+                  "zip": "80045",
+                  "country": "United States",
+                  "contacts": [
+                    {
+                      "name": "Carrie Chambers, RN",
+                      "role": "CONTACT",
+                      "phone": "720-777-4424",
+                      "email": "carrie.chambers@childrenscolorado.org"
+                    }
+                  ],
+                  "geoPoint": {
+                    "lat": 39.72943,
+                    "lon": -104.83192
+                  }
+                },
+                {
+                  "facility": "5055, South Florida CDTC Fort Lauderdale Clinical Research Site",
+                  "status": "COMPLETED",
+                  "city": "Fort Lauderdale",
+                  "state": "Florida",
+                  "zip": "33316",
+                  "country": "United States",
+                  "geoPoint": {
+                    "lat": 26.12231,
+                    "lon": -80.14338
+                  }
+                },
+                {
+                  "facility": "5051, University of Florida Center for HIV/AIDS Research, Education and Service (UF CARES) Clinical Research Site",
+                  "status": "RECRUITING",
+                  "city": "Jacksonville",
+                  "state": "Florida",
+                  "zip": "32209",
+                  "country": "United States",
+                  "contacts": [
+                    {
+                      "name": "Saniyyah Mahmoudi, A.R.N.P.",
+                      "role": "CONTACT",
+                      "phone": "904-244-5331",
+                      "email": "saniyyah.mahmoudi@jax.ufl.edu"
+                    }
+                  ],
+                  "geoPoint": {
+                    "lat": 30.33218,
+                    "lon": -81.65565
+                  }
+                },
+                {
+                  "facility": "5127, Pediatric Perinatal HIV Clinical Research Site",
+                  "status": "WITHDRAWN",
+                  "city": "Miami",
+                  "state": "Florida",
+                  "zip": "33136",
+                  "country": "United States",
+                  "geoPoint": {
+                    "lat": 25.77427,
+                    "lon": -80.19366
+                  }
+                },
+                {
+                  "facility": "Emory University School of Medicine NICHD CRS",
+                  "status": "WITHDRAWN",
+                  "city": "Atlanta",
+                  "state": "Georgia",
+                  "zip": "30322",
+                  "country": "United States",
+                  "geoPoint": {
+                    "lat": 33.749,
+                    "lon": -84.38798
+                  }
+                },
+                {
+                  "facility": "32515, Rush Univ./Cook County Hosp. Chicago CRS",
+                  "status": "RECRUITING",
+                  "city": "Chicago",
+                  "state": "Illinois",
+                  "zip": "60612",
+                  "country": "United States",
+                  "contacts": [
+                    {
+                      "name": "Maureen McNichols",
+                      "role": "CONTACT",
+                      "phone": "312-572-4541",
+                      "email": "maureen_mcnichols@rush.edu"
+                    }
+                  ],
+                  "geoPoint": {
+                    "lat": 41.85003,
+                    "lon": -87.65005
+                  }
+                },
+                {
+                  "facility": "5083, Rush University Cook County Hospital Clinical Research Site",
+                  "status": "WITHDRAWN",
+                  "city": "Chicago",
+                  "state": "Illinois",
+                  "zip": "60612",
+                  "country": "United States",
+                  "geoPoint": {
+                    "lat": 41.85003,
+                    "lon": -87.65005
+                  }
+                }
+              ],
+              "interventions": [
+                {
+                  "type": "DRUG",
+                  "name": "Nucleoside Reverse Transcriptase Inhibitors (NRTIs)"
+                },
+                {
+                  "type": "DRUG",
+                  "name": "Nevirapine (NVP)"
+                },
+                {
+                  "type": "DRUG",
+                  "name": "Lopinavir/Ritonavir (LPV/r)"
+                },
+                {
+                  "type": "DRUG",
+                  "name": "Raltegravir (RAL)"
+                },
+                {
+                  "type": "DRUG",
+                  "name": "VRC01"
+                },
+                {
+                  "type": "DRUG",
+                  "name": "Dolutegravir (DTG)"
+                },
+                {
+                  "type": "DRUG",
+                  "name": "VRC07-523LS"
+                }
+              ],
+              "official_url": "https://clinicaltrials.gov/study/NCT02140255"
+            }
+          ],
+          "provenance": {
+            "source": "ClinicalTrials.gov API v2",
+            "retrieved_at": "2026-10-09T01:48:57.481Z",
+            "request_url": "https://clinicaltrials.gov/api/v2/studies?query.term=HIV+reservoir+remission+Brazil&pageSize=5&format=json"
+          },
+          "interpretation_limits": [
+            "No personal eligibility determination",
+            "Registry status can change",
+            "Confirm current site availability with the study team"
+          ],
+          "confidence": "high_for_registry_fields"
+        },
+        "isError": false
+      }
+    },
+    {
+      "name": "evidence",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Retrieved 5 PubMed record(s)."
+          }
+        ],
+        "structuredContent": {
+          "query": "HIV reservoir cure remission broadly neutralizing antibodies",
+          "articles": [
+            {
+              "pmid": "42564274",
+              "title": "Broadly neutralizing antibodies for treatment of HIV in children in the Global South: rationale and challenges.",
+              "journal": "Frontiers in pediatrics",
+              "pubdate": "2026",
+              "authors": [
+                "Tagarro A",
+                "Cobela-García A",
+                "Malhotra S",
+                "Chapman K",
+                "Rojo P"
+              ],
+              "doi": "10.3389/fped.2026.1833681",
+              "url": "https://pubmed.ncbi.nlm.nih.gov/42564274/"
+            },
+            {
+              "pmid": "42387620",
+              "title": "Broadly neutralizing antibodies for HIV therapy in clinical trials: a systematic review.",
+              "journal": "Infectious diseases of poverty",
+              "pubdate": "2026 Jul 2",
+              "authors": [
+                "Zhao J",
+                "Wu H",
+                "He J",
+                "Luo Y",
+                "Liu J"
+              ],
+              "doi": "10.1186/s40249-026-01471-4",
+              "url": "https://pubmed.ncbi.nlm.nih.gov/42387620/"
+            },
+            {
+              "pmid": "42093252",
+              "title": "How nonhuman primate infant and mother-infant models can inform pediatric HIV-1 cure research.",
+              "journal": "Current opinion in HIV and AIDS",
+              "pubdate": "2026 Jul 1",
+              "authors": [
+                "Fovet CM",
+                "Seddiki N"
+              ],
+              "doi": "10.1097/COH.0000000000001035",
+              "url": "https://pubmed.ncbi.nlm.nih.gov/42093252/"
+            },
+            {
+              "pmid": "41143136",
+              "title": "Meeting Summary for Keystone Symposia on HIV Cure: Antiretroviral Therapy (ART)-Free Control of HIV Infection in Durban, South Africa, 2025.",
+              "journal": "Pathogens & immunity",
+              "pubdate": "2025",
+              "authors": [
+                "Tanaka K",
+                "Chikowore TJB",
+                "Deeks SG",
+                "Estes JD",
+                "Ho YC",
+                "Jiang S",
+                "Lee MJ",
+                "Li C",
+                "Machinda A",
+                "Martins M",
+                "Mdletshe P",
+                "Ndhlovu ZM"
+              ],
+              "doi": "10.20411/pai.v10i2.885",
+              "url": "https://pubmed.ncbi.nlm.nih.gov/41143136/"
+            },
+            {
+              "pmid": "40048578",
+              "title": "Use of broadly neutralizing antibodies in pediatric HIV for treatment and remission.",
+              "journal": "Current opinion in HIV and AIDS",
+              "pubdate": "2025 May 1",
+              "authors": [
+                "Shapiro RL",
+                "Masheto G",
+                "Ajibola G"
+              ],
+              "doi": "10.1097/COH.0000000000000927",
+              "url": "https://pubmed.ncbi.nlm.nih.gov/40048578/"
+            }
+          ],
+          "provenance": {
+            "source": "NCBI PubMed E-utilities",
+            "retrieved_at": "2026-10-09T01:48:57.721Z",
+            "method": "esearch + esummary"
+          },
+          "evidence_note": "Metadata only; evidence strength requires reading/appraising the full study.",
+          "confidence": "high_for_bibliographic_metadata"
+        },
+        "isError": false
+      }
+    },
+    {
+      "name": "ngs",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "NGS bridge scaffolded; real files disabled in v0.1."
+          }
+        ],
+        "structuredContent": {
+          "status": "SCAFFOLDED_NOT_CONNECTED",
+          "accepted_real_files": false,
+          "planned_inputs": [
+            "FASTQ",
+            "BAM/CRAM",
+            "VCF/gVCF"
+          ],
+          "planned_controls": [
+            "local execution",
+            "SHA-256",
+            "tool/reference versions",
+            "QC",
+            "explicit user authorization"
+          ]
+        },
+        "isError": false
+      }
+    },
+    {
+      "name": "negative_timeline",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "MCP error -32602: Input validation error: Invalid arguments for tool horus.timeline: Invalid literal value, expected \"synthetic\" at data_classification"
+          }
+        ],
+        "structuredContent": {
+          "error_code": "INVALID_ARGUMENT"
+        },
+        "isError": true
+      }
+    },
+    {
+      "name": "negative_host",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "MCP error -32602: Input validation error: Invalid arguments for tool horus.host: Invalid literal value, expected \"synthetic\" at data_classification"
+          }
+        ],
+        "structuredContent": {
+          "error_code": "INVALID_ARGUMENT"
+        },
+        "isError": true
+      }
+    }
+  ],
+  "health": {
+    "tested_at": "2026-10-09T01:51:27.746Z",
+    "authenticated_status": 200,
+    "body": {
+      "status": "ok",
+      "version": "0.1.0",
+      "mode": "SANDBOX_ONLY",
+      "stored": false
+    },
+    "anonymous_status": 401,
+    "passed": true
+  }
+}

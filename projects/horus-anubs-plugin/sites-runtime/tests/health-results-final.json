@@ -1,0 +1,12 @@
+{
+  "tested_at": "2026-10-09T01:51:27.746Z",
+  "authenticated_status": 200,
+  "body": {
+    "status": "ok",
+    "version": "0.1.0",
+    "mode": "SANDBOX_ONLY",
+    "stored": false
+  },
+  "anonymous_status": 401,
+  "passed": true
+}

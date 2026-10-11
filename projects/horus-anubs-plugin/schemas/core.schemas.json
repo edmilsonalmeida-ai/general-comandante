@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "clinicalEvent": {
+      "type": "object",
+      "required": ["date", "domain", "event", "evidence_type", "confidence"],
+      "properties": {
+        "date": {"type": "string"},
+        "domain": {"type": "string"},
+        "event": {"type": "string"},
+        "result": {"type": "string"},
+        "unit": {"type": "string"},
+        "source": {"type": "string"},
+        "evidence_type": {"enum": ["raw", "original_result", "derived", "interpretation", "hypothesis"]},
+        "confidence": {"enum": ["high", "moderate", "low", "unknown"]}
+      }
+    },
+    "hostVariant": {
+      "type": "object",
+      "required": ["rsid", "genotype"],
+      "properties": {
+        "rsid": {"type": "string", "pattern": "^rs[0-9]+$"},
+        "genotype": {"type": "string"},
+        "gene": {"type": "string"},
+        "source": {"type": "string"}
+      }
+    },
+    "trialResult": {
+      "type": "object",
+      "properties": {
+        "nct_id": {"type": ["string", "null"]},
+        "title": {"type": ["string", "null"]},
+        "overall_status": {"type": ["string", "null"]},
+        "official_url": {"type": ["string", "null"], "format": "uri"}
+      }
+    },
+    "evidenceRecord": {
+      "type": "object",
+      "properties": {
+        "pmid": {"type": "string"},
+        "title": {"type": ["string", "null"]},
+        "journal": {"type": ["string", "null"]},
+        "pubdate": {"type": ["string", "null"]},
+        "doi": {"type": ["string", "null"]},
+        "url": {"type": "string", "format": "uri"}
+      }
+    }
+  }
+}

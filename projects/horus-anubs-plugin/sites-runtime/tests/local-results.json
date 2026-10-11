@@ -1,0 +1,247 @@
+{
+  "tested_at": "2026-10-09T01:43:16.191Z",
+  "mode": "local_worker",
+  "url": "https://local.test",
+  "results": [
+    {
+      "name": "health",
+      "status": "PASS",
+      "detail": {
+        "status": "ok",
+        "version": "0.1.0",
+        "mode": "SANDBOX_ONLY",
+        "stored": false
+      }
+    },
+    {
+      "name": "initialize",
+      "status": "PASS",
+      "detail": {
+        "name": "horus-anubs-workbench",
+        "version": "0.1.0"
+      }
+    },
+    {
+      "name": "discovery",
+      "status": "PASS",
+      "detail": [
+        "horus.timeline",
+        "horus.host",
+        "horus.trials",
+        "horus.evidence",
+        "horus.ngs.status"
+      ]
+    },
+    {
+      "name": "timeline",
+      "status": "PASS",
+      "detail": {
+        "mode": "SANDBOX_ONLY",
+        "stored": false,
+        "normalized": [
+          {
+            "id": "synthetic-2",
+            "date": "2025-12-01",
+            "domain": "medication",
+            "event": "Synthetic treatment start",
+            "source": "synthetic-record",
+            "evidence_type": "original_result",
+            "confidence": "high",
+            "date_valid": true
+          },
+          {
+            "id": "synthetic-1",
+            "date": "2026-01-15",
+            "domain": "laboratory",
+            "event": "Synthetic biomarker",
+            "result": "42",
+            "unit": "U/L",
+            "source": "synthetic-lab",
+            "evidence_type": "original_result",
+            "confidence": "high",
+            "date_valid": true
+          }
+        ],
+        "invalid_dates": [],
+        "provenance": {
+          "method": "deterministic normalization/sort",
+          "version": "0.1.0"
+        },
+        "confidence": "high"
+      }
+    },
+    {
+      "name": "host",
+      "status": "FAIL",
+      "error": "The expression evaluated to a falsy value:\n\n  assert.ok(j.results.every(v=>v.ncbi_found&&v.source_url))\n"
+    },
+    {
+      "name": "trials_lookup",
+      "status": "PASS",
+      "detail": {
+        "ids": [
+          "NCT06805656"
+        ],
+        "provenance": {
+          "source": "ClinicalTrials.gov API v2",
+          "retrieved_at": "2026-10-09T01:43:09.389Z",
+          "request_url": "https://clinicaltrials.gov/api/v2/studies/NCT06805656"
+        },
+        "interpretation_limits": [
+          "No personal eligibility determination",
+          "Registry status can change",
+          "Confirm current site availability with the study team"
+        ]
+      }
+    },
+    {
+      "name": "trials_search",
+      "status": "PASS",
+      "detail": {
+        "ids": [
+          "NCT05719441",
+          "NCT06805656",
+          "NCT02140255"
+        ],
+        "provenance": {
+          "source": "ClinicalTrials.gov API v2",
+          "retrieved_at": "2026-10-09T01:43:09.621Z",
+          "request_url": "https://clinicaltrials.gov/api/v2/studies?query.term=HIV+reservoir+remission+Brazil&pageSize=5&format=json"
+        },
+        "interpretation_limits": [
+          "No personal eligibility determination",
+          "Registry status can change",
+          "Confirm current site availability with the study team"
+        ]
+      }
+    },
+    {
+      "name": "evidence",
+      "status": "PASS",
+      "detail": {
+        "query": "HIV reservoir cure remission broadly neutralizing antibodies",
+        "articles": [
+          {
+            "pmid": "42564274",
+            "title": "Broadly neutralizing antibodies for treatment of HIV in children in the Global South: rationale and challenges.",
+            "journal": "Frontiers in pediatrics",
+            "pubdate": "2026",
+            "authors": [
+              "Tagarro A",
+              "Cobela-García A",
+              "Malhotra S",
+              "Chapman K",
+              "Rojo P"
+            ],
+            "doi": "10.3389/fped.2026.1833681",
+            "url": "https://pubmed.ncbi.nlm.nih.gov/42564274/"
+          },
+          {
+            "pmid": "42387620",
+            "title": "Broadly neutralizing antibodies for HIV therapy in clinical trials: a systematic review.",
+            "journal": "Infectious diseases of poverty",
+            "pubdate": "2026 Jul 2",
+            "authors": [
+              "Zhao J",
+              "Wu H",
+              "He J",
+              "Luo Y",
+              "Liu J"
+            ],
+            "doi": "10.1186/s40249-026-01471-4",
+            "url": "https://pubmed.ncbi.nlm.nih.gov/42387620/"
+          },
+          {
+            "pmid": "42093252",
+            "title": "How nonhuman primate infant and mother-infant models can inform pediatric HIV-1 cure research.",
+            "journal": "Current opinion in HIV and AIDS",
+            "pubdate": "2026 Jul 1",
+            "authors": [
+              "Fovet CM",
+              "Seddiki N"
+            ],
+            "doi": "10.1097/COH.0000000000001035",
+            "url": "https://pubmed.ncbi.nlm.nih.gov/42093252/"
+          },
+          {
+            "pmid": "41143136",
+            "title": "Meeting Summary for Keystone Symposia on HIV Cure: Antiretroviral Therapy (ART)-Free Control of HIV Infection in Durban, South Africa, 2025.",
+            "journal": "Pathogens & immunity",
+            "pubdate": "2025",
+            "authors": [
+              "Tanaka K",
+              "Chikowore TJB",
+              "Deeks SG",
+              "Estes JD",
+              "Ho YC",
+              "Jiang S",
+              "Lee MJ",
+              "Li C",
+              "Machinda A",
+              "Martins M",
+              "Mdletshe P",
+              "Ndhlovu ZM"
+            ],
+            "doi": "10.20411/pai.v10i2.885",
+            "url": "https://pubmed.ncbi.nlm.nih.gov/41143136/"
+          },
+          {
+            "pmid": "40048578",
+            "title": "Use of broadly neutralizing antibodies in pediatric HIV for treatment and remission.",
+            "journal": "Current opinion in HIV and AIDS",
+            "pubdate": "2025 May 1",
+            "authors": [
+              "Shapiro RL",
+              "Masheto G",
+              "Ajibola G"
+            ],
+            "doi": "10.1097/COH.0000000000000927",
+            "url": "https://pubmed.ncbi.nlm.nih.gov/40048578/"
+          }
+        ],
+        "provenance": {
+          "source": "NCBI PubMed E-utilities",
+          "retrieved_at": "2026-10-09T01:43:16.183Z",
+          "method": "esearch + esummary"
+        },
+        "evidence_note": "Metadata only; evidence strength requires reading/appraising the full study.",
+        "confidence": "high_for_bibliographic_metadata"
+      }
+    },
+    {
+      "name": "ngs",
+      "status": "PASS",
+      "detail": {
+        "status": "SCAFFOLDED_NOT_CONNECTED",
+        "accepted_real_files": false,
+        "planned_inputs": [
+          "FASTQ",
+          "BAM/CRAM",
+          "VCF/gVCF"
+        ],
+        "planned_controls": [
+          "local execution",
+          "SHA-256",
+          "tool/reference versions",
+          "QC",
+          "explicit user authorization"
+        ]
+      }
+    },
+    {
+      "name": "negative_timeline",
+      "status": "PASS",
+      "detail": {
+        "rejected": true
+      }
+    },
+    {
+      "name": "negative_host",
+      "status": "PASS",
+      "detail": {
+        "rejected": true
+      }
+    }
+  ],
+  "passed": false
+}
