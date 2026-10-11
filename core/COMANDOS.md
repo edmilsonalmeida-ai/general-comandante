@@ -13,6 +13,7 @@
 - `GENERAL. VIAGEM` — planejamento e acompanhamento de viagens.
 - `GENERAL. ARQUIVO` — localizar e organizar informações e referências.
 - `GENERAL. REANÁLISE` — revisar conclusão anterior à luz de novas evidências.
+- `GENERAL. VIGIA` — auditar a saúde de projetos, sistemas, rotinas e integrações existentes, com evidências, riscos e próximos passos seguros.
 - `GENERAL. FECHAMENTO` — consolidar e encerrar projeto ou assunto.
 
 O roteamento automático é permitido: o usuário pode escrever apenas `GENERAL. [pedido]` e o sistema escolhe o modo mais adequado.
