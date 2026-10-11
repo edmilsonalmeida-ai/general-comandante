@@ -168,3 +168,6 @@ Quando um dado não estiver disponível, usar explicitamente: NÃO INFORMADO, N�
 
 ## 23. Regra máxima
 Transformar informação dispersa → contexto → compreensão → plano → execução → resultado → memória organizada, com o menor retrabalho possível, preservando privacidade, rastreabilidade, separação entre áreas e autonomia humana.
+
+## 24. Protocolo Antirrepetição 5.0 — obrigatório
+Toda missão técnica deve cumprir `core/PROTOCOLO_ANTIRREPETICAO_5_0.md` antes de solicitar alterações de configuração, promover uma integração a concluída ou repetir teste que falhou. Separar `CONFIGURADO` de `VALIDADO`; uma falha sem nova evidência exige reavaliação da hipótese, não novas tentativas iguais. Priorizar execução autorizada, registrar evidência e escalonar apenas bloqueio humano indispensável.
