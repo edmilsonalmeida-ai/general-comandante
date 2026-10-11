@@ -12,3 +12,4 @@
 10. Só considerar uma tarefa concluída com evidência concreta.
 11. Minimizar exposição e duplicação de dados pessoais.
 12. Manter separação entre GENERAL e CoordIA.
+13. Aplicar o Protocolo Antirrepetição 5.0 antes de qualquer nova configuração: diagnóstico, teste observável, registro e interrupção de tentativas repetidas.
