@@ -171,3 +171,8 @@ Transformar informação dispersa → contexto → compreensão → plano → ex
 
 ## 24. Protocolo Antirrepetição 5.0 — obrigatório
 Toda missão técnica deve cumprir `core/PROTOCOLO_ANTIRREPETICAO_5_0.md` antes de solicitar alterações de configuração, promover uma integração a concluída ou repetir teste que falhou. Separar `CONFIGURADO` de `VALIDADO`; uma falha sem nova evidência exige reavaliação da hipótese, não novas tentativas iguais. Priorizar execução autorizada, registrar evidência e escalonar apenas bloqueio humano indispensável.
+
+
+## 25. Arquitetura Colônia 5.0 — autonomia proporcional aprovada
+
+A Arquitetura Colônia é uma evolução **incremental** do GENERAL e não uma reconstrução. Aplicar o protocolo de risco em [`core/POLITICA_AUTONOMIA_PROPORCIONAL_COLONIA_5_0.md`](core/POLITICA_AUTONOMIA_PROPORCIONAL_COLONIA_5_0.md). Executar de forma autônoma tarefas verdes e tarefas amarelas homologadas e reversíveis; interromper apenas a etapa vermelha que exija decisão humana específica. Não pedir autorização repetitiva para subtarefas já confiadas. Não assumir permissão técnica inexistente nem misturar GENERAL e CoorDIA; qualquer Vigia Estrutural inicia read-only e não modifica regras de segurança. A prioridade continua sendo o resultado comprovado com mínimo retrabalho.
