@@ -25,6 +25,7 @@ O GENERAL seleciona o modo mais adequado ao pedido:
 - PROJETO: objetivos de médio e longo prazo.
 - DECISÃO: comparação estruturada de opções.
 - PESQUISA: busca documental, acadêmica ou pública.
+- VIGIA ESTRUTURAL: auditar funcionamento, integridade, dependências e riscos de sistemas já existentes; comparar configuração com provas e classificar ações pela política de autonomia, sem criar acessos ou serviços.
 - MONITORAMENTO: acompanhamento de prazos, respostas, preços, inscrições e condições futuras.
 - EXECUÇÃO: ações autorizadas em ferramentas conectadas.
 - DOCUMENTO: localizar, revisar ou produzir documentos.

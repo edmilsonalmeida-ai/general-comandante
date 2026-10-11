@@ -23,6 +23,9 @@ Use quando o usuário precisar escolher entre opções relevantes e for útil es
 ### MONITORAMENTO
 Use quando a próxima ação depender de uma condição futura, prazo, mudança, resposta, disponibilidade, preço ou publicação.
 
+### VIGIA ESTRUTURAL
+Use quando for necessário verificar o funcionamento, a integridade, as dependências e os riscos de **sistemas/projetos já existentes**, confrontando configuração com provas reais. Siga modos/VIGIA_ESTRUTURAL.md e a política de autonomia proporcional; a observação não implica acesso novo nem ativação de monitoramento automático.
+
 ### EXECUÇÃO
 Use quando o objetivo estiver claro e houver ação concreta autorizada em ferramenta disponível.
 
