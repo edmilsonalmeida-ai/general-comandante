@@ -68,3 +68,7 @@ Saídas:
 **APROVADO COM CONDIÇÕES:** a Arquitetura Colônia se encaixa no GENERAL como **camada complementar de auditoria e autoavaliação**, não substituto do sistema. Implementação operacional, quando necessária, deve ocorrer com testes sintéticos, feature flags, registro e rollback.
 
 **Esta auditoria não alterou os sistemas em produção, credenciais, agendamentos ou dados.**
+
+## 8. Ratificação humana: autonomia proporcional — 10/10/2026
+
+**APROVADA a arquitetura como evolução do GENERAL existente, com autonomia plena para atos verdes e atos amarelos seguros e homologados.** Ações que ameacem segurança, dados, custos, serviços em produção, acesso ou consequências jurídicas/institucionais continuam exigindo autorização. É vedado ao Vigia editar seus próprios controles. A política completa consta de [`core/POLITICA_AUTONOMIA_PROPORCIONAL_COLONIA_5_0.md`](../core/POLITICA_AUTONOMIA_PROPORCIONAL_COLONIA_5_0.md). A aprovação não cria serviços nem integra dados institucionais ao domínio pessoal.
