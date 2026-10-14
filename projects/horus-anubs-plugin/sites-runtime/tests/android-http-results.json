@@ -1,0 +1,31 @@
+{
+  "tested_at": "2026-10-09T02:13:27.654Z",
+  "passed": true,
+  "results": [
+    {
+      "path": "/health",
+      "status": 200
+    },
+    {
+      "path": "/cofre",
+      "status": 200
+    },
+    {
+      "path": "/vault-core.js",
+      "status": 200
+    },
+    {
+      "path": "/vault-ui.js",
+      "status": 200
+    },
+    {
+      "path": "/api/session",
+      "status": 401
+    },
+    {
+      "path": "anonymous/cofre",
+      "status": 401
+    }
+  ],
+  "android_browser_verified": false
+}
