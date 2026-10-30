@@ -6,6 +6,7 @@ on:
       - lab/general-doutorado-windows-reteste-20261030
     paths:
       - .github/workflows/general-academic-lab.yml
+      - academic_lab/**
   workflow_dispatch:
 permissions:
   contents: read
