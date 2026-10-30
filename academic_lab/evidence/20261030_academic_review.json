@@ -1,0 +1,29 @@
+{
+  "contract": "GENERAL_ACADEMIC_REVIEW_V1",
+  "domain": "GENERAL",
+  "source_reference": "libfile_cc2c0497cb10819185349856dd29e317",
+  "extracted_text_sha256": "c7ddc655f65bd1fade559bbcc4bf124b93247f2318083b6ce1da6d0dcd89a263",
+  "hash_scope": "extracted_text_only_not_docx",
+  "criteria_covered": [
+    "alignment",
+    "bibliography",
+    "delimitation",
+    "feasibility",
+    "method",
+    "originality"
+  ],
+  "revision_findings": 7,
+  "external_calls": 0,
+  "model_api_calls": 0,
+  "mode": "OFFLINE_CONSOLIDATION_OF_SUPPLIED_REVIEWS",
+  "independent_review": false,
+  "multi_model_execution": false,
+  "semantic_validation": "NOT_AUTOMATED",
+  "academic_approval": false,
+  "l4_homologation": false,
+  "submission_ready": false,
+  "findings_count": 9,
+  "test_count": 15,
+  "test_result": "PASS",
+  "manuscript_modified": false
+}
