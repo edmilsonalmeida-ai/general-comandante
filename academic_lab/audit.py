@@ -66,13 +66,13 @@ def audit(root, manifest):
 
 
 def run(root, manifest_path, output_path):
-    manifest = json.loads(confined(root, manifest_path).read_text())
+    manifest = json.loads(confined(root, manifest_path).read_text(encoding='utf-8'))
     output = confined(root, output_path)
     if output.resolve() in {confined(root, manifest_path).resolve(), confined(root, manifest['source_path']).resolve()}:
         raise ValueError('INPUT_OVERWRITE_REFUSED')
     result = audit(root, manifest)
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n')
+    output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     return result
 
 
