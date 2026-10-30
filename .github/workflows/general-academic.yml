@@ -1,0 +1,35 @@
+name: GENERAL academic offline tests
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'academic_lab/**'
+      - '.github/workflows/general-academic.yml'
+  push:
+    branches: ['lab/general-academico-20261030', 'lab/general-academico-consolidado-20261030']
+    paths:
+      - 'academic_lab/**'
+      - '.github/workflows/general-academic.yml'
+permissions:
+  contents: read
+jobs:
+  academic-offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Run complete unit suite with receipt
+        env:
+          GENERAL_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 academic_lab/ci.py artifacts/general-academic
+      - name: Preserve logs and technical receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: general-academic-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/general-academic/
+          if-no-files-found: error
+          retention-days: 14

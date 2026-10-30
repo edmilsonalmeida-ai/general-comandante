@@ -83,10 +83,10 @@ def render(result):
     labels = dict(delimitation='Delimitação', originality='Originalidade', method='Metodologia',
                   bibliography='Bibliografia', alignment='Adequação', feasibility='Viabilidade')
     lines = ['# GENERAL — revisão acadêmica do pré-projeto', '',
-             'Data: 30/10/2026. Fonte: versão FINAL_SUBMISSAO de 26/09/2026.', '',
-             'Análise do assistente nesta sessão; evidências textuais conferidas pelo programa. '
+             'Fonte e versão: consultar referência e hash abaixo.', '',
+             'Consolidação de pareceres fornecidos; evidências textuais conferidas pelo programa. '
              'Não é revisão independente, execução multi-modelo ou homologação L4.', '',
-             'Resultado: projeto aproveitável, com revisões necessárias antes da submissão.', '',
+             'Resultado: ' + str(len(result['findings'])) + ' achados fornecidos; ' + str(result['revision_findings']) + ' solicitações de revisão. Sem veredito acadêmico automático.', '',
              'Fonte: ' + str(result['source_reference']),
              'SHA-256 do texto extraído: ' + result['extracted_text_sha256'], '']
     for i, f in enumerate(result['findings'], 1):

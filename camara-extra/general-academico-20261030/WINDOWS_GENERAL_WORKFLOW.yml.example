@@ -1,0 +1,38 @@
+name: GENERAL academic Windows
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: general-academic-windows
+  cancel-in-progress: false
+jobs:
+  academic-windows:
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify dedicated GENERAL workspace
+        run: |
+          if ($env:GITHUB_REPOSITORY -ne 'edmilsonalmeida-ai/general-comandante') { throw 'Wrong repository' }
+          if ($env:RUNNER_NAME -ne 'GENERAL-LAB-WINDOWS') { throw 'Unexpected runner identity' }
+          python -c "import sys; assert sys.version_info >= (3,12), 'Python 3.12+ required'"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run full suite with technical receipt
+        env:
+          GENERAL_COMMIT: ${{ github.sha }}
+        run: |
+          python academic_lab/ci.py "artifacts/general-windows-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Preserve technical evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: general-windows-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/general-windows-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: error
