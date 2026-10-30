@@ -1,59 +1,41 @@
-name: GENERAL academic_lab CI
-
-# Dual runner: prefere self-hosted general-lab (sem minutos hosted).
-# Ubuntu só quando quota Actions disponivel.
-# NÃO usa label coordia-lab (separação CoorDIA).
-
+name: GENERAL academic Windows
+# Manual only: activate after dedicated GENERAL runner is confirmed Online.
 on:
   workflow_dispatch:
-  push:
-    branches: ["lab/**"]
-  pull_request:
-
 permissions:
   contents: read
-
 concurrency:
-  group: general-academic-${{ github.workflow }}-${{ github.ref }}
+  group: general-academic-windows
   cancel-in-progress: false
-
 jobs:
   academic-lab:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: [self-hosted, general-lab]
-            id: self-hosted-general
-          - runner: ubuntu-24.04
-            id: github-hosted
-    name: academic-lab (${{ matrix.id }})
-    runs-on: ${{ matrix.runner }}
+    runs-on: [self-hosted, Windows, X64, general-lab]
     timeout-minutes: 15
-    continue-on-error: ${{ matrix.id == 'github-hosted' }}
+    defaults:
+      run:
+        shell: pwsh
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Python
-        run: python3 --version || python --version
-
-      - name: Unit suite + technical receipt
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check GENERAL identity and Python
+        run: |
+          if ($env:GITHUB_REPOSITORY -ne 'edmilsonalmeida-ai/general-comandante') { throw 'Wrong repository' }
+          if ($env:RUNNER_NAME -ne 'GENERAL-LAB-WINDOWS') { throw 'Unexpected runner' }
+          python -c "import sys; assert sys.version_info >= (3,12), 'Python 3.12+ required'"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Full suite and receipt
         env:
           GENERAL_COMMIT: ${{ github.sha }}
         run: |
-          set -eux
-          if [ -f academic_lab/ci.py ]; then
-            python3 academic_lab/ci.py artifacts/general-academic || python academic_lab/ci.py artifacts/general-academic
-          else
-            cd academic_lab
-            python3 -m unittest discover -s . -p 'test_*.py' -v
-          fi
-
-      - name: Upload receipt
+          python academic_lab/ci.py "artifacts/general-windows-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload required evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: general-academic-${{ matrix.id }}-${{ github.run_id }}
-          path: artifacts/general-academic/
-          if-no-files-found: ignore
+          name: general-windows-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/general-windows-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: error
           retention-days: 14
