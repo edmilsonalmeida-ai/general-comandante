@@ -1,15 +1,7 @@
-name: GENERAL academic offline tests
+name: GENERAL academic hosted manual
+# Run only after quota/billing status is verified by the account owner.
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - 'academic_lab/**'
-      - '.github/workflows/general-academic.yml'
-  push:
-    branches: ['lab/general-academico-20261030', 'lab/general-academico-consolidado-20261030']
-    paths:
-      - 'academic_lab/**'
-      - '.github/workflows/general-academic.yml'
 permissions:
   contents: read
 jobs:
