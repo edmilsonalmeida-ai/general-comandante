@@ -16,6 +16,9 @@ jobs:
   academic-lab:
     runs-on: [self-hosted, Windows, X64, general-lab]
     timeout-minutes: 15
+    env:
+      # Escopo restrito ao job: subprocessos PowerShell de setup-python herdam a preferencia.
+      PSExecutionPolicyPreference: Bypass
     defaults:
       run:
         # Bypass somente para o processo do job, sem modificar a politica do Windows.
