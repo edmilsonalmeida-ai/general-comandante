@@ -1,26 +1,37 @@
 name: GENERAL academic_lab CI
+
+# Diagnóstico: runs anteriores terminaram em ~2s com runner_id=0 (job nunca recebeu runner).
+# Se voltar a falhar em <3s sem steps, liberar Actions em Settings → Actions → General.
+
 on:
-  push:
-    branches: ["lab/**"]
-  pull_request:
   workflow_dispatch:
+  push:
+    branches:
+      - "lab/general-academico-ci-grok-20261030"
+  pull_request:
+    branches:
+      - "lab/general-academic-pilot-20261030"
+
 permissions:
   contents: read
+
+concurrency:
+  group: general-academic-lab-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   academic-lab:
-    runs-on: ubuntu-latest
+    name: academic-lab
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: List academic_lab
-        run: ls -la academic_lab
-      - name: Run academic_lab unit tests
-        working-directory: academic_lab
-        run: python -m unittest discover -s . -p "test_*.py" -v
+      - uses: actions/checkout@v4
+
+      - name: Python version
+        run: python3 --version
+
+      - name: Unit tests (academic_lab)
+        run: |
+          set -eux
+          cd academic_lab
+          python3 -m unittest discover -s . -p 'test_*.py' -v
