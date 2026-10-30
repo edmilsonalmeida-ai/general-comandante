@@ -2,21 +2,21 @@
 
 > Painel operacional resumido. Deve registrar apenas o necessário para orientar ação e evitar dados pessoais sensíveis desnecessários.
 
-## PRIORIDADE 1 — PRAZO FIXO
-### Concurso SEDUC-CE
-- Status: AÇÃO NECESSÁRIA
-- Registro: `projects/SEDUC_CE.md`
-- Natureza: projeto + pesquisa + possível monitoramento
-- Dependências principais: edital, preparação, inscrição/situação, logística de prova e viagem
-- Próxima melhor ação: consolidar cronograma e identificar o próximo prazo objetivo
-
-## PRIORIDADE 2 — CAMINHO CRÍTICO
+## PRIORIDADE 1 — DOUTORADO / PRAZO FIXO
 ### Doutorado em Geografia
-- Status: AÇÃO NECESSÁRIA
+- Status: PAINEL ATUALIZADO EM 30/10/2026 — AÇÃO NECESSÁRIA
 - Registro: `projects/DOUTORADO_GEOGRAFIA.md`
-- Natureza: projeto + pesquisa
-- Dependências principais: seleção de programas, projeto, requisitos, etapas metodológicas e documentação
-- Próxima melhor ação: transformar dependências abertas em checklist executável e integrar achados da pesquisa semanal
+- Painel: https://app.notion.com/p/3f00fc026da881609cc3d8a57b1b78b0
+- UEPG: prazo confirmado 31/10/2026; entrevista virtual, com heteroidentificação presencial prevista para cotistas.
+- UEM: prazo 13/11/2026; exige anuência e duas suficiências na inscrição.
+- UFJ: janela complementar 01/11–07/12/2026; seleção remota e curso presencial.
+- Próxima ação: conferir o projeto existente e documentação para UEPG; nenhuma inscrição pessoal comprovada.
+- Histórico comparativo preservado; prazos antigos não equivalem a oportunidades abertas.
+
+## FRENTE ENCERRADA — CONCURSO SEDUC-CE
+- Status: ENCERRADO, por informação expressa de Edmilson em 30/10/2026: o concurso passou e não deu certo.
+- Registro histórico: `projects/SEDUC_CE.md`
+- Retirado das prioridades ativas; não presumir inscrição, reprovação específica ou motivo.
 
 ## PRIORIDADE 3 — INFRAESTRUTURA
 ### GENERAL Comandante
