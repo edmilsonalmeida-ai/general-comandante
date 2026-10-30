@@ -1,0 +1,35 @@
+name: GENERAL academic_lab CI
+on:
+  push:
+    branches: ["lab/**"]
+    paths: ["academic_lab/**", ".github/workflows/general-academic-lab.yml"]
+  pull_request:
+    paths: ["academic_lab/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  academic-lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run academic_lab tests (must be 15 PASS, 0 fail)
+        working-directory: academic_lab
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s . -p 'test_*.py' -v 2>&1 | tee /tmp/general-academic-unittest.log
+          grep -E '^(FAILED|ERROR)' /tmp/general-academic-unittest.log && exit 1 || true
+          grep -q 'Ran 15 tests' /tmp/general-academic-unittest.log
+          grep -q '^OK$' /tmp/general-academic-unittest.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: general-academic-unittest-log
+          path: /tmp/general-academic-unittest.log
+          retention-days: 14
