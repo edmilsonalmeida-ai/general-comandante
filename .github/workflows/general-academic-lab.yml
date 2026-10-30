@@ -25,6 +25,11 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Preparar Python 3.12 isolado para o job
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          check-latest: false
       - name: Identidade e diagnostico Python
         run: |
           if ($env:GITHUB_REPOSITORY -ne 'edmilsonalmeida-ai/general-comandante') { throw 'Wrong repository' }
