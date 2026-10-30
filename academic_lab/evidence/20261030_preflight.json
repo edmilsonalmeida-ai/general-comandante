@@ -1,0 +1,91 @@
+{
+  "contract": "GENERAL_ACADEMIC_PREFLIGHT_V1",
+  "domain": "GENERAL",
+  "synthetic": false,
+  "extracted_text_sha256": "c7ddc655f65bd1fade559bbcc4bf124b93247f2318083b6ce1da6d0dcd89a263",
+  "hash_scope": "extracted_text_only_not_docx",
+  "source_reference": "libfile_cc2c0497cb10819185349856dd29e317",
+  "execution": "OFFLINE_DETERMINISTIC_ONLY",
+  "external_calls": 0,
+  "model_calls": 0,
+  "academic_verdict": "NOT_ISSUED",
+  "l4_homologation": false,
+  "submission_ready": false,
+  "checks": [
+    {
+      "code": "OBJECTIVES",
+      "status": "PRESENT",
+      "detail": "Textual marker only; quality and layout require review."
+    },
+    {
+      "code": "METHOD",
+      "status": "PRESENT",
+      "detail": "Textual marker only; quality and layout require review."
+    },
+    {
+      "code": "SCHEDULE",
+      "status": "PRESENT",
+      "detail": "Textual marker only; quality and layout require review."
+    },
+    {
+      "code": "REFERENCES",
+      "status": "PRESENT",
+      "detail": "Textual marker only; quality and layout require review."
+    },
+    {
+      "code": "UEPG_LINE",
+      "status": "NOT_DETECTED",
+      "detail": "Expected UEPG line; a UFU line is not equivalent."
+    },
+    {
+      "code": "UEPG_FIRST_SUPERVISOR",
+      "status": "NOT_DETECTED",
+      "detail": "Marker detection cannot establish formal compliance."
+    },
+    {
+      "code": "UEPG_SECOND_SUPERVISOR",
+      "status": "NOT_DETECTED",
+      "detail": "Marker detection cannot establish formal compliance."
+    },
+    {
+      "code": "UEPG_INTENT_LETTER",
+      "status": "NOT_DETECTED",
+      "detail": "Marker detection cannot establish formal compliance."
+    },
+    {
+      "code": "YEAR_CONFLICT_RATTS",
+      "status": "REVIEW_REQUIRED",
+      "detail": "Citation year 2003 differs from bibliography year 2001; verify original edition."
+    },
+    {
+      "code": "YEAR_CONFLICT_TETILA",
+      "status": "REVIEW_REQUIRED",
+      "detail": "Citation year 1994 differs from bibliography year 1993; verify original edition."
+    },
+    {
+      "code": "CASE_DELIMITATION",
+      "status": "NOT_ASSESSED_AUTOMATICALLY",
+      "detail": "Requires evidence-based academic or visual review."
+    },
+    {
+      "code": "ORIGINALITY",
+      "status": "NOT_ASSESSED_AUTOMATICALLY",
+      "detail": "Requires evidence-based academic or visual review."
+    },
+    {
+      "code": "METHOD_FEASIBILITY",
+      "status": "NOT_ASSESSED_AUTOMATICALLY",
+      "detail": "Requires evidence-based academic or visual review."
+    },
+    {
+      "code": "FACT_CHECK",
+      "status": "NOT_ASSESSED_AUTOMATICALLY",
+      "detail": "Requires evidence-based academic or visual review."
+    },
+    {
+      "code": "VISUAL_LAYOUT",
+      "status": "NOT_ASSESSED_AUTOMATICALLY",
+      "detail": "Requires evidence-based academic or visual review."
+    }
+  ]
+}
