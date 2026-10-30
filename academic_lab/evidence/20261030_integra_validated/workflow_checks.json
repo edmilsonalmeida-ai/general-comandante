@@ -1,0 +1,15 @@
+{
+  "general-academic-lab.yml": {
+    "yaml_parsed": true,
+    "manual_only": true,
+    "required_artifacts": true,
+    "sha256": "3239ffa0cd7bee9415692a95379995dd1378991fd2c2f7dd3acfbf9cd4c02f41"
+  },
+  "general-academic.yml": {
+    "yaml_parsed": true,
+    "manual_only": true,
+    "required_artifacts": true,
+    "sha256": "4da4e8768f0dd10d5c476e6dc323adb655fb0ce57212b96e3304d26e33832622"
+  },
+  "receipt_integrity": "VERIFIED"
+}
