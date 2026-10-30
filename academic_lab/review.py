@@ -18,7 +18,7 @@ def normalized(text):
 
 def consolidate(root, manifest, reviews):
     preflight = audit(root, manifest)
-    text = confined(root, manifest['source_path']).read_text()
+    text = confined(root, manifest['source_path']).read_text(encoding='utf-8')
     normalized_source = normalized(text)
     source_hash = preflight['extracted_text_sha256']
     if not reviews:
@@ -103,9 +103,9 @@ def render(result):
 
 def run_review(root, manifest_path, review_paths, output_dir):
     manifest_file = confined(root, manifest_path)
-    manifest = json.loads(manifest_file.read_text())
+    manifest = json.loads(manifest_file.read_text(encoding='utf-8'))
     review_files = [confined(root, p) for p in review_paths]
-    reviews = [json.loads(p.read_text()) for p in review_files]
+    reviews = [json.loads(p.read_text(encoding='utf-8')) for p in review_files]
     result = consolidate(root, manifest, reviews)
     outputs = [confined(root, output_dir + '/review.json'), confined(root, output_dir + '/review.md')]
     inputs = {manifest_file.resolve(), confined(root, manifest['source_path']).resolve(),
@@ -114,7 +114,7 @@ def run_review(root, manifest_path, review_paths, output_dir):
         raise ValueError('INPUT_OVERWRITE_REFUSED')
     for p, body in zip(outputs, [json.dumps(result, ensure_ascii=False, indent=2)+'\n', render(result)]):
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(body)
+        p.write_text(body, encoding='utf-8')
     return result
 
 
