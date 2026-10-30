@@ -61,4 +61,14 @@ Fonte oficial: https://www2.uepg.br/ppgg/wp-content/uploads/sites/161/2026/09/ED
 
 ## Continuidade
 
-A próxima implementação é um fluxo acadêmico próprio de análise por critérios com evidências e confronto de pareceres. Esse fluxo ainda não está implementado neste piloto. Não rotular esta execução offline como revisor multi-modelo ou L4 acadêmico pronto.
+O fluxo de revisão por critérios com evidências foi implementado em review.py. Recebe pareceres identificados sobre o mesmo texto, exige os seis critérios, verifica citações textuais e gera JSON e Markdown. Recusa citação inexistente, versão errada, identidade duplicada e alegação de independência. A verificação da presença de uma citação não valida sua interpretação.
+
+```bash
+python academic_lab/review.py --general-root /caminho/privado/GENERAL --manifest manifest.json --review session_review.json --output-dir results/academic-review
+```
+
+Execução real sobre o projeto: seis critérios cobertos, nove achados (dois pontos fortes e sete revisões necessárias). Todos os nove trechos foram encontrados no texto por comparação com normalização de espaços. A análise foi produzida pelo assistente desta sessão; o programa apenas conferiu vínculos e consolidou o parecer. Nenhum segundo modelo ou revisor independente foi executado.
+
+Validação ampliada: 15 testes passaram, incluindo parecer CoorDIA, adulteração de fonte, citação fabricada, critério ausente e duplicação de revisor. Não há aprovação acadêmica automática. O relatório completo fica nas fontes pessoais do GENERAL; o repositório contém somente resumo e recibos mínimos.
+
+OPENAI_API_KEY e XAI_API_KEY não estão configuradas neste ambiente de execução. Não se verificou a presença de segredos no GitHub ou no Windows. Este componente não implementa envio automático para esses provedores. Não rotular a consolidação offline como revisão multi-modelo ou L4 acadêmico homologado.
