@@ -1,0 +1,29 @@
+{
+  "protocol": "GENERAL-ACADEMICO-CE-20261030-001",
+  "contract": "GENERAL_TECHNICAL_TEST_RECEIPT_V1",
+  "recorded_at": "2026-10-30T11:51:35.053144+00:00",
+  "commit": "LOCAL_UNVERSIONED",
+  "run_id": null,
+  "tests_run": 20,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "expected_failures": 0,
+  "unexpected_successes": 0,
+  "technical_tests_passed": true,
+  "operational_homologation": false,
+  "academic_approval": false,
+  "independent_review": false,
+  "external_calls_observed": "NOT_INSTRUMENTED",
+  "model_adapters_invoked": false,
+  "source_sha256": {
+    "audit.py": "7e2088a6d7b9de6b639411ba07e24a356af4a440172798125f0e902196ed7926",
+    "ci.py": "0726053cc51d0f785acad6765a43b0d5d58bb1999f52423dd75926b5bc27a6f5",
+    "review.py": "229ecefc03e08a2c471af41d3a41d3f85585661575eeecd74b4d50a5e0d37952",
+    "test_audit.py": "5a74bf21b35a2ec2f1a6c6c617b032a76bd4b969f752ec58b017253bed6706ea",
+    "test_ci.py": "ea3b427bab4b6c29b202fc1031aac743b5ed9d6158ab38d4b17e9d54d5a40d6e",
+    "test_review.py": "67d0bb9e625a8cde089a7859b9210577fcd0e1945168fd7bb50d7265d87b8a44"
+  },
+  "log_sha256": "c93733c9e1b7380b9926c94052541f677751b9f6270b7f00dfc238e86c9e1cda",
+  "scope": "UNIT_TESTS_ONLY; NO MANUSCRIPT OR MODEL EXECUTION"
+}
