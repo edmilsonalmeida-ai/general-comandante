@@ -55,7 +55,53 @@ Painel de candidaturas atualizado em 30/10/2026. Registro inicial preservado aba
 
 Data-base: 30/10/2026. Critérios de Edmilson: seleção realizável de Mato Grosso, sem viagem para prova/entrevista e sem prova escrita. Seleção remota não comprova curso a distância. Inscrição pessoal, pagamento, homologação e aprovação: não confirmados nesta atualização.
 
-### Programas do quadro original
+### Seleções abertas no Brasil — levantamento ampliado
+
+Escopo: doutorados em Geografia para ingresso em 2027. Sete programas com prazo aberto foram localizados em fontes oficiais em 30/10/2026; UFJ está separada por abrir em 01/11. A busca nacional não comprova inventário exaustivo de todos os programas brasileiros. Critérios ausentes permanecem explicitamente não confirmados.
+
+| Programa / cidade | Encerramento | Vagas de doutorado | Taxa | Etapas e formato | Compatibilidade com seleção sem viagem e sem prova escrita |
+| --- | --- | --- | --- | --- | --- |
+| UEPG — Ponta Grossa/PR | 31/10/2026 | 11 | R$ 100 | Pré-projeto, entrevista virtual e currículo | Etapas acadêmicas compatíveis; heteroidentificação presencial prevista para cotistas. |
+| UFRN — Natal/RN, acadêmico | 02/11/2026 | Até 24, incluindo 2 internas UFRN | Gratuita | Projeto, memorial, defesa presencial e currículo; sem prova escrita separada | Não atende ao filtro de ausência de viagem: defesa presencial; exceção do edital para estrangeiros fora do Brasil. |
+| Unioeste — Francisco Beltrão/PR | 02/11/2026 | Até 12 | R$ 200 conforme retificação | Projeto, prova escrita on-line de 4 horas, leitura pública e arguição por videoconferência, currículo | Remota, mas não atende ao filtro sem prova escrita. |
+| UFRRJ — Seropédica/Nova Iguaçu/RJ | 06/11/2026 | 15 | Gratuita | Homologação, análise do memorial/projeto, defesa e currículo | Sem prova escrita separada; defesa presencial ou remota ainda será definida pela comissão. Não garantir ausência de viagem. |
+| UECE — Fortaleza/CE | 10/11/2026 | Até 12 | R$ 180 | Projeto, entrevista remota e currículo | Etapas acadêmicas compatíveis; modalidade da heteroidentificação ainda não confirmada. Exige produção publicada mínima. |
+| UEM — Maringá/PR | 13/11/2026 | 20 | R$ 200 | Projeto e memorial avaliados em entrevista remota; currículo | Etapas acadêmicas compatíveis. Anuência formal e duas suficiências na inscrição são requisitos decisivos. |
+| UFGD — Dourados/MS | 19/11/2026 | 18 | Gratuita | Edital 43/2026 localizado, mas texto integral dos critérios não ficou acessível | Prazo/vagas/gratuidade confirmados; prova escrita, entrevista e presencialidade não confirmadas. Não classificar como compatível ainda. |
+
+### Requisitos que decidem a candidatura
+
+| Programa | Projeto e currículo | Orientação | Proficiência e outras condições |
+| --- | --- | --- | --- |
+| UEPG | Pré-projeto até 15 laudas, carta de intenção e Lattes comprovado 2022–2026; projeto/carta e currículo reunidos em PDF único para avaliação | Indicar 2 docentes da mesma linha | 2 idiomas até solicitação da qualificação. |
+| UFRN | Projeto anônimo de 12–15 páginas; memorial; Lattes comprovado | Aderência à linha e disponibilidade docente | A lista de documentos da inscrição na cópia do edital consultada não exige certificado linguístico; isso não dispensa exigências posteriores do curso. Defesa presencial confirmada no item 5.3.4. |
+| Unioeste | Projeto, plano de trabalho e Lattes comprovado 2022–2026 | Aderência aos temas dos docentes do anexo | Item 10 menciona 2 idiomas e apresentação até 12 meses do ingresso, mas traz erro material ao dizer “Grau de Mestre” em edital de doutorado; confirmar aplicação com o programa. |
+| UFRRJ | Projeto de 10–15 páginas, memorial e currículo/barema 2016–2026 | Indicar orientador e conferir aderência; edital tem redações divergentes sobre obrigatoriedade da segunda opção | 2 idiomas, sendo inglês obrigatório; até fim do segundo ano e antes da qualificação. |
+| UECE | Projeto de 10–15 laudas; currículo comprovado 2022–2026; artigo(s) publicado(s) somando pelo menos 7 pontos na tabela Qualis do Anexo IV | Ficha permite indicar preferências; comissão define orientação | Regra de 2 línguas: admite aproveitar a do mestrado e apresentar a outra até qualificação, conforme item 3.3(f). Não tratar a segunda como bloqueio automático na inscrição. |
+| UEM | Projeto, memorial e Lattes documentado segundo anexos | Anuência formal por assinatura ou e-mail | 2 suficiências na inscrição, pelo menos 1 dentro da validade. |
+| UFGD | Não confirmado no edital integral | Não confirmado | Não confirmado; não transportar regras de outro curso. |
+
+### Próxima abertura confirmada
+
+UFJ — Jataí/GO: inscrições de 01/11 a 07/12/2026; 14 vagas; gratuita; projeto, prova oral on-line e currículo. Curso presencial. Proficiência e eventual anuência ainda não verificadas no edital integral nesta ampliação.
+
+### Fontes da ampliação
+
+- [UEPG — Edital 33/2026](https://www2.uepg.br/ppgg/wp-content/uploads/sites/161/2026/09/EDITAL-33-DE-SELECAO-DOUTORADO-2027.pdf)
+- [UFRN — prazos oficiais](https://sigaa.ufrn.br/sigaa/public/programa/processo_seletivo.jsf?id=315&lc=pt_BR)
+- [UFRN — cópia do Edital 02/2026 efetivamente lida](https://chatgpt.com/library?file_id=libfile_252a393744dc8191ba5f7b0c4c31fa0e&account_id=personal)
+- [Unioeste — edital](https://www.unioeste.br/portal/arq/files/PPGG/Edital_028_2026_doutorado_Selecao_vagas_2027_assinado.pdf)
+- [Unioeste — retificação de prazo e taxa](https://www.unioeste.br/portal/arq/files/PPGG/Edital_30_2026_Doutorado_-_retificacao.pdf)
+- [UFRRJ — edital](https://cursos.ufrrj.br/posgraduacao/ppggeo/files/2026/10/Edital-Selecao-Doutorado-PPGGEO-2026-2027-final.pdf)
+- [UECE — edital 84/2026](https://www.uece.br/propgeo/wp-content/uploads/sites/60/2026/10/Chamada-P%C3%BAblica-Doutorado-84-2026.pdf)
+- [UEM — edital e alteração](https://pge.uem.br/processo-seletivo/turma-2027/processo-seletivo-turma-2027)
+- [UFGD — divulgação oficial com vagas, prazo e gratuidade](https://ufgd.edu.br/noticias/ufgd-publica-editais-de-selecao-para-24-programas-de-pos-graduacao)
+- [UFGD — edital 43/2026](https://editais.app.ufgd.edu.br/processo/1792/processo)
+- [UFJ — anúncio oficial](https://ufj.edu.br/2026/10/16/ppggeo-ufj-abre-processo-seletivo-para-mestrado-e-doutorado-em-geografia-com-ingresso-em-2027/)
+
+Prioridade por compatibilidade, ainda condicionada ao projeto e documentos: conferir UEPG pelo prazo; UECE pela produção mínima; UEM pelas suficiências e anuência; preparar UFJ para a próxima janela. UFRN exige viagem; Unioeste tem prova escrita; UFRRJ depende da definição da defesa; UFGD exige leitura dos critérios faltantes.
+
+### Registro do quadro original — preservado para continuidade
 
 | Programa | Situação da inscrição | Condições e decisão operacional |
 | --- | --- | --- |
