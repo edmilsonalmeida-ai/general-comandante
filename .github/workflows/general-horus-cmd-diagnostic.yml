@@ -1,0 +1,30 @@
+name: HORUS - Diagnostico CMD sem PowerShell
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/general-horus-cmd-diagnostic.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnostico:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.actor == 'edmilsonalmeida-ai'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 5
+    steps:
+      - name: Diagnosticar runner e ambiente sem modificar arquivos
+        shell: cmd
+        run: |
+          @echo off
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" (
+            echo HORUS_DIAG runner_expected=false
+            exit /b 3
+          )
+          echo HORUS_DIAG runner_expected=true
+          where python >NUL 2>&1
+          if errorlevel 1 (echo HORUS_DIAG python_found=false) else (echo HORUS_DIAG python_found=true)
+          if exist "%USERPROFILE%\Downloads\HORUS_ANUBS_WINDOWS_COMPLETO_20261031.zip" (echo HORUS_DIAG zip_in_runner_downloads=true) else (echo HORUS_DIAG zip_in_runner_downloads=false)
+          if exist "%LOCALAPPDATA%\HORUS_ANUBS_GENERAL_PRIVADO" (echo HORUS_DIAG private_dir_found=true) else (echo HORUS_DIAG private_dir_found=false)
+          if /I "%USERNAME%"=="SYSTEM" (echo HORUS_DIAG interactive_user=false) else (echo HORUS_DIAG interactive_user=unknown_check_service)
+          echo HORUS_DIAG END_PASS
