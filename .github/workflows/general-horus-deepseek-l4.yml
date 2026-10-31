@@ -9,26 +9,40 @@ on:
 permissions:
   contents: read
 jobs:
-  deepseek-autonomous-general:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+  preflight-sintetico-sem-chave:
     runs-on: [self-hosted, windows, x64]
-    timeout-minutes: 12
-    env:
-      GENERAL_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
+    timeout-minutes: 5
     steps:
-      - name: Exigir runner dedicado GENERAL
+      - name: Runner exclusivo GENERAL
         shell: cmd
         run: |
           if /I NOT "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 73
           echo RUNNER_GENERAL_VALIDADO
       - uses: actions/checkout@v4
-      - name: Contraprovas locais de privacidade
+        with:
+          persist-credentials: false
+      - name: Testes de privacidade sem credenciais
         shell: cmd
         run: |
           set PYTHONDONTWRITEBYTECODE=1
           python -m unittest discover -s tests -p test_horus_deepseek.py -v
-      - name: Executar Ciencia Engenharia e Auditoria DeepSeek via API
+  deepseek-autonomo-pago:
+    if: github.event_name == 'workflow_dispatch'
+    needs: preflight-sintetico-sem-chave
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 12
+    steps:
+      - name: Runner exclusivo GENERAL
         shell: cmd
+        run: |
+          if /I NOT "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 73
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Ciencia Engenharia Auditoria com API REAL e fixture sintética
+        shell: cmd
+        env:
+          GENERAL_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_DEEPSEEK_API_KEY }}
         run: |
           set PYTHONDONTWRITEBYTECODE=1
           python scripts\general_horus_deepseek.py
