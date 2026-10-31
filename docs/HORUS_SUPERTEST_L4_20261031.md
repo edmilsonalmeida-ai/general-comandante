@@ -15,8 +15,8 @@ Status: LAB sintético, avaliação da operação REAL ainda NO-GO.
 
 ## Evidência operacional da sessão (somente local, fora do GitHub)
 - Inventário de 20 PDFs escaneados (165 páginas), DNA bruto com auditoria estrutural em ambiente local privado.
-- Suíte local completa: 34/34 testes PASS, NÃO substitui a auditoria de infraestrutura.
-- Subconjunto CI do repositório: 17 testes unitários, sem rede; necessita comprovante de execução do GitHub Actions antes de reivindicar CI remoto PASS.
+- Alegação anterior de 34/34 testes locais: não revalidada por esta execução remota. A evidência verificável deste registro são 17/17 testes de CI Windows; isso NÃO substitui a auditoria de infraestrutura.
+- Subconjunto CI do repositório: **17/17 testes unitários PASS no Windows** em 31/10/2026, execução remota verificada #41198256421. Evidência em https://github.com/edmilsonalmeida-ai/general-comandante/actions/runs/41198256421 .
 - Plugin HÓRUS v0.1: NGS SCAFFOLDED_NOT_CONNECTED e accepted_real_files=false.
 - Endpoints sintéticos timeline e evidência foram exercitados sem conteúdo pessoal.
 - O CoorDIA e suas câmaras NÃO foram acionados.
@@ -36,5 +36,16 @@ Status: LAB sintético, avaliação da operação REAL ainda NO-GO.
 - Fontes web são referências externas, não dados clínicos do usuário.
 
 ## Decisão
-**LAB:** testes sintéticos locais PASS; funcionamento do CI remoto a verificar.
+**LAB:** 17/17 testes sintéticos no Windows PASS, com logs confirmados. O bloqueio anterior da ExecutionPolicy foi contornado no workflow via cmd sem mudar a política do Windows.
 **PRODUÇÃO, COFRE REAL, DNA REAL E ISOLAMENTO EM INFRAESTRUTURA REAL:** NO-GO até comprovação.
+
+## Recibo de execução independente do autor — Windows GENERAL
+- Data/hora dos logs: 2026-10-31 11:46:47 a 11:46:57 UTC.
+- Workflow: GENERAL-HORUS Supertest L4 (WINDOWS ISOLADO).
+- Run: 41198256421 (conclusion=success); job 124528708113 (conclusion=success).
+- HEAD da PR #13 testado: 641854e3f9945a6d173efb3c6d1f2217fa2871f3; checkout do merge efêmero 8e3bb04dee7f3164177f4eae9027b9d6aba005bb.
+- Runner: GENERAL-LAB-WINDOWS, máquina DESKTOP-17H2JDJ, runner 2.338.0.
+- Evidências nos logs: RUNNER_GENERAL_VALIDADO, Ran 17 tests in 0.002s, OK, PASS_LAB_WINDOWS, OPERATIONAL_GO=false.
+- Primeiro run #41198200656 falhou por PSSecurityException de ExecutionPolicy; shell=cmd eliminou a falha, sem reconfigurar a política do host.
+- Aviso não bloqueante: checkout@v4 em Node 20 forçado para 24; atualizar workflow futuramente.
+- Este registro NÃO afirma isolamento físico de discos, usuários do sistema ou backups. É prova limitada ao comportamento do workflow e código testado.
