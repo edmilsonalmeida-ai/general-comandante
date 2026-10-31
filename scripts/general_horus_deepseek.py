@@ -11,8 +11,8 @@ ROLES={
 FIXTURE={"classification":"SYNTHETIC","origin":"invented software test, not a patient",
  "data":[{"date":"2024-01-01","value":100,"unit":"u-demo","source":"fixture-A"},
          {"date":"2025-01-01","value":120,"unit":"u-demo","source":"fixture-B"}]}
-MAX_CALLS=3
-MAX_TOKENS=1400
+MAX_CALLS=6
+MAX_TOKENS=6144
 
 def privacy_gate(serialized):
  for s in ("edmilson","cpf","hiv","lamivudina","dados_brutos",".pdf","/mnt/data","C:\\","COORDIA"):
@@ -22,20 +22,32 @@ def privacy_gate(serialized):
 def invoke(role,prior,key):
  if role not in ROLES:raise ValueError("unsupported role")
  prompt={"role":role,"task":ROLES[role],"fixture":FIXTURE,"prior_synthetic_results":prior}
- body={"model":MODEL,"reasoning_effort":"high","max_tokens":MAX_TOKENS,
-       "response_format":{"type":"json_object"},"stream":False,
-       "messages":[{"role":"system","content":"Reply ONLY as a JSON object with fields status, findings, objections, caveats. This is a synthetic software test. No clinical diagnosis, no fabricated citations."},
-                   {"role":"user","content":json.dumps(prompt,ensure_ascii=True)}]}
- data=privacy_gate(json.dumps(body,separators=(',',':'),ensure_ascii=True)).encode()
- req=urllib.request.Request(API,data=data,
-      headers={"Content-Type":"application/json","Authorization":"Bearer "+key},method="POST")
- with urllib.request.urlopen(req,timeout=120) as stream:raw=stream.read(200000)
- reply=json.loads(raw)
- answer=json.loads(reply["choices"][0]["message"]["content"])
- if not isinstance(answer,dict) or not {"status","findings","objections","caveats"} <= set(answer):
-  raise ValueError("invalid agent response")
- return {"role":role,"answer":answer,"sha256":hashlib.sha256(raw).hexdigest(),
-         "tokens":reply.get("usage",{}).get("total_tokens",None)}
+ total_tokens=0
+ for effort,budget in (("high",MAX_TOKENS),("low",4096)):
+  body={"model":MODEL,"reasoning_effort":effort,"max_tokens":budget,
+        "response_format":{"type":"json_object"},"stream":False,
+        "messages":[{"role":"system","content":"Reply ONLY as a JSON object with fields status, findings, objections, caveats. This is a synthetic software test, not a patient. Avoid clinical diagnoses and fabricated citations. Keep answer concise (under 800 words)."},
+                    {"role":"user","content":json.dumps(prompt,ensure_ascii=True)}]}
+  data=privacy_gate(json.dumps(body,separators=(',',':'),ensure_ascii=True)).encode()
+  req=urllib.request.Request(API,data=data,headers={"Content-Type":"application/json","Authorization":"Bearer "+key},method="POST")
+  with urllib.request.urlopen(req,timeout=120) as stream:raw=stream.read(200000)
+  reply=json.loads(raw)
+  total_tokens+=reply.get("usage",{}).get("total_tokens",0) or 0
+  choice=reply["choices"][0]
+  content=choice.get("message",{}).get("content") or ""
+  try:
+   answer=json.loads(content)
+  except (json.JSONDecodeError,TypeError):
+   print("DEEPSEEK_STRUCTURED_RETRY",role,"effort",effort,"finish",choice.get("finish_reason","unknown"))
+   continue
+  if not isinstance(answer,dict) or not {"status","findings","objections","caveats"} <= set(answer):
+   print("DEEPSEEK_MISSING_FIELDS_RETRY",role)
+   continue
+  safe=privacy_gate(json.dumps(answer,ensure_ascii=True))
+  print("DEEPSEEK_SYNTHETIC_PARECER",role,safe[:3200])
+  return {"role":role,"answer":answer,"sha256":hashlib.sha256(raw).hexdigest(),
+          "tokens":total_tokens,"effort":effort}
+ raise ValueError("structured_reply_unavailable_after_two_bounded_attempts")
 
 def main():
  if os.environ.get("GITHUB_REPOSITORY") not in (None,"","edmilsonalmeida-ai/general-comandante"):
