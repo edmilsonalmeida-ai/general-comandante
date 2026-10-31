@@ -1,0 +1,38 @@
+name: HORUS L4 DeepSeek API once - GENERAL ONLY
+on:
+  push:
+    paths:
+      - '.github/workflows/horus-deepseek-authorized-20261031.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: horus-deepseek-20261031
+  cancel-in-progress: false
+jobs:
+  one-time-authorized-call:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'run authorized synthetic DeepSeek once 20261031')
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 12
+    steps:
+      - name: Fail closed unless GENERAL Windows runner
+        shell: cmd
+        run: |
+          if /I NOT "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 73
+          echo GENERAL_RUNNER_ONLY
+      - uses: actions/checkout@v4
+        with:
+          ref: 96b02c5e971b144c8705ddabaccd909bfdb8f7fb
+          persist-credentials: false
+      - name: Offline safety tests before paid API
+        shell: cmd
+        run: |
+          set PYTHONDONTWRITEBYTECODE=1
+          python -m unittest discover -s tests -p test_horus_deepseek.py -v
+      - name: Paid DeepSeek V4 PRO - synthetic Science Engineering Audit
+        shell: cmd
+        env:
+          GENERAL_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_DEEPSEEK_API_KEY }}
+        run: |
+          set PYTHONDONTWRITEBYTECODE=1
+          python scripts\general_horus_deepseek.py
