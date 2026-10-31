@@ -1,0 +1,43 @@
+name: HORUS - Auditoria Windows somente indicadores
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/horus-windows-flags-20261031.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  sinais:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.actor == 'edmilsonalmeida-ai'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 5
+    steps:
+      - name: Verificar somente presenca de requisitos e publicar indicadores
+        shell: cmd
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          @echo off
+          setlocal
+          set "RUNNER_OK=false"
+          if /I "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" set "RUNNER_OK=true"
+          set "PYTHON_FOUND=false"
+          where python >NUL 2>&1 && set "PYTHON_FOUND=true"
+          set "PY_LAUNCHER_FOUND=false"
+          where py >NUL 2>&1 && set "PY_LAUNCHER_FOUND=true"
+          set "ZIP_PRESENT=false"
+          if exist "%USERPROFILE%\Downloads\HORUS_ANUBS_WINDOWS_COMPLETO_20261031.zip" set "ZIP_PRESENT=true"
+          set "INSTALLED=false"
+          if exist "%LOCALAPPDATA%\HORUS_ANUBS_GENERAL_PRIVADO\MANIFESTO_INTEGRIDADE.json" set "INSTALLED=true"
+          set "SYSTEM_ACCOUNT=false"
+          if /I "%USERNAME%"=="SYSTEM" set "SYSTEM_ACCOUNT=true"
+          set "PROFILE_SERVICE=false"
+          echo %USERPROFILE% | findstr /I "systemprofile serviceprofiles" >NUL 2>&1 && set "PROFILE_SERVICE=true"
+          echo HORUS_STAGE2 runner_ok=%RUNNER_OK% python=%PYTHON_FOUND% py=%PY_LAUNCHER_FOUND% zip_present=%ZIP_PRESENT% installed=%INSTALLED% system_account=%SYSTEM_ACCOUNT% service_profile=%PROFILE_SERVICE%
+          >"%RUNNER_TEMP%\horus_status.json" echo {"body":"HORUS_STAGE2 runner_ok=%RUNNER_OK% python=%PYTHON_FOUND% py=%PY_LAUNCHER_FOUND% zip_present=%ZIP_PRESENT% installed=%INSTALLED% system_account=%SYSTEM_ACCOUNT% service_profile=%PROFILE_SERVICE% real_data_transmitted=false"}
+          curl.exe --fail --silent --show-error -X POST -H "Authorization: Bearer %GH_TOKEN%" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" -H "Content-Type: application/json" --data-binary @"%RUNNER_TEMP%\horus_status.json" "https://api.github.com/repos/edmilsonalmeida-ai/general-comandante/issues/15/comments" >NUL
+          if errorlevel 1 exit /b 19
+          echo HORUS_STAGE2_ISSUE_RECEIPT_POSTED
+          if /I not "%RUNNER_OK%"=="true" exit /b 4
