@@ -1,0 +1,124 @@
+name: GENERAL HORUS - Ponte Windows Segura
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/horus-bridge/command.json'
+  workflow_dispatch:
+    inputs:
+      operacao:
+        description: 'Acao predefinida, nunca shell arbitrario'
+        type: choice
+        required: true
+        default: diagnostico
+        options:
+          - diagnostico
+          - instalar
+          - testar
+          - analisar
+      confirmar_dados_reais_e_creditos:
+        description: 'Para analisar: escreva AUTORIZO_ANALISE_REAL'
+        type: string
+        required: false
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: general-horus-windows-bridge
+  cancel-in-progress: false
+jobs:
+  ponte:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.ref == 'refs/heads/main' && github.actor == 'edmilsonalmeida-ai'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Ponte controlada - resposta sem dados pessoais
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_OPERATION: ${{ inputs.operacao }}
+          GH_CONFIRM: ${{ inputs.confirmar_dados_reais_e_creditos }}
+          GH_EVENT: ${{ github.event_name }}
+          GH_REPO: ${{ github.repository }}
+          GH_RUN: ${{ github.run_id }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $result='BLOCKED'
+          $reason='UNVERIFIED'
+          $zipOk=$false
+          $installed=$false
+          $pythonOk=$false
+          $accountAllowed=$false
+          $root=Join-Path $env:LOCALAPPDATA 'HORUS_ANUBS_GENERAL_PRIVADO'
+          $zip=Join-Path $env:USERPROFILE 'Downloads\HORUS_ANUBS_WINDOWS_COMPLETO_20261031.zip'
+          $knownSHA='260ff0277832123012c2922b6b470c2cfe8a7029ab85df6f6c3d0d58f1499b80'
+          $op='diagnostico'
+          try {
+            if($env:GH_REPO -ne 'edmilsonalmeida-ai/general-comandante') { throw 'REPOSITORY' }
+            if($env:RUNNER_NAME -ne 'GENERAL-LAB-WINDOWS') { throw 'RUNNER' }
+            if($env:GH_EVENT -eq 'workflow_dispatch') {
+              $op=$env:GH_OPERATION
+            } elseif($env:GH_EVENT -eq 'push') {
+              $r=Get-Content '.github/horus-bridge/command.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+              if($r.protocol -ne 'HORUS_GENERAL_BRIDGE_V1') { throw 'PROTOCOL' }
+              $op=[string]$r.operation
+              if($op -notin @('diagnostico','instalar','testar')) { throw 'PAID_REQUIRES_MANUAL_DISPATCH' }
+            } else { throw 'EVENT' }
+            if($op -notin @('diagnostico','instalar','testar','analisar')) { throw 'OPERATION' }
+            $account=[System.Security.Principal.WindowsIdentity]::GetCurrent()
+            $accountAllowed=($account.User.Value -ne 'S-1-5-18') -and ($account.Name -notmatch '^NT AUTHORITY\\') -and ($env:USERPROFILE -notmatch '(?i)systemprofile|serviceprofiles')
+            $pythonOk=([bool](Get-Command 'py' -ErrorAction SilentlyContinue)) -or ([bool](Get-Command 'python' -ErrorAction SilentlyContinue))
+            $installed=Test-Path -LiteralPath (Join-Path $root 'MANIFESTO_INTEGRIDADE.json')
+            if(Test-Path -LiteralPath $zip) {
+              $zipOk=((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -eq $knownSHA)
+            }
+            if($op -eq 'diagnostico') {
+              $result='PASS'
+              $reason='READ_ONLY_PROBE'
+            } else {
+              if(-not $accountAllowed) { throw 'SERVICE_ACCOUNT_UNSAFE_FOR_PRIVATE_HEALTH' }
+              if(-not $pythonOk) { throw 'PYTHON_3_NOT_FOUND' }
+              if($op -eq 'instalar') {
+                if(-not $zipOk) { throw 'PACKAGE_MISSING_OR_HASH_MISMATCH_IN_USER_DOWNLOADS' }
+                $stage=Join-Path $env:LOCALAPPDATA ('HORUS_ANUBS_GENERAL_STAGING_'+$env:GH_RUN)
+                if(Test-Path -LiteralPath $stage){throw 'PRIVATE_ERROR_CHECK_WINDOWS'}
+                New-Item -ItemType Directory -Path $stage -Force | Out-Null
+                Expand-Archive -LiteralPath $zip -DestinationPath $stage -Force
+                & (Join-Path $stage '01_INSTALAR.ps1') *> $null
+                if(-not $?) { throw 'INSTALL_SCRIPT_FAILED' }
+                & (Join-Path $stage '02_TESTAR.ps1') *> $null
+                if(-not $?) { throw 'LOCAL_TESTS_FAILED' }
+                $result='PASS';$reason='INSTALLED_AND_OFFLINE_TESTED'
+              } elseif($op -eq 'testar') {
+                if(-not $installed) {throw 'NOT_INSTALLED'}
+                & (Join-Path $root '02_TESTAR.ps1') *> $null
+                if(-not $?) {throw 'LOCAL_TESTS_FAILED'}
+                $result='PASS';$reason='OFFLINE_TESTED'
+              } elseif($op -eq 'analisar') {
+                if($env:GH_EVENT -ne 'workflow_dispatch') {throw 'PAID_REQUIRES_MANUAL_DISPATCH'}
+                if($env:GH_CONFIRM -ne 'AUTORIZO_ANALISE_REAL') {throw 'EXPLICIT_MANUAL_CONFIRMATION_MISSING'}
+                if(-not $installed) {throw 'NOT_INSTALLED'}
+                $keyFile=Join-Path $root 'segredos\deepseek.dpapi'
+                if(-not (Test-Path -LiteralPath $keyFile)) {throw 'LOCAL_DPAPI_KEY_NOT_CONFIGURED'}
+                $privateLog=Join-Path $root 'resultados_confidenciais\execucao_windows_privada.log'
+                & (Join-Path $root '04_ANALISAR_REAL.ps1') *> $privateLog
+                if(-not $?) {throw 'PRIVATE_ANALYSIS_FAILED'}
+                $result='PASS';$reason='PRIVATE_API_REVIEW_COMPLETED'
+              }
+            }
+          } catch {
+            $reason=[string]$_.Exception.Message
+            if($reason -notin @('REPOSITORY','RUNNER','PROTOCOL','PAID_REQUIRES_MANUAL_DISPATCH','EVENT','OPERATION','SERVICE_ACCOUNT_UNSAFE_FOR_PRIVATE_HEALTH','PYTHON_3_NOT_FOUND','PACKAGE_MISSING_OR_HASH_MISMATCH_IN_USER_DOWNLOADS','INSTALL_SCRIPT_FAILED','LOCAL_TESTS_FAILED','NOT_INSTALLED','EXPLICIT_MANUAL_CONFIRMATION_MISSING','LOCAL_DPAPI_KEY_NOT_CONFIGURED','PRIVATE_ANALYSIS_FAILED')) { $reason='PRIVATE_ERROR_CHECK_WINDOWS' }
+          } finally {
+            $status="HORUS_BRIDGE_V1 status=$result operation=$op reason=$reason account_allowed=$($accountAllowed.ToString().ToLower()) python_present=$($pythonOk.ToString().ToLower()) zip_integrity_pass=$($zipOk.ToString().ToLower()) installed=$($installed.ToString().ToLower()) data_uploaded_to_github=false"
+            Write-Host $status
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $status
+            $uri="https://api.github.com/repos/$env:GH_REPO/issues/15/comments"
+            $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'}
+            $body=@{body=("### Ponte Windows HORUS - run " + $env:GH_RUN + "`n" + $status)} | ConvertTo-Json -Compress
+            try {Invoke-RestMethod -Uri $uri -Method Post -Headers $headers -ContentType 'application/json' -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) | Out-Null; Write-Host 'ISSUE_RECEIPT_POSTED'} catch {Write-Host 'ISSUE_RECEIPT_UNAVAILABLE'}
+          }
+          if($result -ne 'PASS'){exit 1}
