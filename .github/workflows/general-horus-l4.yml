@@ -1,19 +1,31 @@
-name: GENERAL-HORUS Supertest L4 (SINTETICO)
+name: GENERAL-HORUS Supertest L4 (WINDOWS ISOLADO)
 on:
   pull_request:
     paths:
       - 'tests/test_horus_supertest_l4.py'
       - '.github/workflows/general-horus-l4.yml'
+      - 'scripts/run_horus_l4_windows.ps1'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  lab-sintetico:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+  general-windows:
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 15
     steps:
+      - name: EXIGIR runner exclusivo do GENERAL
+        shell: powershell
+        run: |
+          if ($env:RUNNER_NAME -ne 'GENERAL-LAB-WINDOWS') {
+            Write-Error 'NO-GO: runner nao pertence exclusivamente ao GENERAL'
+            exit 73
+          }
+          Write-Output 'RUNNER_GENERAL_VALIDADO'
       - uses: actions/checkout@v4
-      - name: L4 sem credenciais nem dados clinicos
-        env:
-          PYTHONDONTWRITEBYTECODE: '1'
-        run: python3 -m unittest discover -s tests -p 'test_horus_supertest_l4.py' -v
+      - name: SUPERTEST L4 sintético sem dados pessoais
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:PYTHONDONTWRITEBYTECODE='1'
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\run_horus_l4_windows.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
