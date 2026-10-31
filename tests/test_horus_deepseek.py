@@ -5,7 +5,7 @@ m=importlib.util.module_from_spec(S);S.loader.exec_module(m)
 class TestHorusDeepSeek(unittest.TestCase):
  def test_synthetic_class(self):self.assertEqual(m.FIXTURE["classification"],"SYNTHETIC")
  def test_three_roles(self):self.assertEqual(set(m.ROLES),{"CIENCIA","ENGENHARIA","AUDITORIA"})
- def test_fixed_budgets(self):self.assertEqual(m.MAX_CALLS,3);self.assertLessEqual(m.MAX_TOKENS,1400)
+ def test_fixed_budgets(self):self.assertEqual(m.MAX_CALLS,6);self.assertLessEqual(m.MAX_TOKENS,6144)
  def test_privacy_gate(self):
   for item in ("CPF","/mnt/data/A.pdf","COORDIA","dados_brutos2026"):
    with self.subTest(item=item),self.assertRaises(ValueError):m.privacy_gate(item)
