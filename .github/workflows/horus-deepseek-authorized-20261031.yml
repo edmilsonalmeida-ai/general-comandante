@@ -1,8 +1,5 @@
 name: HORUS L4 DeepSeek API once - GENERAL ONLY
 on:
-  push:
-    paths:
-      - '.github/workflows/horus-deepseek-authorized-20261031.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,7 +8,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   one-time-authorized-call:
-    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'run authorized synthetic DeepSeek once 20261031')
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, windows, x64]
     timeout-minutes: 12
     steps:
