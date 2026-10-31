@@ -1,0 +1,19 @@
+name: GENERAL-HORUS Supertest L4 (SINTETICO)
+on:
+  pull_request:
+    paths:
+      - 'tests/test_horus_supertest_l4.py'
+      - '.github/workflows/general-horus-l4.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lab-sintetico:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: L4 sem credenciais nem dados clinicos
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python3 -m unittest discover -s tests -p 'test_horus_supertest_l4.py' -v
