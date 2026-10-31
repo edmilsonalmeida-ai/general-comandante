@@ -1,0 +1,48 @@
+name: GENERAL-HORUS DeepSeek Multiagentes L4 (SINTETICO)
+on:
+  pull_request:
+    paths:
+      - 'scripts/general_horus_deepseek.py'
+      - 'tests/test_horus_deepseek.py'
+      - '.github/workflows/general-horus-deepseek-l4.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preflight-sintetico-sem-chave:
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 5
+    steps:
+      - name: Runner exclusivo GENERAL
+        shell: cmd
+        run: |
+          if /I NOT "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 73
+          echo RUNNER_GENERAL_VALIDADO
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Testes de privacidade sem credenciais
+        shell: cmd
+        run: |
+          set PYTHONDONTWRITEBYTECODE=1
+          python -m unittest discover -s tests -p test_horus_deepseek.py -v
+  deepseek-autonomo-pago:
+    if: github.event_name == 'workflow_dispatch'
+    needs: preflight-sintetico-sem-chave
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 12
+    steps:
+      - name: Runner exclusivo GENERAL
+        shell: cmd
+        run: |
+          if /I NOT "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 73
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Ciencia Engenharia Auditoria com API REAL e fixture sintética
+        shell: cmd
+        env:
+          GENERAL_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_DEEPSEEK_API_KEY }}
+        run: |
+          set PYTHONDONTWRITEBYTECODE=1
+          python scripts\general_horus_deepseek.py
