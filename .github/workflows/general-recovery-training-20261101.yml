@@ -77,3 +77,5 @@ jobs:
             research/recovery_training/research_ledger.jsonl
           if-no-files-found: warn
           retention-days: 30
+
+# Second qualification: restore-before-completion gate; prior training cost reserved within US$0.15 cap.
