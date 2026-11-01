@@ -1,0 +1,21 @@
+name: HORUS Suplementos - Confirmar DPAPI sem exibir chave
+on:
+  push:
+    branches: [lab/horus-supl-preflight-20261031]
+    paths:
+      - '.github/workflows/horus-supl-dpapi-check-20261031.yml'
+permissions:
+  contents: read
+jobs:
+  confirmar:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.actor == 'edmilsonalmeida-ai'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 5
+    steps:
+      - name: Testar descriptografia local sem exibir nem transmitir segredo
+        shell: cmd
+        run: |
+          @echo off
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 11
+          powershell.exe -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $p=Join-Path $env:LOCALAPPDATA 'HORUS_ANUBS_GENERAL_PRIVADO\segredos\deepseek.dpapi'; $s=(Get-Content -LiteralPath $p -Raw -Encoding ASCII).Trim() | ConvertTo-SecureString; if($s.Length -lt 12){throw 'DPAPI_INVALID'}; $s.Dispose(); Write-Host 'HORUS_SUPL_DPAPI status=PASS private_key_not_printed=true api_calls=0'"
+          if errorlevel 1 (echo HORUS_SUPL_DPAPI status=BLOCKED&exit /b 13)
