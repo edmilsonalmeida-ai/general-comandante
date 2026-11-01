@@ -1,0 +1,51 @@
+name: HORUS Suplementos - Executar somente no Windows privado
+on:
+  push:
+    branches: [lab/horus-supl-preflight-20261031]
+    paths: ['.github/horus-supl/autorizar-execucao.txt']
+permissions:
+  contents: read
+concurrency:
+  group: horus-suplementos-windows-private
+  cancel-in-progress: false
+jobs:
+  executar:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.actor == 'edmilsonalmeida-ai'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 22
+    steps:
+      - name: Executar pacote local com integridade e sigilo
+        shell: cmd
+        run: |
+          @echo off
+          setlocal
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" (echo HORUS_SUPL status=BLOCKED reason=WRONG_RUNNER&exit /b 11)
+          if /I "%USERNAME%"=="SYSTEM" (echo HORUS_SUPL status=BLOCKED reason=SYSTEM_ACCOUNT&exit /b 12)
+          echo %USERPROFILE% | findstr /I "systemprofile serviceprofiles" >NUL 2>&1 && (echo HORUS_SUPL status=BLOCKED reason=SERVICE_PROFILE&exit /b 13)
+          set "ROOT=%LOCALAPPDATA%\HORUS_ANUBS_GENERAL_PRIVADO"
+          set "ZIP=%USERPROFILE%\Downloads\HORUS_SUPERTEST_SUPLEMENTOS_20261031.zip"
+          set "PKG=%LOCALAPPDATA%\HORUS_ANUBS_GENERAL_PRIVADO\SUPERTEST_SUPLEMENTOS"
+          set "KEY=%LOCALAPPDATA%\HORUS_ANUBS_GENERAL_PRIVADO\segredos\deepseek.dpapi"
+          set "OUT=%LOCALAPPDATA%\HORUS_ANUBS_GENERAL_PRIVADO\resultados_confidenciais\SUPERTEST_SUPLEMENTOS_20261031"
+          if not exist "%ROOT%\MANIFESTO_INTEGRIDADE.json" (echo HORUS_SUPL status=BLOCKED reason=NO_PRIVATE_INSTALL&exit /b 14)
+          if not exist "%KEY%" (echo HORUS_SUPL status=BLOCKED reason=NO_DPAPI_KEY&exit /b 15)
+          if not exist "%ZIP%" (echo HORUS_SUPL status=BLOCKED reason=ZIP_MISSING&exit /b 16)
+          if exist "%PKG%" (echo HORUS_SUPL status=BLOCKED reason=PACKAGE_ALREADY_PRESENT_CHECK_PRIVATE&exit /b 17)
+          certutil -hashfile "%ZIP%" SHA256 | findstr /I /C:"26ca2df1e9f917c1e7c4d2a2c56e9f2563d17b6c049365920fb37b1f55b217e3" >NUL
+          if errorlevel 1 (echo HORUS_SUPL status=BLOCKED reason=ZIP_HASH_MISMATCH&exit /b 18)
+          where py >NUL 2>&1
+          if errorlevel 1 (echo HORUS_SUPL status=BLOCKED reason=NO_PYTHON&exit /b 19)
+          tar -xf "%ZIP%" -C "%ROOT%" >NUL 2>&1
+          if errorlevel 1 (echo HORUS_SUPL status=BLOCKED reason=EXTRACTION_FAILED&exit /b 20)
+          if not exist "%PKG%\executar_supertest.py" (echo HORUS_SUPL status=BLOCKED reason=SCRIPT_MISSING&exit /b 21)
+          if not exist "%OUT%" mkdir "%OUT%"
+          py -3 "%PKG%\executar_supertest.py" --offline >"%OUT%\teste_offline_windows.log" 2>&1
+          if errorlevel 1 (echo HORUS_SUPL status=BLOCKED reason=OFFLINE_FAILED_PRIVATE_LOG&exit /b 22)
+          echo HORUS_SUPL offline=PASS data_uploaded_to_github=false
+          py -3 "%PKG%\executar_supertest.py" --send >"%OUT%\execucao_deepseek_privada.log" 2>&1
+          if errorlevel 1 (echo HORUS_SUPL status=PARTIAL_OR_FAILED reason=CHECK_PRIVATE_LOG_NO_AUTOMATIC_RETRY&exit /b 23)
+          if not exist "%OUT%\PARECER_3_AGENTES_SUPLEMENTOS.md" (
+            findstr /C:"HORUS_SUPL_REUSED_CHECKPOINT" "%OUT%\execucao_deepseek_privada.log" >NUL
+            if errorlevel 1 (echo HORUS_SUPL status=BLOCKED reason=NO_FINAL_REPORT&exit /b 24)
+          )
+          echo HORUS_SUPL status=PASS_OFFLINE_AND_API_FINAL_PRIVATE_ONLY
