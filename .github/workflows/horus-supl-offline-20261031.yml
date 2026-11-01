@@ -1,0 +1,24 @@
+name: HORUS Suplementos - Offline privado sem API
+on:
+  push:
+    branches: [lab/horus-supl-preflight-20261031]
+    paths: ['.github/workflows/horus-supl-offline-20261031.yml']
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.actor == 'edmilsonalmeida-ai'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 5
+    steps:
+      - name: Validar entrada no HÓRUS privado e publicar só status
+        shell: cmd
+        run: |
+          @echo off
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 11
+          set "ROOT=%LOCALAPPDATA%\HORUS_ANUBS_GENERAL_PRIVADO"
+          set "PY=%LOCALAPPDATA%\HORUS_ANUBS_GENERAL_PRIVADO\runtime\horus_suplementos_codigo_generico.py"
+          if not exist "%PY%" exit /b 12
+          py -3 "%PY%" --offline
+          if errorlevel 1 (echo HORUS_SUPL_OFFLINE status=BLOCKED api_calls=0&exit /b 13)
+          echo HORUS_SUPL_OFFLINE status=PASS api_calls=0
