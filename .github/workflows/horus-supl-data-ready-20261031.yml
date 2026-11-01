@@ -1,0 +1,22 @@
+name: HORUS Suplementos - Conferir entrada no Windows sem ler dados
+on:
+  push:
+    branches: [lab/horus-supl-preflight-20261031]
+    paths:
+      - '.github/workflows/horus-supl-data-ready-20261031.yml'
+permissions:
+  contents: read
+jobs:
+  conferir:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.actor == 'edmilsonalmeida-ai'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 5
+    steps:
+      - name: Arquivo existe, sem ler nem transmitir seu conteudo
+        shell: cmd
+        run: |
+          @echo off
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 11
+          set "DATA=%LOCALAPPDATA%\HORUS_ANUBS_GENERAL_PRIVADO\privado\SUPLEMENTOS_MINIMIZADOS.json"
+          if exist "%DATA%" (echo HORUS_SUPL_DATA present=true) else (echo HORUS_SUPL_DATA present=false)
+          echo HORUS_SUPL_DATA clinical_data_read=false api_calls=0
