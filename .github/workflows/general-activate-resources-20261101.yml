@@ -1,0 +1,44 @@
+name: GENERAL activate Codex Plus
+on:
+  push:
+    branches: [lab/general-recovery-training-20261101]
+    paths: [.github/workflows/general-activate-resources-20261101.yml]
+permissions:
+  contents: read
+concurrency:
+  group: general-recovery-offline
+  cancel-in-progress: true
+jobs:
+  activate:
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 8
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Require GENERAL runner
+        shell: python
+        run: |
+          import os
+          if os.environ.get("RUNNER_NAME") != "GENERAL-LAB-WINDOWS":raise SystemExit("WRONG_RUNNER")
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Qualify resource gates offline
+        shell: python
+        run: |
+          import subprocess,sys
+          subprocess.run([sys.executable,'-m','unittest','discover','-s','research/recovery_training','-p','test_*.py','-q'],check=True)
+      - name: Install and inspect ChatGPT authentication without model inference
+        env:
+          GENERAL_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
+        shell: python
+        run: |
+          import subprocess, sys
+          subprocess.run([sys.executable,"research/recovery_training/activate_codex.py"],check=True)
+
+# Activate resource gateway without model inference or credit consumption.
+
+# Preserve installed gateway ledger path for interactive login continuation.
+
+# Verify user-completed ChatGPT sign-in; no inference calls.

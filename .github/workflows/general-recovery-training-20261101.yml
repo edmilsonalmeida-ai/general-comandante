@@ -1,0 +1,31 @@
+name: GENERAL recovery qualification — offline only
+on:
+  push:
+    branches: [lab/general-recovery-training-20261101]
+    paths: [research/recovery_training/**, .github/workflows/general-recovery-training-20261101.yml]
+concurrency:
+  group: general-recovery-offline
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  offline-qualification:
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 5
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Require GENERAL runner
+        shell: python
+        run: |
+          import os
+          if os.environ.get("RUNNER_NAME") != "GENERAL-LAB-WINDOWS": raise SystemExit("NO_GO_WRONG_RUNNER")
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Offline only — no API credentials or calls
+        shell: python
+        run: |
+          import subprocess, sys
+          subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "research/recovery_training", "-p", "test_*.py", "-v"], check=True)
