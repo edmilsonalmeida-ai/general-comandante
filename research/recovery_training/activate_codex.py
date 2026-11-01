@@ -43,7 +43,8 @@ def main():
         encrypted=protect(secret.encode())
         if protect(encrypted,decrypt=True)!=secret.encode():raise SystemExit('DPAPI_CHECK_FAILED')
         key_file.write_bytes(encrypted)
-    ledger=Path(os.environ['RUNNER_TOOL_CACHE'])/'general-completion-research'/'ledger.jsonl' if os.environ.get('RUNNER_TOOL_CACHE') else root/'ledger.jsonl'
+    existing=json.loads((root/'resources.json').read_text(encoding='utf-8')) if (root/'resources.json').is_file() else {}
+    ledger=Path(os.environ['RUNNER_TOOL_CACHE'])/'general-completion-research'/'ledger.jsonl' if os.environ.get('RUNNER_TOOL_CACHE') else Path(existing.get('ledger_path',str(root/'ledger.jsonl')))
     if not ledger.is_file():raise SystemExit('RECONCILE_RESEARCH_LEDGER_FIRST')
     launcher=root/'ATIVAR_CODEX_PLUS.cmd'
     args=subprocess.list2cmdline(command+['login'])
