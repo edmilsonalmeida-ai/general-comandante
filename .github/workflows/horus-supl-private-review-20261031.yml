@@ -1,0 +1,39 @@
+name: HORUS Suplementos - Revisao DeepSeek no Windows privado
+on:
+  push:
+    branches: [lab/horus-supl-preflight-20261031]
+    paths:
+      - '.github/horus-supl/autorizar-execucao.txt'
+permissions:
+  contents: read
+concurrency:
+  group: horus-suplementos-private-api
+  cancel-in-progress: false
+jobs:
+  revisar:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.actor == 'edmilsonalmeida-ai'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 22
+    steps:
+      - name: Validar dados locais, executar DeepSeek e guardar pareceres apenas no Windows
+        shell: cmd
+        run: |
+          @echo off
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" (echo HORUS_SUPL_API status=BLOCKED reason=WRONG_RUNNER&exit /b 11)
+          if /I "%USERNAME%"=="SYSTEM" (echo HORUS_SUPL_API status=BLOCKED reason=SYSTEM_ACCOUNT&exit /b 12)
+          echo %USERPROFILE% | findstr /I "systemprofile serviceprofiles" >NUL 2>&1 && (echo HORUS_SUPL_API status=BLOCKED reason=SERVICE_PROFILE&exit /b 13)
+          set "ROOT=%LOCALAPPDATA%\HORUS_ANUBS_GENERAL_PRIVADO"
+          set "PY=%LOCALAPPDATA%\HORUS_ANUBS_GENERAL_PRIVADO\runtime\horus_suplementos_codigo_generico.py"
+          set "DATA=%LOCALAPPDATA%\HORUS_ANUBS_GENERAL_PRIVADO\privado\SUPLEMENTOS_MINIMIZADOS.json"
+          set "OUT=%LOCALAPPDATA%\HORUS_ANUBS_GENERAL_PRIVADO\resultados_confidenciais\SUPERTEST_SUPLEMENTOS"
+          if not exist "%PY%" (echo HORUS_SUPL_API status=BLOCKED reason=CODE_MISSING&exit /b 14)
+          if not exist "%DATA%" (echo HORUS_SUPL_API status=BLOCKED reason=DATA_MISSING&exit /b 15)
+          if not exist "%ROOT%\segredos\deepseek.dpapi" (echo HORUS_SUPL_API status=BLOCKED reason=DPAPI_MISSING&exit /b 16)
+          if not exist "%OUT%" mkdir "%OUT%"
+          py -3 "%PY%" --offline >"%OUT%\audit_offline.log" 2>&1
+          if errorlevel 1 (echo HORUS_SUPL_API status=BLOCKED reason=OFFLINE_CHECK_PRIVATE_LOG&exit /b 17)
+          echo HORUS_SUPL_API offline=PASS clinical_data_uploaded_to_github=false
+          py -3 "%PY%" --send >"%OUT%\deepseek_private.log" 2>&1
+          if errorlevel 1 (echo HORUS_SUPL_API status=PARTIAL reason=CHECK_LOCAL_PRIVATE_LOG_NO_RETRY&exit /b 18)
+          if not exist "%OUT%\PARECER_3_AGENTES_SUPLEMENTOS.md" (echo HORUS_SUPL_API status=BLOCKED reason=NO_FINAL_REPORT&exit /b 19)
+          echo HORUS_SUPL_API status=COMPLETE private_report=true clinical_data_uploaded_to_github=false
