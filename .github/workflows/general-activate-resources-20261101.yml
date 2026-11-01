@@ -24,8 +24,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Qualify resource gates offline
+        shell: python
+        run: |
+          import subprocess,sys
+          subprocess.run([sys.executable,'-m','unittest','discover','-s','research/recovery_training','-p','test_*.py','-q'],check=True)
       - name: Install and inspect ChatGPT authentication without model inference
+        env:
+          GENERAL_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
         shell: python
         run: |
           import subprocess, sys
           subprocess.run([sys.executable,"research/recovery_training/activate_codex.py"],check=True)
+
+# Activate resource gateway without model inference or credit consumption.
