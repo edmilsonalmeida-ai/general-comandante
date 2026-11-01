@@ -1,0 +1,35 @@
+name: HORUS Suplementos - Instalar apenas codigo no Windows privado
+on:
+  push:
+    branches: [lab/horus-supl-preflight-20261031]
+    paths:
+      - '.github/workflows/horus-supl-code-deploy-20261031.yml'
+permissions:
+  contents: read
+jobs:
+  instalar_codigo:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.actor == 'edmilsonalmeida-ai'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validacao local e copia de codigo sem dados
+        shell: cmd
+        run: |
+          @echo off
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" (echo HORUS_SUPL_DEPLOY status=BLOCKED reason=WRONG_RUNNER&exit /b 10)
+          if /I "%USERNAME%"=="SYSTEM" (echo HORUS_SUPL_DEPLOY status=BLOCKED reason=SYSTEM_ACCOUNT&exit /b 11)
+          echo %USERPROFILE% | findstr /I "systemprofile serviceprofiles" >NUL 2>&1 && (echo HORUS_SUPL_DEPLOY status=BLOCKED reason=SERVICE_PROFILE&exit /b 12)
+          set "ROOT=%LOCALAPPDATA%\HORUS_ANUBS_GENERAL_PRIVADO"
+          if not exist "%ROOT%\MANIFESTO_INTEGRIDADE.json" (echo HORUS_SUPL_DEPLOY status=BLOCKED reason=NO_PRIVATE_HORUS&exit /b 13)
+          if not exist "%ROOT%\runtime" (echo HORUS_SUPL_DEPLOY status=BLOCKED reason=NO_RUNTIME&exit /b 14)
+          py -3 -m py_compile "scripts\horus_suplementos_codigo_generico.py"
+          if errorlevel 1 (echo HORUS_SUPL_DEPLOY status=BLOCKED reason=CODE_INVALID&exit /b 15)
+          if exist "%ROOT%\runtime\horus_suplementos_codigo_generico.py" (echo HORUS_SUPL_DEPLOY status=BLOCKED reason=EXISTING_CODE_PRESERVED&exit /b 16)
+          copy /B "scripts\horus_suplementos_codigo_generico.py" "%ROOT%\runtime\horus_suplementos_codigo_generico.py" >NUL
+          if errorlevel 1 (echo HORUS_SUPL_DEPLOY status=BLOCKED reason=COPY_FAILED&exit /b 17)
+          py -3 "%ROOT%\runtime\horus_suplementos_codigo_generico.py" --preflight
+          if errorlevel 1 (echo HORUS_SUPL_DEPLOY status=BLOCKED reason=PREFLIGHT_FAILED&exit /b 18)
+          echo HORUS_SUPL_DEPLOY status=PASS code_installed=true clinical_data_uploaded=false api_calls=0
