@@ -1,0 +1,76 @@
+name: GENERAL recovery training qualification
+on:
+  push:
+    branches: [lab/general-recovery-training-20261101]
+    paths: [.github/workflows/general-recovery-training-20261101.yml]
+permissions:
+  contents: read
+concurrency:
+  group: general-deepseek
+  cancel-in-progress: false
+jobs:
+  recovery-qualification:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+      PYTHONDONTWRITEBYTECODE: "1"
+      GENERAL_DEEPSEEK_MONTHLY_BUDGET_USD: "0.50"
+      GENERAL_DEEPSEEK_PER_RUN_CAP_USD: "0.15"
+      GENERAL_DEEPSEEK_LEDGER: ${{ runner.tool_cache }}/general-completion-research/ledger.jsonl
+    steps:
+      - name: Require GENERAL runner
+        shell: python
+        run: |
+          import os
+          if os.environ.get("RUNNER_NAME") != "GENERAL-LAB-WINDOWS": raise SystemExit("NO_GO_WRONG_RUNNER")
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Offline recovery qualification
+        shell: python
+        run: |
+          import subprocess, sys
+          subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "research/recovery_training", "-p", "test_recovery.py", "-v"], check=True)
+      - name: Reconcile prior research spend and preserve local ledger
+        shell: python
+        run: |
+          import json, os
+          from pathlib import Path
+          p=Path(os.environ["GENERAL_DEEPSEEK_LEDGER"])
+          p.parent.mkdir(parents=True, exist_ok=True)
+          records=[json.loads(line) for line in p.read_text(encoding="utf-8").splitlines() if line.strip()] if p.exists() else []
+          if not any(r.get("source_run")==41341392484 for r in records):
+              with p.open("a",encoding="utf-8") as f:
+                  f.write(json.dumps({"timestamp_utc":"2026-11-01T19:32:30Z","source_run":41341392484,"estimated_cost_usd":0.032936,"kind":"reconciled_prior_research_receipts"})+"\n")
+          print("GENERAL_RESEARCH_LEDGER_READY")
+      - name: Live DeepSeek recovery qualification (7 cases)
+        shell: python
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.GENERAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
+        run: |
+          import subprocess, sys
+          subprocess.run([sys.executable, "research/recovery_training/recovery_agent.py"], check=True)
+      - name: Preserve synthetic evidence and accounting
+        if: always()
+        shell: python
+        run: |
+          import os, shutil
+          from pathlib import Path
+          p=Path(os.environ["GENERAL_DEEPSEEK_LEDGER"])
+          if p.exists():
+              dest=Path("research/recovery_training/research_ledger.jsonl")
+              dest.parent.mkdir(parents=True,exist_ok=True)
+              shutil.copyfile(p,dest)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: general-recovery-training-${{ github.run_id }}
+          path: |
+            research/recovery_training/live_records.json
+            research/recovery_training/live_summary.json
+            research/recovery_training/research_ledger.jsonl
+          if-no-files-found: warn
+          retention-days: 30
