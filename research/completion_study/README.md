@@ -38,3 +38,14 @@ python research/completion_study/pilot.py
 python -m unittest discover -s research/completion_study -p test_live.py -v
 A execução paga usa apenas a credencial dedicada disponível no repositório GENERAL.
 Não executar novamente o workflow para consultar resultados; ler o artefato do run.
+
+## Encerramento da rodada em 01/11/2026
+Run final SUCCESS: https://github.com/edmilsonalmeida-ai/general-comandante/actions/runs/41341392484
+SHA executado: 2fc64c54bf23c60c2a30e75ade4b2a5c90a17e63.
+72/72 sessões, 279 chamadas, estimativa conservadora total US$ 0,032936.
+A e B tiveram zero falsas conclusões e 18 artefatos corretos cada; um encerramento inválido em cada condição.
+B usou 146 chamadas contra 133 de A, sem vantagem observada na amostra.
+A primeira tentativa parou antes de qualquer chamada paga devido à conversão LF/CRLF do Windows; gravação de bytes corrigiu o problema.
+O cache mensal não foi salvo corretamente (aviso de tar no Windows). Os recibos foram preservados nas trilhas do artefato, mas a razão mensal deve ser reconciliada antes de outra rodada paga.
+O workflow agora é somente manual, com confirm_paid=false por padrão. Nenhuma nova rodada foi disparada depois da conclusão.
+O resumo agregado está em results_20261101/summary.json. Nenhum saldo de conta, chave ou conteúdo pessoal foi incluído nesse resumo.
