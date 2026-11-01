@@ -1,0 +1,27 @@
+name: HORUS Suplementos - Preflight Windows privado
+on:
+  push:
+    branches: [lab/horus-supl-preflight-20261031]
+    paths:
+      - '.github/workflows/horus-supl-preflight-20261031.yml'
+permissions:
+  contents: read
+jobs:
+  verificar:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.actor == 'edmilsonalmeida-ai'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 5
+    steps:
+      - name: Verificar somente indicadores sem ler dados clinicos
+        shell: cmd
+        run: |
+          @echo off
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" (echo HORUS_SUPL_PREFLIGHT runner_match=false&exit /b 3)
+          echo HORUS_SUPL_PREFLIGHT runner_match=true
+          if exist "%LOCALAPPDATA%\HORUS_ANUBS_GENERAL_PRIVADO\MANIFESTO_INTEGRIDADE.json" (echo HORUS_SUPL_PREFLIGHT local_install=true) else (echo HORUS_SUPL_PREFLIGHT local_install=false)
+          if exist "%LOCALAPPDATA%\HORUS_ANUBS_GENERAL_PRIVADO\SUPERTEST_SUPLEMENTOS\executar_supertest.py" (echo HORUS_SUPL_PREFLIGHT local_supertest=true) else (echo HORUS_SUPL_PREFLIGHT local_supertest=false)
+          if exist "%USERPROFILE%\Downloads\HORUS_SUPERTEST_SUPLEMENTOS_20261031.zip" (echo HORUS_SUPL_PREFLIGHT zip_downloaded=true) else (echo HORUS_SUPL_PREFLIGHT zip_downloaded=false)
+          if exist "%LOCALAPPDATA%\HORUS_ANUBS_GENERAL_PRIVADO\segredos\deepseek.dpapi" (echo HORUS_SUPL_PREFLIGHT local_key_file=true) else (echo HORUS_SUPL_PREFLIGHT local_key_file=false)
+          where py >NUL 2>&1 && (echo HORUS_SUPL_PREFLIGHT py=true) || (echo HORUS_SUPL_PREFLIGHT py=false)
+          if /I "%USERNAME%"=="SYSTEM" (echo HORUS_SUPL_PREFLIGHT system_account=true) else (echo HORUS_SUPL_PREFLIGHT system_account=false)
+          echo HORUS_SUPL_PREFLIGHT private_data_read=false api_calls=0
