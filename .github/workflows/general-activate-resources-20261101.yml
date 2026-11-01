@@ -3,6 +3,9 @@ on:
   push:
     branches: [lab/general-recovery-training-20261101]
     paths: [.github/workflows/general-activate-resources-20261101.yml]
+concurrency:
+  group: general-recovery-offline
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
