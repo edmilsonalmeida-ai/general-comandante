@@ -40,3 +40,5 @@ jobs:
 # Activate resource gateway without model inference or credit consumption.
 
 # Preserve installed gateway ledger path for interactive login continuation.
+
+# Verify user-completed ChatGPT sign-in; no inference calls.
