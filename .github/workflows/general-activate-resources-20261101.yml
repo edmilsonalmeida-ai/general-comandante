@@ -1,39 +1,31 @@
-name: GENERAL activate resources preflight
+name: GENERAL activate Codex Plus
 on:
   push:
     branches: [lab/general-recovery-training-20261101]
     paths: [.github/workflows/general-activate-resources-20261101.yml]
+permissions:
+  contents: read
 concurrency:
   group: general-recovery-offline
   cancel-in-progress: true
-permissions:
-  contents: read
 jobs:
-  preflight:
+  activate:
     runs-on: [self-hosted, windows, x64]
-    timeout-minutes: 5
+    timeout-minutes: 8
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
     steps:
-      - name: Inspect Codex installation and authentication without inference
+      - name: Require GENERAL runner
         shell: python
         run: |
-          import os, shutil, subprocess, json
-          from pathlib import Path
-          if os.environ.get("RUNNER_NAME") != "GENERAL-LAB-WINDOWS": raise SystemExit("WRONG_RUNNER")
-          node=shutil.which("node"); npm=shutil.which("npm"); codex=shutil.which("codex")
-          command=None
-          if codex and codex.lower().endswith(".exe"): command=[codex]
-          if codex and node and command is None:
-              wrapper=Path(codex).parent/"node_modules"/"@openai"/"codex"/"bin"/"codex.js"
-              if wrapper.is_file(): command=[node,str(wrapper)]
-          result={"node_installed":bool(node),"npm_installed":bool(npm),"codex_on_path":bool(codex),"codex_usable":bool(command),"auth_mode":"unknown","inference_calls":0}
-          if command:
-              env=dict(os.environ)
-              for k in ["OPENAI_API_KEY","OPENAI_BASE_URL","CODEX_API_KEY","CODEX_ACCESS_TOKEN"]: env.pop(k,None)
-              p=subprocess.run(command+["login","status"],capture_output=True,text=True,timeout=30,env=env)
-              output=(p.stdout+p.stderr).lower()
-              result["auth_mode"]="chatgpt" if p.returncode==0 and "chatgpt" in output else ("api_key" if p.returncode==0 and "api" in output else "not_authenticated")
-              result["codex_command"]=command
-          if node:
-              base=Path(node).parent
-              result["npm_cli_available"]=(base/"node_modules"/"npm"/"bin"/"npm-cli.js").is_file()
-          print(json.dumps(result))
+          import os
+          if os.environ.get("RUNNER_NAME") != "GENERAL-LAB-WINDOWS":raise SystemExit("WRONG_RUNNER")
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install and inspect ChatGPT authentication without model inference
+        shell: python
+        run: |
+          import subprocess, sys
+          subprocess.run([sys.executable,"research/recovery_training/activate_codex.py"],check=True)
