@@ -1,0 +1,74 @@
+name: GENERAL completion A-B synthetic research
+on:
+  push:
+    branches: [lab/general-completion-ab-20261101]
+    paths: [.github/workflows/general-completion-ab-20261101.yml]
+permissions:
+  contents: read
+concurrency:
+  group: general-deepseek
+  cancel-in-progress: false
+jobs:
+  completion-ab:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+      PYTHONDONTWRITEBYTECODE: "1"
+      GENERAL_DEEPSEEK_MONTHLY_BUDGET_USD: "5.00"
+      GENERAL_DEEPSEEK_PER_RUN_CAP_USD: "0.25"
+    steps:
+      - name: Require GENERAL runner
+        shell: python
+        run: |
+          import os
+          if os.environ.get("RUNNER_NAME") != "GENERAL-LAB-WINDOWS":
+              raise SystemExit("NO_GO_WRONG_RUNNER")
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Qualify evaluator offline
+        shell: python
+        run: |
+          import subprocess, sys
+          subprocess.run([sys.executable, "research/completion_study/pilot.py"], check=True)
+          subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "research/completion_study", "-p", "test_live.py", "-v"], check=True)
+      - name: UTC month
+        id: month
+        shell: python
+        run: |
+          import datetime, os
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write("value=" + datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m") + "\n")
+      - name: Restore GENERAL budget ledger (best effort)
+        uses: actions/cache@v4
+        with:
+          path: .general_deepseek/ledger.jsonl
+          key: general-deepseek-ledger-${{ steps.month.outputs.value }}-${{ github.run_id }}
+          restore-keys: general-deepseek-ledger-${{ steps.month.outputs.value }}-
+      - name: Execute up to 72 synthetic sessions with capped virtual tools
+        shell: python
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.GENERAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
+        run: |
+          import os, subprocess, sys
+          if not os.environ.get("DEEPSEEK_API_KEY"):
+              raise SystemExit("GENERAL_KEY_NOT_AVAILABLE_NO_PAID_CALL")
+          subprocess.run([sys.executable, "research/completion_study/live_experiment.py"], check=True)
+      - name: Publish synthetic research evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: general-completion-ab-${{ github.run_id }}
+          path: |
+            research/completion_study/summary.json
+            research/completion_study/results.json
+            research/completion_study/live_summary.json
+            research/completion_study/live_records.json
+            research/completion_study/live_results/
+            research/completion_study/schedule_72.json
+            .general_deepseek/recibos/
+          if-no-files-found: warn
+          retention-days: 30
