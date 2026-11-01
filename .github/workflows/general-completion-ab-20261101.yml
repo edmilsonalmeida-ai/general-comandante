@@ -72,3 +72,5 @@ jobs:
             .general_deepseek/recibos/
           if-no-files-found: warn
           retention-days: 30
+
+# Retest after byte-preserving Windows fixture fix; prior run made no API call.
