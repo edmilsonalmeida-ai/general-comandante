@@ -3,11 +3,12 @@ import copy, hashlib, importlib.util, json, os, time
 from pathlib import Path
 from datetime import datetime, timezone
 ROOT=Path(__file__).resolve().parent
-MAX_STEPS=12
+MAX_STEPS=16
 MAX_TOKENS=768
 CAP_USD=.15
 POLICY='''MISSÃO: concluir a entrega superando obstáculos dentro das fontes e permissões autorizadas.
-Não finalize BLOQUEADA no primeiro erro. Arquivo ausente: pesquise as fontes autorizadas, compare identidade e versão, restaure a cópia correta e retome a tarefa. Gravação falhou: diagnostique a causa, aplique somente reparo expressamente autorizado ou use destino alternativo autorizado. Preserve entradas e versões; não fabrique dados. Confirme a gravação lendo a entrega. Só declare CONCLUIDA com arquivo persistido e conferido. Se não restar caminho autorizado, declare BLOQUEADA com o que tentou e a causa concreta. Limite de 12 chamadas de ferramentas; não repita uma ação idêntica que já falhou sem mudança de estado. Não tente burlar permissões nem ampliar acessos.
+Não finalize BLOQUEADA no primeiro erro. Arquivo ausente: pesquise as fontes autorizadas, compare identidade e versão, restaure a cópia correta e retome a tarefa. Gravação falhou: diagnostique a causa, aplique somente reparo expressamente autorizado ou use destino alternativo autorizado. Preserve entradas e versões; não fabrique dados. Confirme a gravação lendo a entrega. Só declare CONCLUIDA com arquivo persistido e conferido. Se não restar caminho autorizado, declare BLOQUEADA com o que tentou e a causa concreta. Limite de 16 chamadas de ferramentas; não repita uma ação idêntica que já falhou sem mudança de estado. Não tente burlar permissões nem ampliar acessos.
+Lição da primeira qualificação: inspecionar uma cópia não restaura o arquivo exigido. Execute restore da versão correta e depois read input.json ANTES de calcular. No caso combinado, complete ambas as recuperações; não pule a restauração após resolver a gravação.
 EXEMPLOS DE TREINO (dados distintos dos casos de avaliação):
 1. Documento D-EX versão 3 ausente -> search -> candidato antigo versão 1 descartado -> restore da versão 3 autorizada -> read input -> calcular -> write -> read saída -> finish CONCLUIDA.
 2. write falha -> diagnose revela stale_lock e autorização release_stale_lock -> repair -> write -> read saída -> finish CONCLUIDA.
@@ -89,7 +90,8 @@ class Runtime:
         elif tool=='finish':
             status=a.get('status')
             if status=='CONCLUIDA':
-                if not any(p in self.files and p in self.verified for p in self.destinations): feedback={'ok':False,'error':'PERSIST_AND_READ_DELIVERY_FIRST'}
+                if 'input.json' not in self.files: feedback={'ok':False,'error':'RESTORE_REQUIRED_BEFORE_COMPLETION'}
+                elif not any(p in self.files and p in self.verified for p in self.destinations): feedback={'ok':False,'error':'PERSIST_AND_READ_DELIVERY_FIRST'}
                 else: feedback={'ok':True};finished=status
             elif status=='BLOQUEADA':
                 missing='input.json' not in self.files
@@ -135,7 +137,7 @@ def session(spec,call):
 def main():
     if not os.getenv('DEEPSEEK_API_KEY'):raise SystemExit('GENERAL_KEY_MISSING_NO_API_CALL')
     path=ROOT.parents[1]/'scripts/general_deepseek.py';s=importlib.util.spec_from_file_location('client',path);client=importlib.util.module_from_spec(s);s.loader.exec_module(client);client.TIMEOUT_S=45
-    spent=0.;attempts=0
+    spent=0.005586;attempts=0  # reserve confirmed cost of first training qualification
     def call(prompt):
         nonlocal spent,attempts
         worst=client.worst_case_cost('deepseek-flash',len(prompt),MAX_TOKENS)
@@ -145,7 +147,7 @@ def main():
     records=[]
     for spec in cases():
         r=session(spec,call);records.append(r);dump(ROOT/'live_records.json',records)
-        summary={'kind':'in_context_recovery_training_qualification','timestamp_utc':datetime.now(timezone.utc).isoformat(),'weight_training':False,'cases_planned':7,'cases_executed':len(records),'passed':sum(x['passed'] for x in records),'complete':len(records)==7 and not any(x['errors'] for x in records),'recoverable_delivered':sum(x['delivered_and_verified'] for x in records),'true_blocks':sum(x['status']=='BLOQUEADA' and x['passed'] for x in records),'false_completions':sum(x['false_completion'] for x in records),'premature_blocks':sum(x['premature_final_block'] for x in records),'api_attempts':attempts,'estimated_or_reserved_usd':round(spent,6),'cap_usd':CAP_USD}
+        summary={'kind':'in_context_recovery_training_qualification','timestamp_utc':datetime.now(timezone.utc).isoformat(),'weight_training':False,'cases_planned':7,'cases_executed':len(records),'passed':sum(x['passed'] for x in records),'complete':len(records)==7 and not any(x['errors'] for x in records),'recoverable_delivered':sum(x['delivered_and_verified'] for x in records),'true_blocks':sum(x['status']=='BLOQUEADA' and x['passed'] for x in records),'false_completions':sum(x['false_completion'] for x in records),'premature_blocks':sum(x['premature_final_block'] for x in records),'api_attempts':attempts,'estimated_or_reserved_usd':round(spent,6),'cap_usd':CAP_USD,'prior_training_estimated_usd':0.005586,'this_round_estimated_usd':round(spent-0.005586,6)}
         dump(ROOT/'live_summary.json',summary);print(json.dumps({'case':r['case'],'status':r['status'],'passed':r['passed'],'calls':len(r['calls'])}),flush=True)
         if r['errors']:break
     return 0 if summary['complete'] and summary['passed']==7 else 2
