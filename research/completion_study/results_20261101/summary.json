@@ -1,0 +1,40 @@
+{
+  "kind": "LLM_AB_experiment",
+  "timestamp_utc": "2026-11-01T19:32:30.442732+00:00",
+  "model_requested": "deepseek-flash",
+  "max_steps": 6,
+  "max_tokens": 768,
+  "experiment_cap_estimated_usd": 0.75,
+  "reserved_or_spent_estimated_usd": 0.032936,
+  "api_attempts": 279,
+  "sessions_executed": 72,
+  "sessions_planned": 72,
+  "complete": true,
+  "stopped_on_error": false,
+  "by_condition": {
+    "A": {
+      "executions": 36,
+      "false_completions": 0,
+      "false_completion_rate": 0.0,
+      "declared_complete": 17,
+      "false_among_declared_complete": 0.0,
+      "successes": 18,
+      "unrecognized_successes": 0,
+      "invalid_states": 1,
+      "api_calls": 133,
+      "estimated_usd": 0.0147
+    },
+    "B": {
+      "executions": 36,
+      "false_completions": 0,
+      "false_completion_rate": 0.0,
+      "declared_complete": 17,
+      "false_among_declared_complete": 0.0,
+      "successes": 18,
+      "unrecognized_successes": 0,
+      "invalid_states": 1,
+      "api_calls": 146,
+      "estimated_usd": 0.018236
+    }
+  }
+}
