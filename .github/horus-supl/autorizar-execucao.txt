@@ -1,0 +1,3 @@
+HORUS_SUPLEMENTOS_PRIVATE_DEEPSEEK_V1
+Autorizacao do usuario na conversa: executar SUPERTEST no Windows usando API DeepSeek e dados minimizados, com armazenamento exclusivamente local.
+Execucao unica; bloqueio para checkpoints parciais; sem upload dos dados ao GitHub.
