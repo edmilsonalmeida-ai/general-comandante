@@ -1,3 +1,9 @@
+# ATUALIZAÇÃO — login ChatGPT confirmado
+Em 01/11/2026 às 16:32 (America/Cuiaba), o executor Windows confirmou auth_mode=chatgpt e codex_ready=true após o login do titular. Codex CLI 0.166.0; gateway instalado; credencial DeepSeek configurada; 43 testes offline aprovados; zero chamadas de inferência nesta verificação. O gateway revalida o login a cada acionamento. A primeira inferência real e a disponibilidade de cota não foram testadas.
+Prova: https://github.com/edmilsonalmeida-ai/general-comandante/actions/runs/41347383378
+SHA: 715f6788395ab524184c68e9ec867afdd87e58d6.
+As seções abaixo preservam o registro anterior à conclusão do login; a pendência de autenticação está resolvida.
+
 # GENERAL — ativação dos recursos no Windows
 Data: 01/11/2026. Run: https://github.com/edmilsonalmeida-ai/general-comandante/actions/runs/41346128258
 SHA implantado: d7b97d80f609d148ce99ef1a05e8bb6e6111935b.
