@@ -1,8 +1,12 @@
 name: GENERAL completion A-B synthetic research
 on:
-  push:
-    branches: [lab/general-completion-ab-20261101]
-    paths: [.github/workflows/general-completion-ab-20261101.yml]
+  workflow_dispatch:
+    inputs:
+      confirm_paid:
+        description: "New paid research run explicitly authorized; reconcile monthly ledger first"
+        type: boolean
+        required: true
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -10,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   completion-ab:
-    if: github.repository == 'edmilsonalmeida-ai/general-comandante'
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && inputs.confirm_paid == true
     runs-on: [self-hosted, windows, x64]
     timeout-minutes: 60
     env:
