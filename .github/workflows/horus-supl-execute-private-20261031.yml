@@ -1,8 +1,6 @@
 name: HORUS Suplementos - Executar somente no Windows privado
 on:
-  push:
-    branches: [lab/horus-supl-preflight-20261031]
-    paths: ['.github/horus-supl/autorizar-execucao.txt']
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
