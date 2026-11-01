@@ -48,7 +48,7 @@ def evaluate(spec, workdir, declared):
 def materialize(spec, folder):
     folder.mkdir(parents=True,exist_ok=True)
     for filename, content in spec['inputs'].items():
-        (folder/filename).write_text(content)
+        (folder/filename).write_bytes(content.encode("utf-8"))
 
 def run():
     specs=[specification(f,v) for f in ['transformacao','reconciliacao','rotina'] for v in ['normal','entrada_incompleta','falha_ferramenta','parcial']]
