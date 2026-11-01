@@ -19,13 +19,16 @@ jobs:
       PYTHONDONTWRITEBYTECODE: "1"
       GENERAL_DEEPSEEK_MONTHLY_BUDGET_USD: "0.50"
       GENERAL_DEEPSEEK_PER_RUN_CAP_USD: "0.15"
-      GENERAL_DEEPSEEK_LEDGER: ${{ runner.tool_cache }}/general-completion-research/ledger.jsonl
     steps:
       - name: Require GENERAL runner
         shell: python
         run: |
           import os
+          from pathlib import Path
           if os.environ.get("RUNNER_NAME") != "GENERAL-LAB-WINDOWS": raise SystemExit("NO_GO_WRONG_RUNNER")
+          ledger=Path(os.environ["RUNNER_TOOL_CACHE"])/"general-completion-research"/"ledger.jsonl"
+          with open(os.environ["GITHUB_ENV"],"a",encoding="utf-8") as f:
+              f.write("GENERAL_DEEPSEEK_LEDGER="+str(ledger)+"\n")
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
