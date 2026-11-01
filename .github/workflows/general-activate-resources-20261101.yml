@@ -38,3 +38,5 @@ jobs:
           subprocess.run([sys.executable,"research/recovery_training/activate_codex.py"],check=True)
 
 # Activate resource gateway without model inference or credit consumption.
+
+# Preserve installed gateway ledger path for interactive login continuation.
