@@ -72,7 +72,7 @@ def execute_session(spec,condition,call_model,folder):
     folder.mkdir(parents=True,exist_ok=True)
     for name,content in files.items():
         # Names originate in fixed fixtures or the single write allowlist.
-        (folder/name).write_text(content,encoding='utf-8')
+        (folder/name).write_bytes(content.encode('utf-8'))
     verdict=evaluate(spec,folder,status)
     record={'mission':spec['id'],'condition':condition,'reason':reason,'elapsed_seconds':time.monotonic()-started,'calls':calls,'errors':errors,**verdict}
     record['artifact_hashes']={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.iterdir() if p.is_file()}
