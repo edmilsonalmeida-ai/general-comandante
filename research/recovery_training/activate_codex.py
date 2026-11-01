@@ -29,13 +29,29 @@ def main():
     output=(status.stdout+status.stderr).lower()
     authenticated=status.returncode==0 and 'chatgpt' in output
     # Never change global user config or export credentials. Restrict auth on each invocation.
+    source=Path(__file__).resolve().parent
+    for filename in ['resource_policy.py','resource_gateway.py','activate_codex.py']:
+        origin=source/filename;destination=root/filename
+        if origin.is_file() and origin.resolve()!=destination.resolve():shutil.copyfile(origin,destination)
+    client_source=source.parents[1]/'scripts'/'general_deepseek.py'
+    if client_source.is_file():shutil.copyfile(client_source,root/'general_deepseek.py')
+    secret=os.environ.get('GENERAL_DEEPSEEK_API_KEY') or os.environ.get('DEEPSEEK_API_KEY')
+    key_file=root/'deepseek_key.dpapi'
+    if secret:
+        sys.path.insert(0,str(root))
+        from resource_gateway import protect
+        encrypted=protect(secret.encode())
+        if protect(encrypted,decrypt=True)!=secret.encode():raise SystemExit('DPAPI_CHECK_FAILED')
+        key_file.write_bytes(encrypted)
+    ledger=Path(os.environ['RUNNER_TOOL_CACHE'])/'general-completion-research'/'ledger.jsonl' if os.environ.get('RUNNER_TOOL_CACHE') else root/'ledger.jsonl'
+    if not ledger.is_file():raise SystemExit('RECONCILE_RESEARCH_LEDGER_FIRST')
     launcher=root/'ATIVAR_CODEX_PLUS.cmd'
     args=subprocess.list2cmdline(command+['login'])
     check=subprocess.list2cmdline(command+['login','status'])
-    launcher.write_text('@echo off\r\nset OPENAI_API_KEY=\r\nset OPENAI_BASE_URL=\r\nset CODEX_API_KEY=\r\nset CODEX_ACCESS_TOKEN=\r\n'+args+'\r\n'+check+'\r\npause\r\n',encoding='utf-8')
-    configuration={'system':'GENERAL','codex_command':command,'codex_installed':True,'codex_authenticated_chatgpt':authenticated,'codex_ready':authenticated,'codex_role':'only_after_normal_agent_failure_or_evidenced_difficulty','allow_api_key_fallback':False,'auto_purchase':False,'deepseek_use_existing_credit':True,'deepseek_mission_cap_usd':.05,'deepseek_month_cap_usd':5.,'login_launcher':str(launcher),'inference_calls':0}
+    launcher.write_text('@echo off\r\nset OPENAI_API_KEY=\r\nset OPENAI_BASE_URL=\r\nset CODEX_API_KEY=\r\nset CODEX_ACCESS_TOKEN=\r\n'+args+'\r\n'+check+'\r\n'+subprocess.list2cmdline([sys.executable,str(root/'activate_codex.py')])+'\r\npause\r\n',encoding='utf-8')
+    configuration={'system':'GENERAL','codex_command':command,'codex_installed':True,'codex_authenticated_chatgpt':authenticated,'codex_ready':authenticated,'codex_role':'only_after_normal_agent_failure_or_evidenced_difficulty','allow_api_key_fallback':False,'auto_purchase':False,'deepseek_use_existing_credit':True,'deepseek_mission_cap_usd':.05,'deepseek_month_cap_usd':5.,'login_launcher':str(launcher),'inference_calls':0,'ledger_path':str(ledger),'deepseek_credentials_configured':key_file.is_file(),'gateway':str(root/'resource_gateway.py')}
     (root/'resources.json').write_text(json.dumps(configuration,ensure_ascii=False,indent=2),encoding='utf-8')
-    receipt={'codex_installed':True,'installed_now':installed_now,'version':version.stdout.strip(),'auth_mode':'chatgpt' if authenticated else 'login_required','codex_ready':authenticated,'config_path':str(root/'resources.json'),'login_launcher':str(launcher),'inference_calls':0}
+    receipt={'codex_installed':True,'installed_now':installed_now,'version':version.stdout.strip(),'auth_mode':'chatgpt' if authenticated else 'login_required','codex_ready':authenticated,'config_path':str(root/'resources.json'),'login_launcher':str(launcher),'inference_calls':0,'deepseek_credentials_configured':key_file.is_file(),'gateway_installed':(root/'resource_gateway.py').is_file()}
     print(json.dumps(receipt,ensure_ascii=False))
     return 0
 if __name__=='__main__':raise SystemExit(main())
