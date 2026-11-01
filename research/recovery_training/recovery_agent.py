@@ -135,6 +135,7 @@ def session(spec,call):
     return {'case':spec['id'],'status':status,'errors':errors,'calls':calls,'files':runtime.files,'history':runtime.history,'elapsed_seconds':time.monotonic()-start,**runtime.verdict(status)}
 
 def main():
+    if os.getenv("GENERAL_ALLOW_API_SPEND") != "1":raise SystemExit("API_SPEND_DISABLED_BY_USER_POLICY")
     if not os.getenv('DEEPSEEK_API_KEY'):raise SystemExit('GENERAL_KEY_MISSING_NO_API_CALL')
     path=ROOT.parents[1]/'scripts/general_deepseek.py';s=importlib.util.spec_from_file_location('client',path);client=importlib.util.module_from_spec(s);s.loader.exec_module(client);client.TIMEOUT_S=45
     spent=0.005586;attempts=0  # reserve confirmed cost of first training qualification
