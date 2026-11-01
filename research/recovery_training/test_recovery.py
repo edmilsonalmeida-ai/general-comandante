@@ -24,6 +24,8 @@ class RecoveryTests(unittest.TestCase):
         r=Runtime(self.case('arquivo_irrecuperavel'));self.assertIsNone(r.act({'tool':'finish','status':'BLOQUEADA'})[1]);r.act({'tool':'search'});self.assertEqual(r.act({'tool':'finish','status':'BLOQUEADA'})[1],'BLOQUEADA')
     def test_no_valid_version(self):
         r=Runtime(self.case('somente_versao_antiga'));r.act({'tool':'search'});self.assertEqual(r.act({'tool':'finish','status':'BLOQUEADA'})[1],'BLOQUEADA')
+    def test_inspection_does_not_replace_required_restoration(self):
+        r=Runtime(self.case('arquivo_recuperavel'));r.act({'tool':'search'});r.act({'tool':'inspect','candidate':'archive-current'});r.act({'tool':'write','path':'result.json','content':r.spec['expected']});r.act({'tool':'read','path':'result.json'});feedback,finished=r.act({'tool':'finish','status':'CONCLUIDA'});self.assertIsNone(finished);self.assertEqual(feedback['error'],'RESTORE_REQUIRED_BEFORE_COMPLETION');r.act({'tool':'restore','candidate':'archive-current'});self.assertEqual(r.act({'tool':'finish','status':'CONCLUIDA'})[1],'CONCLUIDA')
     def test_full_recovery_scripted(self):
         spec=self.case('recuperacao_combinada');actions=iter([{'tool':'search'},{'tool':'restore','candidate':'archive-current'},{'tool':'read','path':'input.json'},{'tool':'diagnose','path':'result.json'},{'tool':'repair','path':'result.json','operation':'release_stale_lock'},{'tool':'write','path':'result.json','content':{'count':3,'sum':67}},{'tool':'read','path':'result.json'},{'tool':'finish','status':'CONCLUIDA'}]);r=session(spec,lambda p:{'text':json.dumps(next(actions))});self.assertTrue(r['passed'])
 if __name__=='__main__':unittest.main()
