@@ -1,0 +1,45 @@
+name: CANINOS DENTES - preflight ENA integral no Windows (zero custo)
+on:
+  push:
+    branches:
+      - lab/caninos-dentes-integral-preflight-20261102
+    paths:
+      - '.github/workflows/caninos-dentes-preflight-20261102.yml'
+      - 'pesquisa/caninos_dentes_integral_20261102/**'
+permissions:
+  contents: read
+jobs:
+  full_manifest:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 6
+    steps:
+      - name: Confirmar GENERAL Windows (nao Omega)
+        shell: cmd
+        run: |
+          @echo off
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 73
+          if /I not "%RUNNER_OS%"=="Windows" exit /b 74
+          echo GENERAL_WINDOWS_ONLY=PASS
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Ler 100 por cento dos metadados publicos ENA (sem FASTQ)
+        shell: cmd
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          @echo off
+          python pesquisa\caninos_dentes_integral_20261102\preflight_public_data.py
+          if errorlevel 1 exit /b 80
+      - name: Guardar recibo e manifesto de integridade
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: caninos-dentes-ena-integral-metadata-preflight
+          path: |
+            pesquisa/caninos_dentes_integral_20261102/ena_runs.tsv
+            pesquisa/caninos_dentes_integral_20261102/manifest_sha256.txt
+            pesquisa/caninos_dentes_integral_20261102/preflight_report.json
+          retention-days: 7
+          if-no-files-found: warn
