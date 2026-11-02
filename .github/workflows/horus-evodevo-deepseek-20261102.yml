@@ -53,10 +53,10 @@ jobs:
           persist-credentials: false
       - name: Agentes DeepSeek de pesquisa publica (sem prontuarios)
         env:
-          GENERAL_DEEPSEEK_API_KEY: \${{ secrets.GENERAL_DEEPSEEK_API_KEY }}
+          GENERAL_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_DEEPSEEK_API_KEY }}
           HORUS_RESEARCH_AUTHORIZATION: AUTORIZO_SOMENTE_PESQUISA_PUBLICA_20261102
-          DEEPSEEK_PRICE_REVALIDATED: \${{ inputs.price_revalidated }}
-          THIRD_REVIEWER: \${{ inputs.third_reviewer }}
+          DEEPSEEK_PRICE_REVALIDATED: ${{ inputs.price_revalidated }}
+          THIRD_REVIEWER: ${{ inputs.third_reviewer }}
         shell: bash
         run: |
           set -eu
