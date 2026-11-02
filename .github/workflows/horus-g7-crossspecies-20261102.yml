@@ -46,7 +46,8 @@ jobs:
   g7_deepseek_primary_sources:
     needs: g7_lab_offline
     if: >-
-      github.repository == 'edmilsonalmeida-ai/general-comandante'
+      false
+      &&       github.repository == 'edmilsonalmeida-ai/general-comandante'
       && github.event_name == 'push'
       && github.ref == 'refs/heads/lab/horus-caninos-supertest-l4-20261102'
       && github.run_attempt == 1
