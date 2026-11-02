@@ -1,0 +1,98 @@
+name: HORUS CD4 Reservoir — SUPERTEST L4 | GENERAL ONLY
+on:
+  push:
+    branches:
+      - lab/horus-reservatorio-cd4-l4-20261102
+    paths:
+      - '.github/workflows/horus-reservatorio-cd4-l4-20261102.yml'
+      - 'pesquisa/horus_reservatorio_cd4_20261102/**'
+  pull_request:
+    paths:
+      - '.github/workflows/horus-reservatorio-cd4-l4-20261102.yml'
+      - 'pesquisa/horus_reservatorio_cd4_20261102/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: horus-cd4-supertest-l4-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  general-windows-l4:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 15
+    steps:
+      - name: Gate L0 runner GENERAL Windows
+        shell: cmd
+        run: |
+          @echo off
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 73
+          if /I not "%RUNNER_OS%"=="Windows" exit /b 74
+          if /I not "%GITHUB_REPOSITORY%"=="edmilsonalmeida-ai/general-comandante" exit /b 75
+          echo ISOLAMENTO_GENERAL_COORDIA=PASS
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Python
+        shell: cmd
+        run: python --version
+      - name: Base L4 20 testes de evidencias
+        shell: cmd
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\supertest_l4.py
+          if errorlevel 1 exit /b 80
+      - name: Base L4 9 testes de isolamento
+        shell: cmd
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\test_deepseek_dual_lab.py
+          if errorlevel 1 exit /b 81
+      - name: Base L4 15 testes de interacao entre agentes (mock)
+        shell: cmd
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\test_superlab_interactive_l4.py
+          if errorlevel 1 exit /b 82
+      - name: Base L4 13 testes de artigo primario
+        shell: cmd
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\test_primary_evidence_gate.py
+          if errorlevel 1 exit /b 83
+      - name: NOVO L4 30 testes adversariais de reservatorio CD4
+        shell: cmd
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          @echo off
+          python pesquisa\horus_reservatorio_cd4_20261102\test_lab_contract.py
+          if errorlevel 1 exit /b 84
+      - name: Recibo sintético com hash e limites
+        shell: cmd
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          @echo off
+          python pesquisa\horus_reservatorio_cd4_20261102\lab_contract.py > horus_cd4_l4_receipt.json
+          if errorlevel 1 exit /b 85
+          type horus_cd4_l4_receipt.json
+          echo SUPERTEST_CD4_L4_TESTES_87=PASS
+          echo SCIENTIFIC_HOMOLOGATION=false
+          echo CLINICAL_DATA_ACCESSED=false
+          echo DEEPSEEK_CALLS=0
+      - name: Arquivar recibo exclusivamente sintético
+        uses: actions/upload-artifact@v4
+        with:
+          name: horus-cd4-l4-synthetic-receipt
+          path: horus_cd4_l4_receipt.json
+          retention-days: 14
+          if-no-files-found: error
