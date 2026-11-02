@@ -21,6 +21,7 @@ class FakeAPI:
             "objections":[f"objection_{index}"],
             "unknowns":[f"unknown_{index}"],
             "sources":["10.1073/pnas.2116630118"],
+            "paper_disputes":[],
         }
         return {"model":"mock-deepseek-no-api","choices":[{"message":{"content":json.dumps(answer)}}],
                 "usage":{"total_tokens":index*10}}
@@ -62,6 +63,10 @@ class TestSuperLABInteractive(unittest.TestCase):
     def test_missing_objection_rejected(self):
         v={"status":"REVISE","claims":[],"objections":[],"unknowns":["y"],"sources":[]}
         with self.assertRaisesRegex(ValueError,"MISSING_CRITIQUE"):m.validate_reply(v)
+    def test_missing_paper_disputes_rejected(self):
+        v={"status":"REVISE","claims":[],"objections":["x"],"unknowns":["y"],"sources":[]}
+        with self.assertRaisesRegex(ValueError,"BAD_PAPER_DISPUTES"):
+            m.validate_reply(v)
     def test_sensitive_content_rejected(self):
         with self.assertRaisesRegex(ValueError,"PERSONAL_DATA"):
             m.sanitize_document({"a":"dados_brutos20260914.csv.gz"})
