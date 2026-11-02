@@ -28,6 +28,7 @@ SOURCES = [
  {"doi":"10.1038/s41467-026-74551-6","finding":"Experimental nonproductive CD4 TSCM transcriptome, 118 upregulated genes; only a subset of phenotype has intact provirus"},
  {"doi":"10.1073/pnas.2600891123","finding":"526755 CD4 cells, six participants on ART; no unique infected-cell surface immunophenotype"},
  {"doi":"10.1038/s41590-026-02637-w","finding":"Genetic context of innate immunity correlates with intact HIV reservoir, not proof of cure"},
+ {"doi":"10.1371/journal.ppat.1014618","finding":"Defective HIV proviruses can affect expression of human host regulatory programs at integration loci in cell models, without demonstrating common ancestry of canine reduction and HIV"},
 ]
 GPT_BASIS = (
  "GPT session analysis, not another paid OpenAI API call: \n"
