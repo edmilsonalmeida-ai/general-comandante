@@ -35,6 +35,8 @@ jobs:
           persist-credentials: false
       - name: SUPERTEST L4 offline
         run: python3 pesquisa/horus_caninos_20261102/supertest_l4.py
+      - name: Testes de isolamento de agentes
+        run: python3 pesquisa/horus_caninos_20261102/test_deepseek_dual_lab.py
       - name: Preflight sem credencial / sem custo
         run: python3 pesquisa/horus_caninos_20261102/deepseek_dual_lab.py --third
   paid:
