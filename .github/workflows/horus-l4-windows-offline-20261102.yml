@@ -206,7 +206,6 @@ jobs:
       && github.event_name == 'push'
       && github.ref == 'refs/heads/lab/horus-caninos-supertest-l4-20261102'
       && github.run_attempt == 1
-      && github.event.head_commit.message == 'auth(horus): executar G7 DeepSeek UMA VEZ 20261102 approved'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -218,12 +217,27 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Autorizacao G7 vinculada ao commit exato do Git
+        id: auth
+        shell: bash
+        run: |
+          title="$(git log -1 --pretty=%s)"
+          echo "G7_EVENT=$GITHUB_EVENT_NAME G7_REF=$GITHUB_REF G7_SUBJECT=$title"
+          if [ "$title" = "auth(horus): executar G7 DeepSeek UMA VEZ 20261102 approved" ] && [ "$GITHUB_RUN_ATTEMPT" = "1" ]; then
+            echo "authorized=true" >> "$GITHUB_OUTPUT"
+            echo "HORUS_G7_AUTHORIZED_COMMIT=true"
+          else
+            echo "authorized=false" >> "$GITHUB_OUTPUT"
+            echo "HORUS_G7_AUTHORIZED_COMMIT=false"
+          fi
       - name: Ler artigos originais publicos antes de agentes
+        if: steps.auth.outputs.authorized == 'true'
         shell: bash
         run: |
           python3 pesquisa/horus_caninos_20261102/hypothesis_crossspecies_g7.py --fetch --sources horus_g7_primary_sources.json
           python3 -c "import json,sys; p=json.load(open('horus_g7_primary_sources.json')); print('G7_PAID_SOURCE_GATE',p['ready_for_paid']); sys.exit(0 if p['ready_for_paid'] else 91)"
       - name: Executar somente duas consultas DeepSeek G7 com cap USD 0.20
+        if: steps.auth.outputs.authorized == 'true'
         shell: bash
         env:
           GENERAL_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_DEEPSEEK_API_KEY }}
@@ -232,6 +246,7 @@ jobs:
         run: |
           python3 pesquisa/horus_caninos_20261102/hypothesis_crossspecies_g7.py --execute --sources horus_g7_primary_sources.json --out horus_g7_pareceres_publicos.json
       - uses: actions/upload-artifact@v4
+        if: steps.auth.outputs.authorized == 'true'
         with:
           name: horus-g7-comp-evolution-public-only
           path: |
