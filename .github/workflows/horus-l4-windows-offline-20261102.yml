@@ -5,6 +5,9 @@ on:
       - lab/horus-caninos-supertest-l4-20261102
     paths:
       - '.github/workflows/horus-l4-windows-offline-20261102.yml'
+  pull_request:
+    paths:
+      - '.github/workflows/horus-l4-windows-offline-20261102.yml'
   workflow_dispatch:
 permissions:
   contents: read
