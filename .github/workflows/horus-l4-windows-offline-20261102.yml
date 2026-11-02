@@ -117,6 +117,20 @@ jobs:
           @echo off
           python pesquisa\horus_caninos_20261102\primary_evidence_gate.py
           if errorlevel 1 exit /b 85
+      - name: G7 - executar 19 contraprovas evolutivas sem credito
+        shell: cmd
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\test_hypothesis_crossspecies_g7.py
+          if errorlevel 1 exit /b 87
+      - name: G7 - validar dry run publico sem API
+        shell: cmd
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\hypothesis_crossspecies_g7.py
+          if errorlevel 1 exit /b 88
       - name: Recibo final sem dados confidenciais
         shell: cmd
         run: |
@@ -182,5 +196,49 @@ jobs:
           path: |
             pareceres_publicos.json
             primary_sources_public.json
+          retention-days: 7
+          if-no-files-found: error
+
+  g7_comparative_deepseek_once:
+    needs: windows-lab
+    if: >-
+      github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.event_name == 'push'
+      && github.ref == 'refs/heads/lab/horus-caninos-supertest-l4-20261102'
+      && github.run_attempt == 1
+      && github.event.head_commit.message == 'auth(horus): executar G7 DeepSeek UMA VEZ 20261102 approved'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 12
+    steps:
+      - name: Confirmar runner GENERAL e nunca operar Omega
+        shell: cmd
+        run: |
+          @echo off
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 73
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Ler artigos originais publicos antes de agentes
+        shell: cmd
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\hypothesis_crossspecies_g7.py --fetch --sources horus_g7_primary_sources.json
+          if errorlevel 1 exit /b 91
+      - name: Executar somente duas consultas DeepSeek G7 com cap USD 0.20
+        shell: cmd
+        env:
+          GENERAL_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_DEEPSEEK_API_KEY }}
+          HORUS_G7_AUTH: HORUS_GENERAL_PUBLIC_COMPARISON_20261102_ONCE
+          DEEPSEEK_PRICE_REVALIDATED: '2026-11-02'
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\hypothesis_crossspecies_g7.py --execute --sources horus_g7_primary_sources.json --out horus_g7_pareceres_publicos.json
+          if errorlevel 1 exit /b 92
+      - uses: actions/upload-artifact@v4
+        with:
+          name: horus-g7-comp-evolution-public-only
+          path: |
+            horus_g7_primary_sources.json
+            horus_g7_pareceres_publicos.json
           retention-days: 7
           if-no-files-found: error
