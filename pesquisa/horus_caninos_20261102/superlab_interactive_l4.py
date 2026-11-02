@@ -13,7 +13,7 @@ import urllib.request
 
 API = "https://api.deepseek.com/chat/completions"
 MODEL = "deepseek-flash"
-MAX_TOKENS = 1400
+MAX_TOKENS = 2200
 MAX_BYTES = 18000
 MAX_CALLS = 5
 MAX_BUDGET_USD = 0.50
@@ -57,7 +57,9 @@ SYS = (
     "unknowns (lista), sources (lista). Distinguir dado, inferência e hipótese; "
     "NUNCA alegar leitura/verificação de texto integral que não recebeu. "
     "NÃO produzir instruções de laboratório, engenharia viral, dados privados "
-    "ou recomendação terapêutica. Português brasileiro."
+    "ou recomendação terapêutica. Português brasileiro. "
+    "JSON COMPACTO: no máximo 3 itens curtos em cada lista, até 450 palavras totais, "
+    "sem cercas Markdown ou textos anteriores/posteriores ao JSON."
 )
 OUTBOUND_BLOCK = (
     "dados_brutos", "cpf:", "paciente:", "lamivudina", "api_key", "token=",
@@ -159,11 +161,27 @@ def invoke(body, key, client=None):
             "Content-Type": "application/json", "Authorization": "Bearer " + key
         })
         with urllib.request.urlopen(request, timeout=110) as stream:
-            reply = json.loads(stream.read(100000))
-    choice = reply["choices"][0]["message"]["content"]
-    if not choice or not choice.strip():
+            http_bytes = stream.read(100000)
+        try:
+            reply = json.loads(http_bytes)
+        except json.JSONDecodeError:
+            print("HORUS_API_HTTP_NON_JSON bytes="+str(len(http_bytes))+
+                  " sha256="+hashlib.sha256(http_bytes).hexdigest()[:16])
+            raise ValueError("NO_GO_HTTP_NOT_JSON")
+    choice_info = reply["choices"][0]
+    choice = choice_info.get("message", {}).get("content") or ""
+    reason = choice_info.get("finish_reason","UNSPECIFIED")
+    usage = reply.get("usage", {})
+    print("HORUS_API_RESPONSE_METADATA reason="+str(reason)+
+          " length="+str(len(choice))+" tokens="+str(usage.get("total_tokens","unknown"))+
+          " content_sha256="+hashlib.sha256(choice.encode()).hexdigest()[:16])
+    if not choice.strip():
         raise ValueError("NO_GO_EMPTY_REPLY")
-    doc = validate_reply(json.loads(choice))
+    try:
+        doc = validate_reply(json.loads(choice))
+    except json.JSONDecodeError:
+        raise ValueError("NO_GO_MODEL_JSON_INVALID_"+str(reason))
+
     return {
         "review": doc, "model": reply.get("model", "UNSPECIFIED"),
         "usage": reply.get("usage", {}), "sha256": hashlib.sha256(choice.encode()).hexdigest()
@@ -190,6 +208,7 @@ def run(third=False, key=None, client=None):
             raise ValueError("NO_GO_BUDGET")
         spent_reservation += reservation
         answer = invoke(body, key or "", client)
+        print("HORUS_AGENT_API_PASS role="+agent+str(turn)+" tokens="+str(answer["usage"].get("total_tokens","unknown")))
         short[agent + str(turn)] = answer["review"]
         outputs.append({
             "agent": agent, "turn": turn, "model": answer["model"],
