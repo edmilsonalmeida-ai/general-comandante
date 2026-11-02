@@ -12,3 +12,7 @@ Decisão explícita do titular durante esta conversa:
 **Portão CI**: workflow G7 vinculado a L4 exige evento push com nome exato da mensagem de commit de criação deste arquivo, primeiro run_attempt, branch LAB exata, runner GENERAL-LAB-WINDOWS, segredo próprio GENERAL, check offline, sem repetição automática de chamadas pagas.
 
 O arquivo é apenas a autorização documental de despachar uma execução; não é comprovante de execução API ou resultado científico. Ambos precisam de recibos GitHub e registro posterior G6.
+
+## Redespacho após cancelamento técnico
+
+O despacho original #41540986337 foi cancelado sem consumo API por concorrência, não por negativa de autorização. A nova execução usa somente G7 Ubuntu GENERAL, não depende do runner Windows escolar, e passou 19/19 testes offline e leitura primária pública de 2 estudos (run #41541598637). Os quatro DOI sem XML Europe PMC mantêm o marcador de verificação pendente e não podem ser categorizados como refutados. Nenhum dado pessoal ou compartilhamento com CoorDIA. Apenas um redespacho da mesma autorização, teto US$0,20, duas chamadas no máximo.
