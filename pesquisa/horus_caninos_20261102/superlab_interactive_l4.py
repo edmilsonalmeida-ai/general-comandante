@@ -12,13 +12,14 @@ import sys
 import urllib.request
 
 API = "https://api.deepseek.com/chat/completions"
-MODEL = "deepseek-flash"
-MAX_TOKENS = 2200
+MODEL = "deepseek-v4-pro"
+MAX_TOKENS = 6144
+SECOND_ATTEMPT_TOKENS = 4096
 MAX_BYTES = 18000
 MAX_CALLS = 5
 MAX_BUDGET_USD = 0.50
-PRICE_INPUT_PEAK = 0.30 / 1_000_000
-PRICE_OUTPUT_PEAK = 1.20 / 1_000_000
+PRICE_INPUT_PEAK = 1.32 / 1_000_000
+PRICE_OUTPUT_PEAK = 3.96 / 1_000_000
 AUTH_VALUE = "AUTORIZO_SOMENTE_PESQUISA_PUBLICA_20261102"
 REQUIRED_DATE = "2026-11-02"
 
@@ -59,7 +60,9 @@ SYS = (
     "NÃO produzir instruções de laboratório, engenharia viral, dados privados "
     "ou recomendação terapêutica. Português brasileiro. "
     "JSON COMPACTO: no máximo 3 itens curtos em cada lista, até 450 palavras totais, "
-    "sem cercas Markdown ou textos anteriores/posteriores ao JSON."
+    "sem cercas Markdown ou textos anteriores/posteriores ao JSON. "
+    "Exemplo de JSON valido: {\"status\":\"REVISE\",\"claims\":[\"hipotese\"],"
+    "\"objections\":[\"objecao\"],\"unknowns\":[\"desconhecido\"],\"sources\":[\"DOI\"]}."
 )
 OUTBOUND_BLOCK = (
     "dados_brutos", "cpf:", "paciente:", "lamivudina", "api_key", "token=",
@@ -139,7 +142,8 @@ def payload(agent, turn, responses=None):
 
 def estimated_cost(body):
     # Conservador: tamanho UTF-8 em bytes como limite superior para tokens de entrada
-    return len(sanitize_document(body).encode("utf-8")) * PRICE_INPUT_PEAK + MAX_TOKENS * PRICE_OUTPUT_PEAK
+    # Reserva pior caso de duas tentativas controladas, incluindo tokens de reasoning.
+    return 2 * len(sanitize_document(body).encode("utf-8")) * PRICE_INPUT_PEAK + (MAX_TOKENS + SECOND_ATTEMPT_TOKENS) * PRICE_OUTPUT_PEAK
 
 def validate_reply(data):
     if not isinstance(data, dict) or data.get("status") not in ("ACCEPT", "REVISE", "REFUSE"):
@@ -153,39 +157,63 @@ def validate_reply(data):
     return data
 
 def invoke(body, key, client=None):
+    """Retoma o cliente comprovado em 31/10: V4-Pro high e fallback low.
+    Não repetir após JSON válido; máximo duas tentativas por turno.
+    """
     raw = sanitize_document(body).encode("utf-8")
-    if client is not None:
-        reply = client(body)
-    else:
-        request = urllib.request.Request(API, data=raw, method="POST", headers={
-            "Content-Type": "application/json", "Authorization": "Bearer " + key
-        })
-        with urllib.request.urlopen(request, timeout=110) as stream:
-            http_bytes = stream.read(100000)
+    total_tokens = 0
+    for attempt, (effort, token_budget) in enumerate(
+        (("high", MAX_TOKENS), ("low", SECOND_ATTEMPT_TOKENS)), start=1
+    ):
+        if client is not None and attempt > 1:
+            break
+        if client is not None:
+            reply = client(body)
+        else:
+            request_body = dict(body)
+            request_body.pop("thinking", None)
+            request_body["reasoning_effort"] = effort
+            request_body["max_tokens"] = token_budget
+            data = sanitize_document(request_body).encode("utf-8")
+            request = urllib.request.Request(
+                API, data=data, method="POST", headers={
+                    "Content-Type": "application/json",
+                    "Authorization": "Bearer " + key,
+                }
+            )
+            with urllib.request.urlopen(request, timeout=120) as stream:
+                response_bytes = stream.read(200000)
+            try:
+                reply = json.loads(response_bytes)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                print("HORUS_JSON_HTTP_INVALID attempt="+str(attempt)+
+                      " sha256="+hashlib.sha256(response_bytes).hexdigest()[:16])
+                if attempt == 2:
+                    raise ValueError("NO_GO_HTTP_NON_JSON")
+                continue
         try:
-            reply = json.loads(http_bytes)
-        except json.JSONDecodeError:
-            print("HORUS_API_HTTP_NON_JSON bytes="+str(len(http_bytes))+
-                  " sha256="+hashlib.sha256(http_bytes).hexdigest()[:16])
-            raise ValueError("NO_GO_HTTP_NOT_JSON")
-    choice_info = reply["choices"][0]
-    choice = choice_info.get("message", {}).get("content") or ""
-    reason = choice_info.get("finish_reason","UNSPECIFIED")
-    usage = reply.get("usage", {})
-    print("HORUS_API_RESPONSE_METADATA reason="+str(reason)+
-          " length="+str(len(choice))+" tokens="+str(usage.get("total_tokens","unknown"))+
-          " content_sha256="+hashlib.sha256(choice.encode()).hexdigest()[:16])
-    if not choice.strip():
-        raise ValueError("NO_GO_EMPTY_REPLY")
-    try:
-        doc = validate_reply(json.loads(choice))
-    except json.JSONDecodeError:
-        raise ValueError("NO_GO_MODEL_JSON_INVALID_"+str(reason))
-
-    return {
-        "review": doc, "model": reply.get("model", "UNSPECIFIED"),
-        "usage": reply.get("usage", {}), "sha256": hashlib.sha256(choice.encode()).hexdigest()
-    }
+            item = reply["choices"][0]
+            content = item.get("message", {}).get("content") or ""
+            reason = item.get("finish_reason", "UNSPECIFIED")
+            usage = reply.get("usage", {})
+            total_tokens += int(usage.get("total_tokens", 0) or 0)
+            print("HORUS_DEEPSEEK_ATTEMPT attempt="+str(attempt)+
+                  " model="+str(reply.get("model", "unknown"))+
+                  " effort="+effort+" finish="+str(reason)+
+                  " chars="+str(len(content))+
+                  " tokens="+str(usage.get("total_tokens", "unknown"))+
+                  " sha256="+hashlib.sha256(content.encode()).hexdigest()[:16])
+            doc = validate_reply(json.loads(content))
+            return {"review": doc, "model": reply.get("model", "UNSPECIFIED"),
+                    "usage": {"total_tokens": total_tokens, "last_request": usage},
+                    "sha256": hashlib.sha256(content.encode()).hexdigest(),
+                    "attempts": attempt}
+        except (KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError) as err:
+            print("HORUS_STRUCTURED_RETRY attempt="+str(attempt)+
+                  " cause="+type(err).__name__)
+            if attempt == 2:
+                raise ValueError("NO_GO_STRUCTURED_REPLY_AFTER_TWO_ATTEMPTS")
+    raise ValueError("NO_GO_STRUCTURED_REPLY")
 
 def plan(third=False):
     fake = {"status": "REVISE", "claims": ["hipótese"], "objections": ["contraprova"],
