@@ -1,0 +1,12 @@
+# HÓRUS L4 — Recibo offline 2026-11-02
+- Classificação: REVISÃO CIENTÍFICA / LAB, sem dados de pacientes.
+- Branch: lab/horus-caninos-supertest-l4-20261102
+- Arquivo: supertest_l4.py (20 testes unitários, 1 com 6 subcasos)
+- Execução: Python 3, ambiente isolado do assistente (não Windows do titular, não GitHub runner)
+- Resultado observado: **20/20 PASS** (0 erro, 0 falha); duração 0,002 s.
+- SHA-256 da fixture estruturada: 5ec2c6e97f64759dd298049749850c95419a2df1d8058b7530aeaa910db83ee4
+- Sem chamadas externas, sem custo DeepSeek; não usou dados médicos/DNA pessoal.
+- Controles negativos: DOI inválido (apenas sintaxe), duplicação, fonte incompleta, categoria inválida, alegações causais ancestrais falsas, extrapolação camundongo→hominíneo, GWAS moderna→hominíneo, 6 strings sentinela de privacidade, extrapolação injustificada para HIV.
+- Limites: **não** valida DOI por resolução remota; **não** atesta fidelidade dos textos originais; **não** executa agente CIÊNCIAS autônomo, genômica comparativa ou DeepSeek; não constitui SUPERTEST L4 integral.
+- Decisão: **PASS somente para estes testes offline; NO-GO homologação L4 completa**, até revisão científica independente, auditoria paga controlada e portões B0–B9 verificados com evidências nomeadas.
+- Missões: CIÊNCIAS #18; DeepSeek #19.
