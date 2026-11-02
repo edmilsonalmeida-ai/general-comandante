@@ -1,0 +1,88 @@
+name: HORUS G7 - Caninos versus salto SIV-HIV (LAB autonomo)
+on:
+  push:
+    branches:
+      - lab/horus-caninos-supertest-l4-20261102
+    paths:
+      - '.github/workflows/horus-g7-crossspecies-20261102.yml'
+      - 'pesquisa/horus_caninos_20261102/hypothesis_crossspecies_g7.py'
+      - 'pesquisa/horus_caninos_20261102/test_hypothesis_crossspecies_g7.py'
+      - 'pesquisa/horus_caninos_20261102/AUTORIZACAO_G7_20261102.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: horus-general-g7-science-one-batch
+  cancel-in-progress: false
+jobs:
+  g7_lab_offline:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 12
+    steps:
+      - name: Bloquear runner diferente GENERAL Windows
+        shell: cmd
+        run: |
+          @echo off
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 73
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Executar 19 testes adversariais sem credito
+        shell: cmd
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\test_hypothesis_crossspecies_g7.py
+          if errorlevel 1 exit /b 76
+      - name: G7 preflight zero chamadas e regra de separacao
+        shell: cmd
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\hypothesis_crossspecies_g7.py
+          if errorlevel 1 exit /b 77
+          echo HORUS_G7_LAB_PREFLIGHT_PASS paid_calls=0
+  g7_deepseek_primary_sources:
+    needs: g7_lab_offline
+    if: >-
+      github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.event_name == 'push'
+      && github.ref == 'refs/heads/lab/horus-caninos-supertest-l4-20261102'
+      && github.run_attempt == 1
+      && github.event.head_commit.message == 'auth(horus): executar G7 DeepSeek UMA VEZ 20261102 approved'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 12
+    steps:
+      - name: Proteger identidade do executor
+        shell: cmd
+        run: |
+          @echo off
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 73
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Ler artigos originais de literatura publica e bloquear divergencias de DOI
+        shell: cmd
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\hypothesis_crossspecies_g7.py --fetch --sources horus_g7_primary_sources.json
+          if errorlevel 1 exit /b 82
+      - name: Revisao A e B DeepSeek real em escopo cientifico publico
+        shell: cmd
+        env:
+          GENERAL_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_DEEPSEEK_API_KEY }}
+          HORUS_G7_AUTH: HORUS_GENERAL_PUBLIC_COMPARISON_20261102_ONCE
+          DEEPSEEK_PRICE_REVALIDATED: '2026-11-02'
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\hypothesis_crossspecies_g7.py --execute --sources horus_g7_primary_sources.json --out horus_g7_pareceres_publicos.json
+          if errorlevel 1 exit /b 83
+      - uses: actions/upload-artifact@v4
+        with:
+          name: horus-g7-caninos-siv-public-only
+          path: |
+            horus_g7_primary_sources.json
+            horus_g7_pareceres_publicos.json
+          retention-days: 7
+          if-no-files-found: error
