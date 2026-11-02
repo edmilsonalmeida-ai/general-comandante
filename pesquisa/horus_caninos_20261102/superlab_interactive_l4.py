@@ -68,7 +68,7 @@ SYS = (
     "JSON COMPACTO: no máximo 3 itens curtos em cada lista, até 450 palavras totais, "
     "sem cercas Markdown ou textos anteriores/posteriores ao JSON. "
     "Exemplo de JSON valido: {\"status\":\"REVISE\",\"claims\":[\"hipotese\"],"
-    "\"objections\":[\"objecao\"],\"unknowns\":[\"desconhecido\"],\"sources\":[\"DOI\"]}."
+    "\"objections\":[\"objecao\"],\"unknowns\":[\"desconhecido\"],\"sources\":[\"DOI\"],\"paper_disputes\":[]}."
 )
 OUTBOUND_BLOCK = (
     "dados_brutos", "cpf:", "paciente:", "lamivudina", "api_key", "token=",
@@ -164,7 +164,7 @@ def validate_reply(data):
             raise ValueError("NO_GO_SCHEMA")
     if not data["objections"] or not data["unknowns"]:
         raise ValueError("NO_GO_MISSING_CRITIQUE")
-    if "paper_disputes" in data and not isinstance(data["paper_disputes"], list):
+    if not isinstance(data.get("paper_disputes"), list):
         raise ValueError("NO_GO_BAD_PAPER_DISPUTES")
     sanitize_document(data)
     return data
