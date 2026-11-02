@@ -11,7 +11,7 @@ class TestPublicDebate(unittest.TestCase):
         for forbidden in ("cpf","patient_id","senha","dados_brutos","clinical_history","coordia","payload_viral"):
             self.assertNotIn(forbidden,src)
     def test_causal_link_not_preassumed(self):
-        self.assertIn("causal variant unknown",m.SOURCES[0]["finding"])
+        self.assertIn("causal ancestral variants unmeasured",m.SOURCES[0]["finding"])
         self.assertIn("not causal identity",m.GPT_BASIS)
     def test_agent_a_blind(self):
         p=m.body_for("A")
