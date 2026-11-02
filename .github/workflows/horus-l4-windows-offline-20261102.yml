@@ -48,17 +48,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Diagnosticar evento push e PR do marcador de autorização
-        shell: powershell
+      - name: Diagnosticar eventos push e PR anteriores com Python
+        shell: cmd
         env:
           GH_ACTIONS_PROBE_TOKEN: ${{ github.token }}
         run: |
-          $h = @{ Authorization = "Bearer $env:GH_ACTIONS_PROBE_TOKEN"; Accept = "application/vnd.github+json" }
-          $url = "https://api.github.com/repos/edmilsonalmeida-ai/general-comandante/actions/workflows/404972927/runs?head_sha=2898ed380a1ee7028e6129ebc09db4cceccee6a8&per_page=30"
-          $result = Invoke-RestMethod -Method Get -Headers $h -Uri $url
-          foreach ($item in $result.workflow_runs) {
-            Write-Host ("HORUS_EVENT_PROBE run={0} event={1} status={2} conclusion={3} attempt={4}" -f $item.id,$item.event,$item.status,$item.conclusion,$item.run_attempt)
-          }
+          @echo off
+          python -c "import os,json,urllib.request; url='https://api.github.com/repos/edmilsonalmeida-ai/general-comandante/actions/workflows/404972927/runs?head_sha=2898ed380a1ee7028e6129ebc09db4cceccee6a8&per_page=30'; req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['GH_ACTIONS_PROBE_TOKEN'],'Accept':'application/vnd.github+json'}); runs=json.load(urllib.request.urlopen(req,timeout=20))['workflow_runs']; [print('HORUS_EVENT_PROBE',r['id'],r['event'],r['status'],r['conclusion'],r['run_attempt']) for r in runs]"
+          if errorlevel 1 exit /b 81
       - name: Confirmar Python
         shell: cmd
         run: |
@@ -147,17 +144,17 @@ jobs:
           HORUS_RESEARCH_AUTHORIZATION: AUTORIZO_SOMENTE_PESQUISA_PUBLICA_20261102
           DEEPSEEK_PRICE_REVALIDATED: 2026-11-02
           THIRD_REVIEWER: 'true'
-        shell: powershell
+        shell: cmd
         run: |
-          $ErrorActionPreference = 'Stop'
-          python pesquisa/horus_caninos_20261102/test_superlab_interactive_l4.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($env:THIRD_REVIEWER -eq 'true') {
-            python pesquisa/horus_caninos_20261102/superlab_interactive_l4.py --execute --third --out pareceres_publicos.json
-          } else {
-            python pesquisa/horus_caninos_20261102/superlab_interactive_l4.py --execute --out pareceres_publicos.json
-          }
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          @echo off
+          python pesquisa\horus_caninos_20261102\test_superlab_interactive_l4.py
+          if errorlevel 1 exit /b 82
+          if /I "%THIRD_REVIEWER%"=="true" (
+            python pesquisa\horus_caninos_20261102\superlab_interactive_l4.py --execute --third --out pareceres_publicos.json
+          ) else (
+            python pesquisa\horus_caninos_20261102\superlab_interactive_l4.py --execute --out pareceres_publicos.json
+          )
+          if errorlevel 1 exit /b 83
       - uses: actions/upload-artifact@v4
         with:
           name: horus-evodevo-deepseek-public-only
