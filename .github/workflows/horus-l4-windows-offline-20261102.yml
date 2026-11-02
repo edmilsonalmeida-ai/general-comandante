@@ -103,6 +103,20 @@ jobs:
           @echo off
           python pesquisa\horus_caninos_20261102\superlab_interactive_l4.py --third
           if errorlevel 1 exit /b 80
+      - name: 13 testes de verificacao primaria do Micelio
+        shell: cmd
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\test_primary_evidence_gate.py
+          if errorlevel 1 exit /b 84
+      - name: Gate de literatura sem rede e sem gastos
+        shell: cmd
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\primary_evidence_gate.py
+          if errorlevel 1 exit /b 85
       - name: Recibo final sem dados confidenciais
         shell: cmd
         run: |
@@ -139,6 +153,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Obter texto original e metodos dos artigos publicos
+        shell: cmd
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\primary_evidence_gate.py --fetch --out primary_sources_public.json
+          if errorlevel 1 exit /b 86
       - name: Agentes interativos DeepSeek A B e C no SUPERLAB (dados publicos)
         env:
           GENERAL_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_DEEPSEEK_API_KEY }}
@@ -151,14 +171,16 @@ jobs:
           python pesquisa\horus_caninos_20261102\test_superlab_interactive_l4.py
           if errorlevel 1 exit /b 82
           if /I "%THIRD_REVIEWER%"=="true" (
-            python pesquisa\horus_caninos_20261102\superlab_interactive_l4.py --execute --third --out pareceres_publicos.json
+            python pesquisa\horus_caninos_20261102\superlab_interactive_l4.py --execute --third --primary primary_sources_public.json --out pareceres_publicos.json
           ) else (
-            python pesquisa\horus_caninos_20261102\superlab_interactive_l4.py --execute --out pareceres_publicos.json
+            python pesquisa\horus_caninos_20261102\superlab_interactive_l4.py --execute --primary primary_sources_public.json --out pareceres_publicos.json
           )
           if errorlevel 1 exit /b 83
       - uses: actions/upload-artifact@v4
         with:
           name: horus-evodevo-deepseek-public-only
-          path: pareceres_publicos.json
+          path: |
+            pareceres_publicos.json
+            primary_sources_public.json
           retention-days: 7
           if-no-files-found: error
