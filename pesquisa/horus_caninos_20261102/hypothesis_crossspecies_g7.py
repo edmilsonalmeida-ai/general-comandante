@@ -47,7 +47,7 @@ SYS = (
     "chaves verdict (ANALOGIA_APENAS / IDENTIDADE_DEMONSTRADA / NAO_VERIFICADO), "
     "evidence (lista <=5), counterevidence (lista <=5), "
     "falsifiable_predictions (lista <=4 conceituais, SEM instrucoes de laboratorio), "
-    "missing_data (lista <=4), source_do_is (lista de DOI). "
+     "missing_data (lista <=4), source_do_is (lista de DOI). "
     "Verifique minuciosamente os trechos originais recebidos; nao alegue "
     "ter visto figuras/suplementos quando nao enviados. "
     "Em 250 palavras ou menos. Nao invente dados, resultados nem causalidade. "
@@ -141,7 +141,12 @@ def messages(p, first=None):
             "stream": False, "messages": [{"role": "system", "content": SYS},
                                           {"role": "user", "content": safe_json(user)}]}
 def run_review(p, request=None):
-    if not p.get("ready_for_paid") or p.get("domain") != "GENERAL_HORUS_ONLY":
+    verified = {x.get("label") for x in p.get("sources", [])
+                if x.get("access") == "METHODS_RESULTS_READABLE"
+                and isinstance(x.get("sha256_original_xml"), str)
+                and len(x["sha256_original_xml"]) == 64}
+    if (not p.get("ready_for_paid") or p.get("domain") != "GENERAL_HORUS_ONLY"
+            or not REQUIRED <= verified):
         raise ValueError("NO_GO_PRIMARY_ACCESS")
     if os.getenv("HORUS_G7_AUTH") != AUTH or os.getenv("GITHUB_REPOSITORY") != REPO:
         raise ValueError("NO_GO_AUTH")
