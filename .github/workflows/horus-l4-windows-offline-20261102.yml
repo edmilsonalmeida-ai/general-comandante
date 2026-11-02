@@ -242,3 +242,27 @@ jobs:
             horus_g7_pareceres_publicos.json
           retention-days: 7
           if-no-files-found: error
+
+  g7_ubuntu_public_audit:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: G7 19 testes adversariais fonte primaria e custo zero
+        run: |
+          python3 pesquisa/horus_caninos_20261102/test_hypothesis_crossspecies_g7.py
+          python3 pesquisa/horus_caninos_20261102/hypothesis_crossspecies_g7.py
+      - name: Buscar metodos e resultados originais via Europe PMC (apenas fontes publicas)
+        run: |
+          python3 pesquisa/horus_caninos_20261102/hypothesis_crossspecies_g7.py --fetch --sources horus_g7_primary_sources.json
+          python3 -c "import json,sys; p=json.load(open('horus_g7_primary_sources.json')); print('HORUS_G7_PUBLIC_ACCESS',p['valid_count'],p['ready_for_paid']); sys.exit(0 if p['ready_for_paid'] else 86)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: horus-g7-source-manifest-public-only
+          path: horus_g7_primary_sources.json
+          retention-days: 7
+          if-no-files-found: warn
