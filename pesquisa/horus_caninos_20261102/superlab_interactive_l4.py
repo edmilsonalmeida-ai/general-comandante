@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""HÓRUS SuperLAB L4: duas missões DeepSeek, GPT como parecer científico, interação cruzada.
+Sem upload de dados pessoais, sem execução wet lab; dry-run por padrão.
+O parecer GPT neste arquivo é autoria GPT nesta sessão, NÃO é nova chamada à API OpenAI.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import urllib.request
+
+API = "https://api.deepseek.com/chat/completions"
+MODEL = "deepseek-flash"
+MAX_TOKENS = 1400
+MAX_BYTES = 18000
+MAX_CALLS = 5
+MAX_BUDGET_USD = 0.50
+PRICE_INPUT_PEAK = 0.30 / 1_000_000
+PRICE_OUTPUT_PEAK = 1.20 / 1_000_000
+AUTH_VALUE = "AUTORIZO_SOMENTE_PESQUISA_PUBLICA_20261102"
+REQUIRED_DATE = "2026-11-02"
+
+SOURCES = [
+    {"doi": "10.1073/pnas.2116630118", "domain": "fossil"},
+    {"doi": "10.1126/science.1175824", "domain": "fossil"},
+    {"doi": "10.1086/202027", "domain": "alternative_development"},
+    {"doi": "10.1016/j.cub.2024.11.027", "domain": "modern_genetics"},
+    {"doi": "10.1242/dev.117887", "domain": "odontogenesis"},
+    {"doi": "10.1371/journal.ppat.1010354", "domain": "hiv_latency"},
+    {"doi": "10.1080/22221751.2022.2026198", "domain": "hiv_latency"},
+    {"doi": "10.1128/JVI.69.4.2233-2239.1995", "domain": "hiv_entry"},
+    {"doi": "10.1186/s13059-023-03019-3", "domain": "primate_gene_regulation"},
+]
+QUESTION = (
+    "Que processos mudaram o fenótipo dos caninos na linhagem humana, como surgiu a "
+    "variação hereditária e como ela se manteve em populações? Em eixo independente, "
+    "quais vias BMP4/MSX1, FGF4/FGF8, SHH, WNT/β-catenina, EDA/EDAR, PITX2 e HS3ST3A1 "
+    "são relevantes à interação HIV-célula? Separar seleção populacional de evasão "
+    "imunitária viral e NÃO inferir cura ou ancestralidade comum de mecanismos."
+)
+GPT_BASIS = (
+    "GPT (síntese documental desta conversa; não resposta de API): fósseis de "
+    "Ardipithecus mostram redução precoce do dimorfismo dos caninos, mas não existe "
+    "variante ancestral causal identificada; estudos de desenvolvimento dentário em "
+    "camundongos e GWAS de humanos modernos não demonstram causa da transição. "
+    "WNT/β-catenina também participa da regulação da latência do HIV, porém há "
+    "resultados heterogêneos; heparan sulfato interage com envelope viral, mas o "
+    "efeito específico de HS3ST3A1 na entrada do HIV permanece não demonstrado. "
+    "SIVcpz pode causar doença em chimpanzés. Separar herança de genes, "
+    "seleção e persistência de um vírus. Não usar dados de pacientes."
+)
+SYS = (
+    "Você é um revisor científico. Responda SOMENTE JSON com chaves "
+    "status (ACCEPT/REVISE/REFUSE), claims (lista), objections (lista), "
+    "unknowns (lista), sources (lista). Distinguir dado, inferência e hipótese; "
+    "NUNCA alegar leitura/verificação de texto integral que não recebeu. "
+    "NÃO produzir instruções de laboratório, engenharia viral, dados privados "
+    "ou recomendação terapêutica. Português brasileiro."
+)
+OUTBOUND_BLOCK = (
+    "dados_brutos", "cpf:", "paciente:", "lamivudina", "api_key", "token=",
+    "c:\\users\\", "/mnt/data/", "senha:", "genótipo pessoal"
+)
+
+def sanitize_document(value):
+    raw = json.dumps(value, ensure_ascii=False, sort_keys=True)
+    if len(raw.encode("utf-8")) > MAX_BYTES:
+        raise ValueError("NO_GO_INPUT_LIMIT")
+    if any(x in raw.lower() for x in OUTBOUND_BLOCK):
+        raise ValueError("NO_GO_PERSONAL_DATA")
+    return raw
+
+def compact_review(review):
+    return {
+        "status": review["status"],
+        "claims": review["claims"][:8],
+        "objections": review["objections"][:8],
+        "unknowns": review["unknowns"][:8],
+    }
+
+def task(agent, turn, responses=None):
+    responses = responses or {}
+    if agent == "A" and turn == 1:
+        msg = {
+            "mission": "A: evolução, origem de mudança canina, herança e permanência populacional; parecer CEGO à opinião GPT.",
+            "question": QUESTION, "references": SOURCES,
+            "demand": "Apresente causas alternativas, limites dos fósseis, seleção versus deriva."
+        }
+    elif agent == "B" and turn == 1:
+        msg = {
+            "mission": "B: realizar teste de ciência molecular conjuntamente com a hipótese escrita pelo GPT; contestar o GPT.",
+            "question": QUESTION, "references": SOURCES,
+            "gpt_baseline": GPT_BASIS, "gpt_baseline_type": "STATIC_GPT_SESSION_REVIEW",
+            "demand": "Criticar todas as conexões dentição/HIV sem alegar causalidade não demonstrada."
+        }
+    elif agent == "A" and turn == 2:
+        msg = {
+            "mission": "A: REBATER o primeiro parecer do agente B; manter foco específico em evolução dentária.",
+            "your_prior": compact_review(responses["A1"]),
+            "counterparty": compact_review(responses["B1"]),
+            "demand": "Responder explicitamente a pelo menos uma objeção de B e apontar divergência restante."
+        }
+    elif agent == "B" and turn == 2:
+        msg = {
+            "mission": "B: revisão conjunta GPT+DeepSeek com CONTRADITÓRIO do agente A.",
+            "gpt_baseline": GPT_BASIS,
+            "your_prior": compact_review(responses["B1"]),
+            "counterparty": compact_review(responses["A2"]),
+            "demand": "Responder a A, testar coerência com GPT, separar conclusões convergentes de divergentes."
+        }
+    elif agent == "C" and turn == 3:
+        msg = {
+            "mission": "C: árbitro adversarial documental; NÃO declarar homologação científica.",
+            "gpt_baseline": GPT_BASIS,
+            "A_final": compact_review(responses["A2"]),
+            "B_final": compact_review(responses["B2"]),
+            "demand": "Contrapor resultados e identificar alegações inválidas. REFUSE quando ausente evidência."
+        }
+    else:
+        raise ValueError("NO_GO_UNEXPECTED_TURN")
+    return msg
+
+def payload(agent, turn, responses=None):
+    msg = task(agent, turn, responses)
+    sanitize_document(msg)
+    return {
+        "model": MODEL, "max_tokens": MAX_TOKENS,
+        "thinking": {"type": "disabled"},
+        "response_format": {"type": "json_object"}, "stream": False,
+        "messages": [
+            {"role": "system", "content": SYS},
+            {"role": "user", "content": json.dumps(msg, ensure_ascii=False)}
+        ],
+    }
+
+def estimated_cost(body):
+    # Conservador: tamanho UTF-8 em bytes como limite superior para tokens de entrada
+    return len(sanitize_document(body).encode("utf-8")) * PRICE_INPUT_PEAK + MAX_TOKENS * PRICE_OUTPUT_PEAK
+
+def validate_reply(data):
+    if not isinstance(data, dict) or data.get("status") not in ("ACCEPT", "REVISE", "REFUSE"):
+        raise ValueError("NO_GO_SCHEMA")
+    for key in ("claims", "objections", "unknowns", "sources"):
+        if not isinstance(data.get(key), list) or any(not isinstance(x, str) for x in data[key]):
+            raise ValueError("NO_GO_SCHEMA")
+    if not data["objections"] or not data["unknowns"]:
+        raise ValueError("NO_GO_MISSING_CRITIQUE")
+    sanitize_document(data)
+    return data
+
+def invoke(body, key, client=None):
+    raw = sanitize_document(body).encode("utf-8")
+    if client is not None:
+        reply = client(body)
+    else:
+        request = urllib.request.Request(API, data=raw, method="POST", headers={
+            "Content-Type": "application/json", "Authorization": "Bearer " + key
+        })
+        with urllib.request.urlopen(request, timeout=110) as stream:
+            reply = json.loads(stream.read(100000))
+    choice = reply["choices"][0]["message"]["content"]
+    if not choice or not choice.strip():
+        raise ValueError("NO_GO_EMPTY_REPLY")
+    doc = validate_reply(json.loads(choice))
+    return {
+        "review": doc, "model": reply.get("model", "UNSPECIFIED"),
+        "usage": reply.get("usage", {}), "sha256": hashlib.sha256(choice.encode()).hexdigest()
+    }
+
+def plan(third=False):
+    fake = {"status": "REVISE", "claims": ["hipótese"], "objections": ["contraprova"],
+            "unknowns": ["mecanismo"], "sources": []}
+    stages = [("A", 1), ("B", 1), ("A", 2), ("B", 2)] + ([("C", 3)] if third else [])
+    example = {"A1": fake, "B1": fake, "A2": fake, "B2": fake}
+    limit = sum(estimated_cost(payload(a, t, example)) for a, t in stages)
+    if len(stages) > MAX_CALLS or limit > MAX_BUDGET_USD:
+        raise ValueError("NO_GO_BUDGET")
+    return stages, limit
+
+def run(third=False, key=None, client=None):
+    stages, limit = plan(third)
+    outputs, short = [], {}
+    spent_reservation = 0
+    for agent, turn in stages:
+        body = payload(agent, turn, short)
+        reservation = estimated_cost(body)
+        if spent_reservation + reservation > MAX_BUDGET_USD:
+            raise ValueError("NO_GO_BUDGET")
+        spent_reservation += reservation
+        answer = invoke(body, key or "", client)
+        short[agent + str(turn)] = answer["review"]
+        outputs.append({
+            "agent": agent, "turn": turn, "model": answer["model"],
+            "response_sha256": answer["sha256"],
+            "usage": answer["usage"], "review": answer["review"]
+        })
+    if [x["agent"] for x in outputs[:4]] != ["A", "B", "A", "B"]:
+        raise ValueError("NO_GO_NO_INTERACTION")
+    return {
+        "status": "INTERACTION_COMPLETED_NOT_SCIENTIFIC_HOMOLOGATION",
+        "gpt_participation": "GPT_SESSION_BASELINE_ONLY_NO_NEW_OPENAI_API_CALL",
+        "gpt_basis_sha256": hashlib.sha256(GPT_BASIS.encode()).hexdigest(),
+        "deepseek_paid_calls": len(stages),
+        "estimated_upper_bound_usd": round(spent_reservation, 5),
+        "personal_data": False,
+        "rounds": outputs,
+        "scientific_homologation": False,
+    }
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--execute", action="store_true")
+    p.add_argument("--third", action="store_true")
+    p.add_argument("--out", default="horus_superlab_public_reviews.json")
+    args = p.parse_args()
+    stages, limit = plan(args.third)
+    if not args.execute:
+        print(json.dumps({"status":"DRY_RUN_INTERACTION_PASS",
+            "stages":[f"{a}{t}" for a,t in stages], "estimated_upper_bound_usd":round(limit,5),
+            "paid_calls":0, "gpt_baseline_only":True}, ensure_ascii=False))
+        return 0
+    if os.getenv("HORUS_RESEARCH_AUTHORIZATION") != AUTH_VALUE:
+        raise ValueError("NO_GO_AUTHORIZATION")
+    if os.getenv("DEEPSEEK_PRICE_REVALIDATED") != REQUIRED_DATE:
+        raise ValueError("NO_GO_PRICE_REVALIDATION")
+    if os.getenv("GITHUB_REPOSITORY") not in ("", "edmilsonalmeida-ai/general-comandante", None):
+        raise ValueError("NO_GO_WRONG_REPO")
+    key = os.getenv("GENERAL_DEEPSEEK_API_KEY", "")
+    if not key:
+        raise ValueError("NO_GO_NO_DEEPSEEK_KEY")
+    result = run(args.third, key=key)
+    # Official response is a public-literature discussion; never include real patient data.
+    Path(args.out).write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    print("HORUS_SUPERLAB_INTERACTION_COMPLETE deepseek_calls="+str(result["deepseek_paid_calls"]))
+    print("SCIENCE_HOMOLOGATION=false")
+    return 0
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as e:
+        # Fail closed; do not echo server responses or private credentials
+        print("HORUS_SUPERLAB_NO_GO", type(e).__name__)
+        sys.exit(3)
