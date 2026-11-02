@@ -1,0 +1,75 @@
+name: HORUS DENTES CANINOS - AQUISICAO INTEGRAL (GRATUITA)
+on:
+  push:
+    branches:
+      - lab/caninos-dentes-integral-preflight-20261102
+    paths:
+      - '.github/workflows/caninos-dentes-download-20261102.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: horus-dentes-caninos-download-prjna643853
+  cancel-in-progress: false
+jobs:
+  download_audit:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 350
+    steps:
+      - name: Identidade do runner GENERAL - proibir Omega
+        shell: cmd
+        run: |
+          @echo off
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 73
+          if /I not "%RUNNER_OS%"=="Windows" exit /b 74
+          echo GENERAL_ISOLATION_PASS
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verificar sintaxe e 6 contraprovas de agentes
+        shell: cmd
+        run: |
+          @echo off
+          python -m py_compile pesquisa\caninos_dentes_integral_20261102\download_full_fastq.py pesquisa\caninos_dentes_integral_20261102\agent_question_gates.py
+          if errorlevel 1 exit /b 74
+          python pesquisa\caninos_dentes_integral_20261102\test_agent_question_gates.py
+          if errorlevel 1 exit /b 75
+      - name: Curador A1 - inventariar totalidade de dados publicos
+        shell: cmd
+        run: |
+          @echo off
+          python pesquisa\caninos_dentes_integral_20261102\preflight_public_data.py
+          if errorlevel 1 exit /b 76
+      - name: Agentes - registrar perguntas e bloquear causalidade
+        shell: cmd
+        run: |
+          @echo off
+          python pesquisa\caninos_dentes_integral_20261102\agent_question_gates.py --meta pesquisa\caninos_dentes_integral_20261102\preflight_report.json --audit C:\HORUS\caninos_dentes\PRJNA643853\audit_progress.json --out pesquisa\caninos_dentes_integral_20261102\question_gates.json
+          if errorlevel 1 exit /b 77
+      - name: Executor A2 - baixar e ler integralmente 18 FASTQ sem amostragem
+        shell: cmd
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          @echo off
+          python pesquisa\caninos_dentes_integral_20261102\download_full_fastq.py
+          if errorlevel 1 exit /b 78
+      - name: Reconciliar perguntas com evidencia fisica
+        if: always()
+        shell: cmd
+        run: |
+          @echo off
+          python pesquisa\caninos_dentes_integral_20261102\agent_question_gates.py --meta pesquisa\caninos_dentes_integral_20261102\preflight_report.json --audit C:\HORUS\caninos_dentes\PRJNA643853\audit_progress.json --out pesquisa\caninos_dentes_integral_20261102\question_gates.json
+      - name: Publicar somente recibos pequenos (sem FASTQ)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: horus-caninos-dentes-integral-audit-receipts
+          path: |
+            pesquisa/caninos_dentes_integral_20261102/ena_runs.tsv
+            pesquisa/caninos_dentes_integral_20261102/preflight_report.json
+            pesquisa/caninos_dentes_integral_20261102/manifest_sha256.txt
+            pesquisa/caninos_dentes_integral_20261102/question_gates.json
+          retention-days: 14
+          if-no-files-found: warn
