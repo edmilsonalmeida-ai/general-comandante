@@ -76,6 +76,20 @@ jobs:
           @echo off
           python pesquisa\horus_reservatorio_cd4_20261102\test_lab_contract.py
           if errorlevel 1 exit /b 84
+      - name: NOVO L4 12 testes do debate real DeepSeek (sem rede)
+        shell: cmd
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          @echo off
+          python pesquisa\horus_reservatorio_cd4_20261102\test_deepseek_contraditorio_publico.py
+          if errorlevel 1 exit /b 86
+      - name: Validar custo e schema de debate (dryrun)
+        shell: cmd
+        run: |
+          @echo off
+          python pesquisa\horus_reservatorio_cd4_20261102\deepseek_contraditorio_publico.py
+          if errorlevel 1 exit /b 87
       - name: Recibo sintético com hash e limites
         shell: cmd
         env:
@@ -96,3 +110,41 @@ jobs:
           path: horus_cd4_l4_receipt.json
           retention-days: 14
           if-no-files-found: error
+
+
+  deepseek_public_science_once:
+    needs: general-windows-l4
+    if: >-
+      github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.run_attempt == 1
+      && github.event_name == 'push'
+      && github.ref == 'refs/heads/lab/horus-reservatorio-cd4-l4-20261102'
+      && github.event.head_commit.message == 'auth(horus): DS L4 PUBLICO UMA VEZ 20261102'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 20
+    steps:
+      - name: Gate de runner GENERAL nao escolar
+        shell: cmd
+        run: |
+          @echo off
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 73
+          if /I not "%GITHUB_REPOSITORY%"=="edmilsonalmeida-ai/general-comandante" exit /b 75
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: DeepSeek V4 Pro 3 revisores cientificos sem dados pessoais
+        env:
+          GENERAL_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_DEEPSEEK_API_KEY }}
+          HORUS_DS_RESEARCH_AUTH: HORUS_PUBLIC_ONLY_RESEARCH_DS_APPROVED_20261102
+          DEEPSEEK_PRICE_REVALIDATED: '2026-11-02'
+        shell: cmd
+        run: |
+          @echo off
+          python pesquisa\horus_reservatorio_cd4_20261102\deepseek_contraditorio_publico.py --execute --out debate_publico_ds.json
+          if errorlevel 1 exit /b 93
+      - uses: actions/upload-artifact@v4
+        with:
+          name: horus-deepseek-public-science-20261102
+          path: debate_publico_ds.json
+          if-no-files-found: error
+          retention-days: 14
