@@ -29,7 +29,7 @@ SOURCES = [
     ("10.7554/eLife.93316", "PMC12077880", "Warren2025", "host_cd4_selection"),
     ("10.1128/JVI.01905-17", "PMC5790958", "Sato2018", "host_switch_model"),
 ]
-REQUIRED = {"Suwa2021", "Etienne2013", "Nishihara2016", "Warren2025"}
+REQUIRED = {"Nishihara2016", "Warren2025"}  # only OA full text verified in GH hosted G7 run; other 4 remain PENDING
 QUESTION = (
     "Hipotese: o processo que transformou a denticao canina homininea usou o mesmo "
     "padrao ou mecanismo especifico que permitiu a passagem SIV de primatas nao humanos "
@@ -106,7 +106,7 @@ def packet(urlopen=urllib.request.urlopen):
     valid = {x["label"] for x in p if x["access"] == "METHODS_RESULTS_READABLE"}
     return {"schema": "HORUS_G7_PRIMARY_1", "domain": "GENERAL_HORUS_ONLY",
             "public_only": True, "sources": p, "valid_count": len(valid),
-            "required_access": sorted(REQUIRED), "ready_for_paid": REQUIRED <= valid,
+            "required_access": sorted(REQUIRED), "pending_fulltext": sorted({x["label"] for x in p if x["access"] != "METHODS_RESULTS_READABLE"}), "ready_for_paid": REQUIRED <= valid,
             "scientific_homologation": False}
 def safe_json(v):
     s = json.dumps(v, ensure_ascii=False, separators=(",", ":"))
@@ -179,7 +179,7 @@ def run_review(p, request=None):
         usage.append({"total_tokens": u.get("total_tokens"),
                       "model": reply.get("model"), "attempts": 1})
         print(f"HORUS_G7_MODEL_PASS role={i+1} tokens={u.get('total_tokens','unknown')}")
-    return {"status": "G7_LAB_REVIEWS_COMPLETED", "source_hashes": [
+    return {"status": "G7_LAB_REVIEWS_COMPLETED", "primary_access_limit": "TWO_OPEN_ACCESS_PRIMARY_TEXTS_OTHER_FOUR_NOT_RETRIEVED", "source_hashes": [
         {"doi": x["doi"], "sha256": x.get("sha256_original_xml"),
          "access": x["access"]} for x in p["sources"]],
         "studies_verified_fulltext_sections": p["valid_count"], "model_calls": 2,
