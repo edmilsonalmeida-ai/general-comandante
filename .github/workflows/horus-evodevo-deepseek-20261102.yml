@@ -1,29 +1,13 @@
-name: HORUS Research — Evolucao caninos HIV DS-A DS-B DS-C
+name: HORUS Research — Referencias e CI offline (legado)
 on:
   pull_request:
     paths:
       - 'pesquisa/horus_caninos_20261102/**'
       - '.github/workflows/horus-evodevo-deepseek-20261102.yml'
-  workflow_dispatch:
-    inputs:
-      paid_research:
-        type: boolean
-        description: 'Executar DeepSeek com custo limitado — apenas referências públicas'
-        required: true
-        default: false
-      third_reviewer:
-        type: boolean
-        description: 'Acrescentar DS-C independente'
-        required: true
-        default: false
-      price_revalidated:
-        type: string
-        description: 'Data de revalidação do preço oficial: YYYY-MM-DD'
-        required: true
 permissions:
   contents: read
 concurrency:
-  group: horus-evodevo-deepseek-lab
+  group: horus-evodevo-deepseek-offline
   cancel-in-progress: false
 jobs:
   offline:
@@ -41,45 +25,3 @@ jobs:
         run: python3 pesquisa/horus_caninos_20261102/test_superlab_interactive_l4.py
       - name: Preflight interativo sem chamada paga
         run: python3 pesquisa/horus_caninos_20261102/superlab_interactive_l4.py --third
-  paid:
-    needs: offline
-    if: >
-      github.repository == 'edmilsonalmeida-ai/general-comandante'
-      && github.event_name == 'workflow_dispatch'
-      && github.ref == 'refs/heads/main'
-      && inputs.paid_research == true
-      && inputs.price_revalidated == '2026-11-02'
-    runs-on: [self-hosted, windows, x64]
-    timeout-minutes: 12
-    steps:
-      - name: Bloqueio de runner alheio
-        shell: cmd
-        run: |
-          @echo off
-          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 73
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Agentes interativos DeepSeek A B e C no SUPERLAB (dados publicos)
-        env:
-          GENERAL_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_DEEPSEEK_API_KEY }}
-          HORUS_RESEARCH_AUTHORIZATION: AUTORIZO_SOMENTE_PESQUISA_PUBLICA_20261102
-          DEEPSEEK_PRICE_REVALIDATED: ${{ inputs.price_revalidated }}
-          THIRD_REVIEWER: ${{ inputs.third_reviewer }}
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          python pesquisa/horus_caninos_20261102/test_superlab_interactive_l4.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($env:THIRD_REVIEWER -eq 'true') {
-            python pesquisa/horus_caninos_20261102/superlab_interactive_l4.py --execute --third --out pareceres_publicos.json
-          } else {
-            python pesquisa/horus_caninos_20261102/superlab_interactive_l4.py --execute --out pareceres_publicos.json
-          }
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: horus-evodevo-deepseek-public-only
-          path: pareceres_publicos.json
-          retention-days: 7
-          if-no-files-found: error
