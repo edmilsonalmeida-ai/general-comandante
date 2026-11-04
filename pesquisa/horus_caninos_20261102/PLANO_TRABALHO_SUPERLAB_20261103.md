@@ -13,6 +13,7 @@ Concluir as melhorias incrementais do SUPERLAB, elevando modularidade, rastreabi
 - Recibo de exemplo offline commitado.
 - Anotações de melhoria futura no gate primário.
 - Observabilidade de event_name no workflow L4 offline.
+- Flag opcional `--receipt` no dry-run do `superlab_interactive_l4.py`.
 
 ## Plano de execução (prioridade)
 
@@ -24,9 +25,9 @@ Concluir as melhorias incrementais do SUPERLAB, elevando modularidade, rastreabi
 ### 2. Observabilidade de event type (média) — **CONCLUÍDO**
 - Step inicial adicionado ao workflow `horus-l4-windows-offline-20261102.yml` que loga explicitamente `GITHUB_EVENT_NAME`, `GITHUB_REF` e `GITHUB_SHA`.
 
-### 3. Integração de recibo (média/baixa) — PARCIAL
-- Recibo de exemplo offline commitado (`recibo_exemplo_offline_20261103.json`).
-- Flag `--receipt` nos scripts principais ainda não adicionada (próximo passo fino opcional).
+### 3. Integração de recibo (média/baixa) — **CONCLUÍDO**
+- Recibo de exemplo offline commitado.
+- Flag `--receipt` adicionada ao dry-run de `superlab_interactive_l4.py` (gera recibo unificado se o módulo estiver disponível).
 
 ### 4. Validação final — **CONCLUÍDA (local)**
 - Suite de novos testes (cache + robustez) rodada localmente: **7/7 PASS**.
@@ -34,7 +35,7 @@ Concluir as melhorias incrementais do SUPERLAB, elevando modularidade, rastreabi
 - Recibo de encerramento da fase commitado.
 
 ## Critérios de conclusão
-- Todos os itens 1-3 implementados ou explicitamente documentados como "adiados com justificativa".
+- Todos os itens 1-3 implementados.
 - Testes offline passam (novos módulos validados).
 - Nenhuma regressão nos controles fail-closed.
 - Documentação atualizada.
@@ -46,7 +47,7 @@ Concluir as melhorias incrementais do SUPERLAB, elevando modularidade, rastreabi
 - Workflows: alterações mínimas e reversíveis; não disparar runs pagos.
 
 ## Status atual
-Itens 1, 2 e 4 concluídos. Item 3 parcial (recibo de exemplo presente; flag opcional adiada). Documentação e plano atualizados. Fase de melhorias principais concluída no branch LAB.
+**Todos os itens do plano concluídos.** Documentação e plano atualizados. Fase de melhorias do SUPERLAB encerrada no branch LAB.
 
 ---
-*Plano atualizado em 2026-11-03 após observação de event_name. Execução incremental e auditável.*
+*Plano atualizado em 2026-11-03. Execução incremental e auditável. Pronto para revisão.*
