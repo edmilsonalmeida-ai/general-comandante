@@ -1,0 +1,49 @@
+name: HORUS SUPERTEST Causal Publico - Tabela4 20261103
+on:
+  push:
+    branches:
+      - lab/horus-supertest-causal-caninos-20261103
+    paths:
+      - 'pesquisa/horus_caninos_20261103/**'
+      - '.github/workflows/horus-causal-publico-20261103.yml'
+  pull_request:
+    paths:
+      - 'pesquisa/horus_caninos_20261103/**'
+      - '.github/workflows/horus-causal-publico-20261103.yml'
+permissions:
+  contents: read
+jobs:
+  scientific-data-offline:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Executar todas as 19 observacoes e 15 testes locais sem API
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 pesquisa/horus_caninos_20261103/supertest_causal_publico.py | tee resultado_tabela4.json
+          python3 - <<'PY'
+          import json
+          r=json.load(open("resultado_tabela4.json"))
+          assert r["rows_total"] == 19
+          assert r["tests"]["passed"] == 15 and r["tests"]["failed"] == 0
+          assert r["mandibular_exact_permutation"]["enumerated_labelings"] == 210
+          print("HORUS_CAUSAL_TABLE4_PASS rows=19 tests=15 exact_partitions=210 no_paid_api=true")
+          PY
+      - name: Manifesto SHA256 dos dados e resultados
+        shell: bash
+        run: |
+          sha256sum pesquisa/horus_caninos_20261103/tabela4_manthi2012.csv pesquisa/horus_caninos_20261103/supertest_causal_publico.py resultado_tabela4.json > manifest_sha256.txt
+          cat manifest_sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: horus-causal-fossil-table4-public-only
+          path: |
+            resultado_tabela4.json
+            manifest_sha256.txt
+          retention-days: 30
+          if-no-files-found: error
