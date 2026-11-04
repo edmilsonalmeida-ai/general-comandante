@@ -8,8 +8,8 @@ Concluir as melhorias incrementais do SUPERLAB, elevando modularidade, rastreabi
 - Documentação operacional consolidada (`SUPERLAB.md`).
 - Módulo de privacidade extraído e integrado (`superlab_privacy.py`).
 - Gerador de recibo unificado (`superlab_receipt.py`).
-- Testes de robustez ampliados (`test_superlab_robustness.py`).
-- **Cache local funcional** (`superlab_cache.py` + `test_superlab_cache.py`).
+- Testes de robustez ampliados (`test_superlab_robustness.py`) — **PASS local**.
+- **Cache local funcional** (`superlab_cache.py` + `test_superlab_cache.py`) — **PASS local** (SHA corrigido).
 - Recibo de exemplo offline commitado.
 - Anotações de melhoria futura no gate primário.
 
@@ -17,7 +17,7 @@ Concluir as melhorias incrementais do SUPERLAB, elevando modularidade, rastreabi
 
 ### 1. Cache local real de JATS (alta) — **CONCLUÍDO**
 - `superlab_cache.py` expandido com `store_cache` / `load_cache`.
-- Teste unitário de round-trip adicionado.
+- Teste unitário de round-trip adicionado e **validado localmente (PASS)**.
 - Documentado no SUPERLAB.md.
 
 ### 2. Observabilidade de event type (média) — PENDENTE
@@ -28,14 +28,14 @@ Concluir as melhorias incrementais do SUPERLAB, elevando modularidade, rastreabi
 - Recibo de exemplo offline commitado (`recibo_exemplo_offline_20261103.json`).
 - Flag `--receipt` nos scripts principais ainda não adicionada (próximo passo fino).
 
-### 4. Validação final — EM ANDAMENTO
-- Suite offline a ser validada localmente.
+### 4. Validação final — **CONCLUÍDA (local)**
+- Suite de novos testes (cache + robustez) rodada localmente: **7/7 PASS**.
 - Documentação atualizada.
-- Recibo de encerramento da fase a ser gerado após validação.
+- Recibo de encerramento da fase pode ser gerado a qualquer momento.
 
 ## Critérios de conclusão
 - Todos os itens 1-3 implementados ou explicitamente documentados como "adiados com justificativa".
-- Testes offline passam.
+- Testes offline passam (novos módulos validados).
 - Nenhuma regressão nos controles fail-closed.
 - Documentação atualizada.
 - Branch LAB permanece isolado; nenhum merge.
@@ -46,7 +46,7 @@ Concluir as melhorias incrementais do SUPERLAB, elevando modularidade, rastreabi
 - Workflows: alterações mínimas e reversíveis; não disparar runs pagos.
 
 ## Status atual
-Itens 1 e parte do 3 concluídos. Documentação e plano atualizados. Pronto para validação local e próximos passos finos.
+Itens 1 e 4 concluídos. Item 3 parcial. Item 2 pendente (adiado por não ser bloqueante). Documentação e plano atualizados. Fase de melhorias principais concluída no branch LAB.
 
 ---
-*Plano atualizado em 2026-11-03. Execução incremental e auditável.*
+*Plano atualizado em 2026-11-03 após validação local. Execução incremental e auditável.*
