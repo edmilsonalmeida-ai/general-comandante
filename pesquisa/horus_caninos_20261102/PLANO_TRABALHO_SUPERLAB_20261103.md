@@ -10,6 +10,7 @@ Concluir as melhorias incrementais do SUPERLAB, elevando modularidade, rastreabi
 - Gerador de recibo unificado (`superlab_receipt.py`).
 - Testes de robustez ampliados (`test_superlab_robustness.py`) — **PASS local**.
 - **Cache local funcional** (`superlab_cache.py` + `test_superlab_cache.py`) — **PASS local** (SHA corrigido).
+- Teste de integração leve (`test_superlab_integration.py`) — **PASS local**.
 - Recibo de exemplo offline commitado.
 - Anotações de melhoria futura no gate primário.
 - Observabilidade de event_name no workflow L4 offline.
@@ -30,7 +31,7 @@ Concluir as melhorias incrementais do SUPERLAB, elevando modularidade, rastreabi
 - Flag `--receipt` adicionada ao dry-run de `superlab_interactive_l4.py` (gera recibo unificado se o módulo estiver disponível).
 
 ### 4. Validação final — **CONCLUÍDA (local)**
-- Suite de novos testes (cache + robustez) rodada localmente: **7/7 PASS**.
+- Suite de novos testes (cache + robustez + integração) rodada localmente: **9/9 PASS**.
 - Documentação atualizada.
 - Recibo de encerramento da fase commitado.
 
@@ -47,7 +48,7 @@ Concluir as melhorias incrementais do SUPERLAB, elevando modularidade, rastreabi
 - Workflows: alterações mínimas e reversíveis; não disparar runs pagos.
 
 ## Status atual
-**Todos os itens do plano concluídos.** Documentação e plano atualizados. Fase de melhorias do SUPERLAB encerrada no branch LAB.
+**Todos os itens do plano concluídos.** Documentação, plano e resumo final atualizados. Fase de melhorias do SUPERLAB encerrada no branch LAB.
 
 ---
 *Plano atualizado em 2026-11-03. Execução incremental e auditável. Pronto para revisão.*
