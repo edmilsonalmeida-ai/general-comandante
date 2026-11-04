@@ -1,0 +1,27 @@
+name: HORUS Research — Referencias e CI offline (legado)
+on:
+  pull_request:
+    paths:
+      - 'pesquisa/horus_caninos_20261102/**'
+      - '.github/workflows/horus-evodevo-deepseek-20261102.yml'
+permissions:
+  contents: read
+concurrency:
+  group: horus-evodevo-deepseek-offline
+  cancel-in-progress: false
+jobs:
+  offline:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: SUPERTEST L4 offline
+        run: python3 pesquisa/horus_caninos_20261102/supertest_l4.py
+      - name: Testes de isolamento de agentes
+        run: python3 pesquisa/horus_caninos_20261102/test_deepseek_dual_lab.py
+      - name: Testes do motor interativo A B C
+        run: python3 pesquisa/horus_caninos_20261102/test_superlab_interactive_l4.py
+      - name: Preflight interativo sem chamada paga
+        run: python3 pesquisa/horus_caninos_20261102/superlab_interactive_l4.py --third

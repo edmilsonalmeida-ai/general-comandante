@@ -1,0 +1,287 @@
+name: HORUS SUPERLAB L4 — Windows e DeepSeek integrados
+on:
+  push:
+    branches:
+      - lab/horus-caninos-supertest-l4-20261102
+    paths:
+      - '.github/workflows/horus-l4-windows-offline-20261102.yml'
+      - 'pesquisa/horus_caninos_20261102/**'
+  pull_request:
+    paths:
+      - '.github/workflows/horus-l4-windows-offline-20261102.yml'
+      - 'pesquisa/horus_caninos_20261102/**'
+  workflow_dispatch:
+    inputs:
+      paid_research:
+        type: boolean
+        description: 'Executar DeepSeek com custo limitado — apenas referências públicas'
+        required: true
+        default: false
+      third_reviewer:
+        type: boolean
+        description: 'Acrescentar DS-C independente'
+        required: true
+        default: false
+      price_revalidated:
+        type: string
+        description: 'Data de revalidação do preço oficial: YYYY-MM-DD'
+        required: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: horus-l4-windows-integrado-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  windows-lab:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 15
+    steps:
+      - name: Logar event_name e contexto do run
+        shell: cmd
+        run: |
+          @echo off
+          echo HORUS_EVENT_NAME=%GITHUB_EVENT_NAME%
+          echo HORUS_REF=%GITHUB_REF%
+          echo HORUS_SHA=%GITHUB_SHA%
+      - name: Validar nome e sistema do runner Windows GENERAL
+        shell: cmd
+        run: |
+          @echo off
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 73
+          if /I not "%RUNNER_OS%"=="Windows" exit /b 74
+          echo HORUS_GENERAL_WINDOWS_IDENTITY_PASS
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Diagnosticar eventos push e PR anteriores com Python
+        shell: cmd
+        env:
+          GH_ACTIONS_PROBE_TOKEN: ${{ github.token }}
+          GH_MARKER_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          @echo off
+          python -c "import os,json,urllib.request; url='https://api.github.com/repos/edmilsonalmeida-ai/general-comandante/actions/workflows/404972927/runs?head_sha='+os.environ['GH_MARKER_SHA']+'&per_page=30'; req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['GH_ACTIONS_PROBE_TOKEN'],'Accept':'application/vnd.github+json'}); runs=json.load(urllib.request.urlopen(req,timeout=20))['workflow_runs']; [print('HORUS_EVENT_PROBE',r['id'],r['event'],r['status'],r['conclusion'],r['run_attempt']) for r in runs]"
+          if errorlevel 1 exit /b 81
+      - name: Confirmar Python
+        shell: cmd
+        run: |
+          @echo off
+          python --version
+          if errorlevel 1 exit /b 75
+      - name: Executar 20 testes L4 de evidencias e contraprovas
+        shell: cmd
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\supertest_l4.py
+          if errorlevel 1 exit /b 76
+      - name: Executar 9 testes de isolamento de agentes
+        shell: cmd
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\test_deepseek_dual_lab.py
+          if errorlevel 1 exit /b 77
+      - name: DRY RUN dos agentes A B e C sem chamada paga
+        shell: cmd
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\deepseek_dual_lab.py --third
+          if errorlevel 1 exit /b 78
+      - name: Executar 14 testes da interação entre agentes
+        shell: cmd
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\test_superlab_interactive_l4.py
+          if errorlevel 1 exit /b 79
+      - name: Simular dialogo cruzado A B e C sem custo
+        shell: cmd
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\superlab_interactive_l4.py --third
+          if errorlevel 1 exit /b 80
+      - name: 13 testes de verificacao primaria do Micelio
+        shell: cmd
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\test_primary_evidence_gate.py
+          if errorlevel 1 exit /b 84
+      - name: Gate de literatura sem rede e sem gastos
+        shell: cmd
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\primary_evidence_gate.py
+          if errorlevel 1 exit /b 85
+      - name: G7 - executar 19 contraprovas evolutivas sem credito
+        shell: cmd
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\test_hypothesis_crossspecies_g7.py
+          if errorlevel 1 exit /b 87
+      - name: G7 - validar dry run publico sem API
+        shell: cmd
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\hypothesis_crossspecies_g7.py
+          if errorlevel 1 exit /b 88
+      - name: Recibo final sem dados confidenciais
+        shell: cmd
+        run: |
+          @echo off
+          echo HORUS_WINDOWS_OFFLINE_PASS no_patient_data=true deepseek_calls=0
+
+  deepseek_in_superlab:
+    needs: windows-lab
+    if: >
+      github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.run_attempt == 1
+      && (
+        (
+          github.event_name == 'workflow_dispatch'
+          && github.ref == 'refs/heads/main'
+          && inputs.paid_research == true
+          && inputs.price_revalidated == '2026-11-02'
+        )
+        ||
+        (
+          github.event_name == 'push'
+          && github.ref == 'refs/heads/lab/horus-caninos-supertest-l4-20261102'
+          && github.event.head_commit.message == 'auth(horus): executar DeepSeek L4 UMA VEZ 20261102 approved'
+        )
+      )
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 12
+    steps:
+      - name: Bloqueio de runner alheio
+        shell: cmd
+        run: |
+          @echo off
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 73
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Obter texto original e metodos dos artigos publicos
+        shell: cmd
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\primary_evidence_gate.py --fetch --out primary_sources_public.json
+          if errorlevel 1 exit /b 86
+      - name: Agentes interativos DeepSeek A B e C no SUPERLAB (dados publicos)
+        env:
+          GENERAL_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_DEEPSEEK_API_KEY }}
+          HORUS_RESEARCH_AUTHORIZATION: AUTORIZO_SOMENTE_PESQUISA_PUBLICA_20261102
+          DEEPSEEK_PRICE_REVALIDATED: 2026-11-02
+          THIRD_REVIEWER: 'true'
+        shell: cmd
+        run: |
+          @echo off
+          python pesquisa\horus_caninos_20261102\test_superlab_interactive_l4.py
+          if errorlevel 1 exit /b 82
+          if /I "%THIRD_REVIEWER%"=="true" (
+            python pesquisa\horus_caninos_20261102\superlab_interactive_l4.py --execute --third --primary primary_sources_public.json --out pareceres_publicos.json
+          ) else (
+            python pesquisa\horus_caninos_20261102\superlab_interactive_l4.py --execute --primary primary_sources_public.json --out pareceres_publicos.json
+          )
+          if errorlevel 1 exit /b 83
+      - uses: actions/upload-artifact@v4
+        with:
+          name: horus-evodevo-deepseek-public-only
+          path: |
+            pareceres_publicos.json
+            primary_sources_public.json
+          retention-days: 7
+          if-no-files-found: error
+
+  g7_comparative_deepseek_once:
+    needs: g7_ubuntu_public_audit
+    if: >-
+      github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.event_name == 'push'
+      && github.ref == 'refs/heads/lab/horus-caninos-supertest-l4-20261102'
+      && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Confirmar repositorio e segregacao GENERAL
+        shell: bash
+        run: |
+          test "$GITHUB_REPOSITORY" = "edmilsonalmeida-ai/general-comandante"
+          test "$RUNNER_OS" = "Linux"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Autorizacao G7 vinculada ao commit exato do Git
+        id: auth
+        shell: bash
+        run: |
+          title="$(git log -1 --pretty=%s)"
+          echo "G7_EVENT=$GITHUB_EVENT_NAME G7_REF=$GITHUB_REF G7_SUBJECT=$title"
+          if [ "$title" = "auth(horus): executar G7 DeepSeek UMA VEZ 20261102 approved" ] && [ "$GITHUB_RUN_ATTEMPT" = "1" ]; then
+            echo "authorized=true" >> "$GITHUB_OUTPUT"
+            echo "HORUS_G7_AUTHORIZED_COMMIT=true"
+          else
+            echo "authorized=false" >> "$GITHUB_OUTPUT"
+            echo "HORUS_G7_AUTHORIZED_COMMIT=false"
+          fi
+      - name: Ler artigos originais publicos antes de agentes
+        if: steps.auth.outputs.authorized == 'true'
+        shell: bash
+        run: |
+          python3 pesquisa/horus_caninos_20261102/hypothesis_crossspecies_g7.py --fetch --sources horus_g7_primary_sources.json
+          python3 -c "import json,sys; p=json.load(open('horus_g7_primary_sources.json')); print('G7_PAID_SOURCE_GATE',p['ready_for_paid']); sys.exit(0 if p['ready_for_paid'] else 91)"
+      - name: Executar somente duas consultas DeepSeek G7 com cap USD 0.20
+        if: steps.auth.outputs.authorized == 'true'
+        shell: bash
+        env:
+          GENERAL_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_DEEPSEEK_API_KEY }}
+          HORUS_G7_AUTH: HORUS_GENERAL_PUBLIC_COMPARISON_20261102_ONCE
+          DEEPSEEK_PRICE_REVALIDATED: '2026-11-02'
+        run: |
+          python3 pesquisa/horus_caninos_20261102/hypothesis_crossspecies_g7.py --execute --sources horus_g7_primary_sources.json --out horus_g7_pareceres_publicos.json
+      - uses: actions/upload-artifact@v4
+        if: steps.auth.outputs.authorized == 'true'
+        with:
+          name: horus-g7-comp-evolution-public-only
+          path: |
+            horus_g7_primary_sources.json
+            horus_g7_pareceres_publicos.json
+          retention-days: 7
+          if-no-files-found: error
+
+  g7_ubuntu_public_audit:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: G7 19 testes adversariais fonte primaria e custo zero
+        run: |
+          python3 pesquisa/horus_caninos_20261102/test_hypothesis_crossspecies_g7.py
+          python3 pesquisa/horus_caninos_20261102/hypothesis_crossspecies_g7.py
+      - name: Buscar metodos e resultados originais via Europe PMC (apenas fontes publicas)
+        run: |
+          python3 pesquisa/horus_caninos_20261102/hypothesis_crossspecies_g7.py --fetch --sources horus_g7_primary_sources.json
+          python3 -c "import json,sys; p=json.load(open('horus_g7_primary_sources.json')); print('HORUS_G7_PUBLIC_ACCESS',p['valid_count'],p['ready_for_paid']); sys.exit(0 if p['ready_for_paid'] else 86)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: horus-g7-source-manifest-public-only
+          path: horus_g7_primary_sources.json
+          retention-days: 7
+          if-no-files-found: warn
