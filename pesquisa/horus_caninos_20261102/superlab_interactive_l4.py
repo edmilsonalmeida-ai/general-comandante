@@ -11,6 +11,8 @@ from pathlib import Path
 import sys
 import urllib.request
 
+from superlab_privacy import sanitize_document  # módulo extraído
+
 API = "https://api.deepseek.com/chat/completions"
 MODEL = "deepseek-v4-pro"
 MAX_TOKENS = 6144
@@ -70,18 +72,6 @@ SYS = (
     "Exemplo de JSON valido: {\"status\":\"REVISE\",\"claims\":[\"hipotese\"],"
     "\"objections\":[\"objecao\"],\"unknowns\":[\"desconhecido\"],\"sources\":[\"DOI\"],\"paper_disputes\":[]}."
 )
-OUTBOUND_BLOCK = (
-    "dados_brutos", "cpf:", "paciente:", "lamivudina", "api_key", "token=",
-    "c:\\users\\", "/mnt/data/", "senha:", "genótipo pessoal"
-)
-
-def sanitize_document(value):
-    raw = json.dumps(value, ensure_ascii=False, sort_keys=True)
-    if len(raw.encode("utf-8")) > MAX_BYTES:
-        raise ValueError("NO_GO_INPUT_LIMIT")
-    if any(x in raw.lower() for x in OUTBOUND_BLOCK):
-        raise ValueError("NO_GO_PERSONAL_DATA")
-    return raw
 
 def compact_review(review):
     return {
@@ -140,7 +130,7 @@ def task(agent, turn, responses=None, primary_evidence=None):
 
 def payload(agent, turn, responses=None, primary_evidence=None):
     msg = task(agent, turn, responses, primary_evidence)
-    sanitize_document(msg)
+    sanitize_document(msg, max_bytes=MAX_BYTES)
     return {
         "model": MODEL, "max_tokens": MAX_TOKENS,
         "thinking": {"type": "disabled"},
@@ -154,7 +144,7 @@ def payload(agent, turn, responses=None, primary_evidence=None):
 def estimated_cost(body):
     # Conservador: tamanho UTF-8 em bytes como limite superior para tokens de entrada
     # Reserva pior caso de duas tentativas controladas, incluindo tokens de reasoning.
-    return 2 * len(sanitize_document(body).encode("utf-8")) * PRICE_INPUT_PEAK + (MAX_TOKENS + SECOND_ATTEMPT_TOKENS) * PRICE_OUTPUT_PEAK
+    return 2 * len(sanitize_document(body, max_bytes=MAX_BYTES).encode("utf-8")) * PRICE_INPUT_PEAK + (MAX_TOKENS + SECOND_ATTEMPT_TOKENS) * PRICE_OUTPUT_PEAK
 
 def validate_reply(data):
     if not isinstance(data, dict) or data.get("status") not in ("ACCEPT", "REVISE", "REFUSE"):
@@ -166,14 +156,14 @@ def validate_reply(data):
         raise ValueError("NO_GO_MISSING_CRITIQUE")
     if not isinstance(data.get("paper_disputes"), list):
         raise ValueError("NO_GO_BAD_PAPER_DISPUTES")
-    sanitize_document(data)
+    sanitize_document(data, max_bytes=MAX_BYTES)
     return data
 
 def invoke(body, key, client=None):
     """Retoma o cliente comprovado em 31/10: V4-Pro high e fallback low.
     Não repetir após JSON válido; máximo duas tentativas por turno.
     """
-    raw = sanitize_document(body).encode("utf-8")
+    raw = sanitize_document(body, max_bytes=MAX_BYTES).encode("utf-8")
     total_tokens = 0
     for attempt, (effort, token_budget) in enumerate(
         (("high", MAX_TOKENS), ("low", SECOND_ATTEMPT_TOKENS)), start=1
@@ -187,7 +177,7 @@ def invoke(body, key, client=None):
             request_body.pop("thinking", None)
             request_body["reasoning_effort"] = effort
             request_body["max_tokens"] = token_budget
-            data = sanitize_document(request_body).encode("utf-8")
+            data = sanitize_document(request_body, max_bytes=MAX_BYTES).encode("utf-8")
             request = urllib.request.Request(
                 API, data=data, method="POST", headers={
                     "Content-Type": "application/json",
