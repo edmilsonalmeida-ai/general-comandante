@@ -1,0 +1,21 @@
+{
+  "schema": "horus-superlab-receipt-v1",
+  "timestamp_utc": "2026-11-03T20:31:00+00:00",
+  "run_type": "OFFLINE_IMPROVEMENTS",
+  "branch": "lab/horus-caninos-supertest-l4-20261102",
+  "commit_sha": "d3b63ce339ab9ae390e205020e76be8cefb47766",
+  "tests_passed": 0,
+  "paid_calls": 0,
+  "estimated_upper_bound_usd": 0.0,
+  "personal_data": false,
+  "scientific_homologation": false,
+  "clinical_use": "NO_GO",
+  "isolation": "GENERAL_HORUS_ONLY",
+  "artifacts": {
+    "plano": "PLANO_TRABALHO_SUPERLAB_20261103.md",
+    "cache": "superlab_cache.py (funcional)",
+    "test_cache": "test_superlab_cache.py"
+  },
+  "notes": "Recibo de exemplo gerado após implementação do cache local e atualização do plano. Nenhuma execução paga. Fase de melhorias em andamento.",
+  "receipt_sha256": "placeholder-to-be-recomputed-on-use"
+}
