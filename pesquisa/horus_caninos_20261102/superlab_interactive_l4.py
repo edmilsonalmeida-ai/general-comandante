@@ -12,6 +12,10 @@ import sys
 import urllib.request
 
 from superlab_privacy import sanitize_document  # módulo extraído
+try:
+    from superlab_receipt import make_receipt, save_receipt
+except ImportError:
+    make_receipt = save_receipt = None
 
 API = "https://api.deepseek.com/chat/completions"
 MODEL = "deepseek-v4-pro"
@@ -265,14 +269,21 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--execute", action="store_true")
     p.add_argument("--third", action="store_true")
+    p.add_argument("--receipt", action="store_true", help="Gerar recibo unificado no dry-run")
     p.add_argument("--out", default="horus_superlab_public_reviews.json")
     p.add_argument("--primary", help="Pacote primário Europe PMC gerado no mesmo SUPERLAB")
     args = p.parse_args()
     stages, limit = plan(args.third)
     if not args.execute:
-        print(json.dumps({"status":"DRY_RUN_INTERACTION_PASS",
+        result = {"status":"DRY_RUN_INTERACTION_PASS",
             "stages":[f"{a}{t}" for a,t in stages], "estimated_upper_bound_usd":round(limit,5),
-            "paid_calls":0, "gpt_baseline_only":True}, ensure_ascii=False))
+            "paid_calls":0, "gpt_baseline_only":True}
+        print(json.dumps(result, ensure_ascii=False))
+        if args.receipt and make_receipt:
+            r = make_receipt(run_type="DRY_RUN_INTERACTION", branch="lab/horus-caninos-supertest-l4-20261102",
+                             sha="dry-run", tests_passed=0, paid_calls=0, estimated_usd=limit)
+            save_receipt(r, "recibo_dry_run_interactive.json")
+            print("HORUS_RECEIPT_SAVED")
         return 0
     if os.getenv("HORUS_RESEARCH_AUTHORIZATION") != AUTH_VALUE:
         raise ValueError("NO_GO_AUTHORIZATION")
