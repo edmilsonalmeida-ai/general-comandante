@@ -79,3 +79,21 @@ jobs:
           path: suwa_s3_2026/
           retention-days: 7
           if-no-files-found: error
+  suwa-biostudies-independent-probe:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Examinar a alternativa EBI BioStudies e registrar proveniencia
+        shell: bash
+        run: python3 .github/scripts/horus_suwa_biostudies.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: horus-suwa-biostudies-independent-proof
+          path: suwa_biostudies/
+          retention-days: 7
+          if-no-files-found: error
