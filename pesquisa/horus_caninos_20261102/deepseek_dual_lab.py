@@ -11,6 +11,8 @@ import sys
 import urllib.request
 from datetime import datetime, timezone
 
+from superlab_privacy import check_outbound  # módulo extraído
+
 MODEL = "deepseek-flash"
 URL = "https://api.deepseek.com/chat/completions"
 # Preços pessimistas (pico) oficiais consultados 2026-11-02, USD / milhão tokens.
@@ -65,23 +67,13 @@ def payload(role, previous=None):
             "messages":[{"role":"system","content":SYS},
                         {"role":"user","content":json.dumps(message,ensure_ascii=False)}]}
 
-def check_outbound(p):
-    raw=json.dumps(p,ensure_ascii=False)
-    if len(raw.encode("utf-8"))>MAX_INPUT_BYTES:
-        raise ValueError("INPUT_TOO_LARGE")
-    lowered=raw.lower()
-    for forbidden in ("dados_brutos20", "dados_brutos", "cpf:", "paciente:", "lamivudina", "token=", "api_key", "c:\\users\\", "/mnt/data/"):
-        if forbidden in lowered:
-            raise ValueError("OUTBOUND_PRIVACY_BLOCK")
-    return raw.encode("utf-8")
-
 def worst_case_cost(data):
     # UTF-8 bytes as conservative upper bound for number of text tokens;
     # documented peak-rate pessimistic estimate, not vendor account limit.
     return len(data)*INPUT_RATE/1_000_000+MAX_OUTPUT*OUTPUT_RATE/1_000_000
 
 def invoke(role,key,previous=None):
-    data=check_outbound(payload(role,previous))
+    data=check_outbound(payload(role,previous), max_bytes=MAX_INPUT_BYTES)
     req=urllib.request.Request(URL,data=data,method="POST",
                                headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})
     with urllib.request.urlopen(req,timeout=115) as f:
@@ -102,7 +94,7 @@ def main():
     parser.add_argument("--output",default="pareceres_publicos.json")
     args=parser.parse_args()
     roles=["A","B"]+(["C"] if args.third else [])
-    estimated=sum(worst_case_cost(check_outbound(payload(role, {} if role=="C" else None)))
+    estimated=sum(worst_case_cost(check_outbound(payload(role, {} if role=="C" else None), max_bytes=MAX_INPUT_BYTES))
                   for role in roles)
     if estimated>BUDGET_USD:
         raise ValueError("NO_GO_COST_BOUND")
@@ -124,7 +116,7 @@ def main():
     for role in roles:
         prev=[{"role":r["role"],"status":r["result"]["status"],"incertezas":r["result"].get("incertezas",[])}
               for r in results] if role=="C" else None
-        data=check_outbound(payload(role,prev))
+        data=check_outbound(payload(role,prev), max_bytes=MAX_INPUT_BYTES)
         projected=worst_case_cost(data)
         if total_budgeted+projected>BUDGET_USD:
             raise ValueError("NO_GO_BUDGET")
