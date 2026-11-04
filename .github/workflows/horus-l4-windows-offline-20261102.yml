@@ -38,6 +38,13 @@ jobs:
     runs-on: [self-hosted, windows, x64]
     timeout-minutes: 15
     steps:
+      - name: Logar event_name e contexto do run
+        shell: cmd
+        run: |
+          @echo off
+          echo HORUS_EVENT_NAME=%GITHUB_EVENT_NAME%
+          echo HORUS_REF=%GITHUB_REF%
+          echo HORUS_SHA=%GITHUB_SHA%
       - name: Validar nome e sistema do runner Windows GENERAL
         shell: cmd
         run: |
