@@ -14,6 +14,7 @@ Elevação incremental de modularidade, rastreabilidade, robustez e reusabilidad
 ### Testes
 - `test_superlab_robustness.py` — privacidade, limites, schema e DOI inventado.
 - `test_superlab_cache.py` — round-trip de cache (PASS local, SHA corrigido).
+- `test_superlab_integration.py` — integração leve privacy + receipt + cache (PASS local).
 
 ### Documentação e rastreabilidade
 - `SUPERLAB.md` — documentação operacional consolidada.
@@ -25,7 +26,7 @@ Elevação incremental de modularidade, rastreabilidade, robustez e reusabilidad
 - Flag opcional `--receipt` adicionada ao dry-run de `superlab_interactive_l4.py`.
 
 ## Validação
-- Novos testes rodados localmente: **7/7 PASS**.
+- Novos testes rodados localmente: **9/9 PASS** (7 anteriores + 2 de integração).
 - Controles fail-closed preservados.
 - Nenhuma regressão introduzida nos fluxos existentes.
 
@@ -43,4 +44,4 @@ Elevação incremental de modularidade, rastreabilidade, robustez e reusabilidad
 Fase de melhorias incrementais do SUPERLAB **encerrada** com rastreabilidade completa no branch LAB. Sistema mais modular, auditável e pronto para uso controlado.
 
 ---
-*Documento de encerramento. Atualizado em 2026-11-03.*
+*Documento de encerramento. Atualizado em 2026-11-03 com teste de integração.*
