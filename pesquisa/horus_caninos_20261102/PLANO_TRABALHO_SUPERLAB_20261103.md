@@ -12,6 +12,7 @@ Concluir as melhorias incrementais do SUPERLAB, elevando modularidade, rastreabi
 - **Cache local funcional** (`superlab_cache.py` + `test_superlab_cache.py`) — **PASS local** (SHA corrigido).
 - Recibo de exemplo offline commitado.
 - Anotações de melhoria futura no gate primário.
+- Observabilidade de event_name no workflow L4 offline.
 
 ## Plano de execução (prioridade)
 
@@ -20,18 +21,17 @@ Concluir as melhorias incrementais do SUPERLAB, elevando modularidade, rastreabi
 - Teste unitário de round-trip adicionado e **validado localmente (PASS)**.
 - Documentado no SUPERLAB.md.
 
-### 2. Observabilidade de event type (média) — PENDENTE
-- Criar helper ou nota nos workflows existentes para logar explicitamente `github.event_name`.
-- Atualizar recibo para incluir `event_type` quando disponível.
+### 2. Observabilidade de event type (média) — **CONCLUÍDO**
+- Step inicial adicionado ao workflow `horus-l4-windows-offline-20261102.yml` que loga explicitamente `GITHUB_EVENT_NAME`, `GITHUB_REF` e `GITHUB_SHA`.
 
 ### 3. Integração de recibo (média/baixa) — PARCIAL
 - Recibo de exemplo offline commitado (`recibo_exemplo_offline_20261103.json`).
-- Flag `--receipt` nos scripts principais ainda não adicionada (próximo passo fino).
+- Flag `--receipt` nos scripts principais ainda não adicionada (próximo passo fino opcional).
 
 ### 4. Validação final — **CONCLUÍDA (local)**
 - Suite de novos testes (cache + robustez) rodada localmente: **7/7 PASS**.
 - Documentação atualizada.
-- Recibo de encerramento da fase pode ser gerado a qualquer momento.
+- Recibo de encerramento da fase commitado.
 
 ## Critérios de conclusão
 - Todos os itens 1-3 implementados ou explicitamente documentados como "adiados com justificativa".
@@ -46,7 +46,7 @@ Concluir as melhorias incrementais do SUPERLAB, elevando modularidade, rastreabi
 - Workflows: alterações mínimas e reversíveis; não disparar runs pagos.
 
 ## Status atual
-Itens 1 e 4 concluídos. Item 3 parcial. Item 2 pendente (adiado por não ser bloqueante). Documentação e plano atualizados. Fase de melhorias principais concluída no branch LAB.
+Itens 1, 2 e 4 concluídos. Item 3 parcial (recibo de exemplo presente; flag opcional adiada). Documentação e plano atualizados. Fase de melhorias principais concluída no branch LAB.
 
 ---
-*Plano atualizado em 2026-11-03 após validação local. Execução incremental e auditável.*
+*Plano atualizado em 2026-11-03 após observação de event_name. Execução incremental e auditável.*
