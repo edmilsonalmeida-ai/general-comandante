@@ -1,0 +1,63 @@
+name: HORUS Supertest Causal - dados primarios 2026
+on:
+  push:
+    branches: [lab/horus-supertest-causal-caninos-20261103]
+    paths:
+      - 'pesquisa/horus_caninos_20261103/**'
+      - '.github/workflows/horus-causal-publico-20261103.yml'
+  pull_request:
+    paths:
+      - 'pesquisa/horus_caninos_20261103/**'
+      - '.github/workflows/horus-causal-publico-20261103.yml'
+permissions:
+  contents: read
+jobs:
+  fossil-table4-reproducibility:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validar 19 medidas, 15 contraprovas e 210 permutacoes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 pesquisa/horus_caninos_20261103/supertest_causal_publico.py > resultado_tabela4.json
+          python3 - <<'PY'
+          import json
+          x=json.load(open("resultado_tabela4.json"))
+          assert x["rows_total"]==19
+          assert x["tests"]["passed"]==15 and x["tests"]["failed"]==0
+          assert x["mandibular_exact_permutation"]["enumerated_labelings"]==210
+          print("HORUS_TABLE4_15_15_PASS")
+          PY
+      - name: Segunda transcricao e sensibilidade leave-one-out
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 pesquisa/horus_caninos_20261103/validar_tabela4_sensibilidade.py > validacao_independente_tabela4.json
+          python3 - <<'PY'
+          import json
+          d=json.load(open("validacao_independente_tabela4.json"))
+          assert d["validated_original_entries"]==19
+          assert d["independent_transcription_mismatches"]==0
+          assert d["leave_one_out_count"]==10
+          assert d["loo_sign_changes"]
+          print("HORUS_TABLE4_SECOND_TRANSCRIPTION_PASS_19_OF_19")
+          print("HORUS_TABLE4_LOO_RANGE",d["loo_min_mm"],d["loo_max_mm"])
+          PY
+      - name: SHA256 input e output
+        shell: bash
+        run: |
+          sha256sum pesquisa/horus_caninos_20261103/tabela4_manthi2012.csv pesquisa/horus_caninos_20261103/supertest_causal_publico.py pesquisa/horus_caninos_20261103/validar_tabela4_sensibilidade.py resultado_tabela4.json validacao_independente_tabela4.json > manifest_sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: horus-canines-fossil-19-independently-checked
+          path: |
+            resultado_tabela4.json
+            validacao_independente_tabela4.json
+            manifest_sha256.txt
+          retention-days: 30
+          if-no-files-found: error

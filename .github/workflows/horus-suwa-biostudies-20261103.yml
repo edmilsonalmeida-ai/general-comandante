@@ -1,0 +1,30 @@
+name: HORUS SuperLAB - Espelho BioStudies Suwa 2021
+on:
+  push:
+    branches:
+      - lab/horus-supertest-causal-caninos-20261103
+    paths:
+      - '.github/workflows/horus-suwa-biostudies-20261103.yml'
+      - '.github/scripts/horus_suwa_biostudies.py'
+permissions:
+  contents: read
+jobs:
+  suwa-independent-source-audit:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Auditar metadados publicos BioStudies
+        shell: bash
+        run: |
+          python3 .github/scripts/horus_suwa_biostudies.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: horus-suwa-biostudies-public-provenance
+          path: suwa_biostudies/
+          retention-days: 14
+          if-no-files-found: error
