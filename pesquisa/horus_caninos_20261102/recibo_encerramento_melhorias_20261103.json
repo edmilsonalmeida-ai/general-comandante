@@ -1,0 +1,22 @@
+{
+  "schema": "horus-superlab-receipt-v1",
+  "timestamp_utc": "2026-11-03T20:32:00+00:00",
+  "run_type": "OFFLINE_IMPROVEMENTS_COMPLETE",
+  "branch": "lab/horus-caninos-supertest-l4-20261102",
+  "commit_sha": "f2d03223608ef3c5bdc4fdd1653270713ca281f9",
+  "tests_passed": 7,
+  "paid_calls": 0,
+  "estimated_upper_bound_usd": 0.0,
+  "personal_data": false,
+  "scientific_homologation": false,
+  "clinical_use": "NO_GO",
+  "isolation": "GENERAL_HORUS_ONLY",
+  "artifacts": {
+    "plano": "PLANO_TRABALHO_SUPERLAB_20261103.md",
+    "cache": "superlab_cache.py (funcional + test PASS)",
+    "robustez": "test_superlab_robustness.py (PASS)",
+    "recibo_exemplo": "recibo_exemplo_offline_20261103.json"
+  },
+  "notes": "Validação local dos novos módulos concluída (7/7 PASS). Fase de melhorias principais do SUPERLAB encerrada no branch LAB. Itens finos (observabilidade de workflows e flag --receipt) documentados como pendentes/parciais. Nenhuma execução paga.",
+  "receipt_sha256": "to-be-recomputed-on-use"
+}
