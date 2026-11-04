@@ -11,7 +11,8 @@ Investigar de forma epistemologicamente rigorosa hipóteses sobre a redução do
 - `superlab_interactive_l4.py` + testes: orquestração interativa A1→B1→A2→B2→C3 (opcional).
 - `primary_evidence_gate.py` + testes: gate de fontes primárias (métodos + resultados).
 - `hypothesis_crossspecies_g7.py` + testes: hipóteses comparativas G7.
-- **Módulos (2026-11-03)**: `superlab_privacy.py`, `superlab_receipt.py`, `superlab_cache.py` (stub), `test_superlab_robustness.py`.
+- **Módulos (2026-11-03)**: `superlab_privacy.py`, `superlab_receipt.py`, `superlab_cache.py` (funcional), `test_superlab_robustness.py`, `test_superlab_cache.py`.
+- Plano de trabalho: `PLANO_TRABALHO_SUPERLAB_20261103.md`.
 - Workflows: offline no runner `GENERAL-LAB-WINDOWS` + despacho pago controlado.
 
 ## Orquestração (superlab_interactive_l4.py)
@@ -30,6 +31,7 @@ Baseline GPT é síntese documental da sessão (não chamada API viva). DeepSeek
 - Bloqueio de padrões sensíveis via `superlab_privacy.py` (integrado nos scripts principais).
 - Validação de schema JSON (status ACCEPT/REVISE/REFUSE + listas obrigatórias + paper_disputes).
 - Gate primário: sem métodos+resultados → status `PENDENTE_VERIFICACAO_PRIMARIA`.
+- Cache local opcional de JATS via `superlab_cache.py` (`.cache/` gitignored).
 - Sempre `scientific_homologation=false` e `USO_CLINICO=NO_GO`.
 
 ## Como executar
@@ -66,14 +68,14 @@ Requer secrets, data de revalidação e flag no workflow. Preferir workflow_disp
 - `superlab_privacy.py`: módulo extraído e **integrado** em `superlab_interactive_l4.py` e `deepseek_dual_lab.py`.
 - `superlab_receipt.py`: gerador de recibo JSON unificado com hash.
 - `test_superlab_robustness.py`: testes de privacidade, limites, schema e DOI inventado.
-- `superlab_cache.py`: stub documentando interface de cache local de JATS.
-- Anotação de melhoria futura de cache no `primary_evidence_gate.py`.
+- `superlab_cache.py`: **funcional** (store/load) + teste de round-trip.
+- Plano de trabalho formal criado e atualizado.
 - Documentação operacional consolidada neste arquivo.
 
 ## Próximas melhorias (ainda abertas)
-1. Implementar cache local real de JATS + fallback HTML controlado (usar `superlab_cache.py`).
-2. Observabilidade explícita de event type (push vs pull_request) nos workflows.
-3. Integração opcional do recibo unificado nos workflows.
+1. Observabilidade explícita de event type (push vs pull_request) nos workflows.
+2. Integração opcional do recibo unificado nos workflows ou dry-runs.
+3. Integração fina do cache no `primary_evidence_gate.py` (flag controlada).
 
 ## Regras inegociáveis
 - Nunca misturar com CoorDIA.
@@ -87,7 +89,8 @@ Requer secrets, data de revalidação e flag no workflow. Preferir workflow_disp
 - `PARECER_FINAL_INTEGRADO_SUPERLAB_L4_20261102.md`
 - `PARECER_FINAL_G7_EXECUCAO_DEEPSEEK_REAL_20261102.md`
 - `DOSSIE_CIENCIAS_L4.md`
+- `PLANO_TRABALHO_SUPERLAB_20261103.md`
 - Workflows em `.github/workflows/horus-*.yml`
 
 ---
-*Documento de consolidação operacional. Atualizado em 2026-11-03 com integração de módulos e expansão de testes.*
+*Documento de consolidação operacional. Atualizado em 2026-11-03 com cache funcional e plano de trabalho.*
