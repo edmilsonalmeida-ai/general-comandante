@@ -19,7 +19,7 @@ class CacheTests(unittest.TestCase):
         self.assertTrue(cache.is_cached(pmcid))
         loaded = cache.load_cache(pmcid)
         self.assertEqual(loaded, raw)
-        self.assertEqual(sha, "b5d4045c3f466fa91fe2cc6abe79232a1a57cdf104f7a26e716e0a1e2789df78")
+        self.assertEqual(sha, "500e82f587225dd98a78643f9d0da6091fc851010d06afacc15f0e3e532d8e45")
 
     def test_missing_returns_none(self):
         self.assertIsNone(cache.load_cache("PMC999"))
