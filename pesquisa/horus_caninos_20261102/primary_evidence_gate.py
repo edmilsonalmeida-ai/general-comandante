@@ -2,6 +2,13 @@
 """HÓRUS | Micélio G0: acesso verificável a artigos experimentais PRIMÁRIOS.
 Somente literatura pública; registry fixo; não busca documentos pessoais.
 Não interpreta automaticamente um ensaio como verdadeiro/falso.
+
+MELHORIA FUTURA (2026-11-03):
+- Adicionar cache local opcional (.cache/jats_<pmcid>.xml) com hash verificado
+  quando o fetch XML funcionar, para reduzir dependência de disponibilidade
+  momentânea da API Europe PMC.
+- Fallback controlado para PMC HTML público quando XML falhar, registrando
+  explicitamente o caminho e o hash do conteúdo obtido.
 """
 import argparse
 import hashlib
