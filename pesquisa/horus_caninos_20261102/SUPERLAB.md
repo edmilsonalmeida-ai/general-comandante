@@ -11,6 +11,7 @@ Investigar de forma epistemologicamente rigorosa hipóteses sobre a redução do
 - `superlab_interactive_l4.py` + testes: orquestração interativa A1→B1→A2→B2→C3 (opcional).
 - `primary_evidence_gate.py` + testes: gate de fontes primárias (métodos + resultados).
 - `hypothesis_crossspecies_g7.py` + testes: hipóteses comparativas G7.
+- **Novos (2026-11-03)**: `superlab_privacy.py`, `superlab_receipt.py`, `test_superlab_robustness.py`.
 - Workflows: offline no runner `GENERAL-LAB-WINDOWS` + despacho pago controlado.
 
 ## Orquestração (superlab_interactive_l4.py)
@@ -20,13 +21,13 @@ Investigar de forma epistemologicamente rigorosa hipóteses sobre a redução do
 4. **B2**: recebe A2 + baseline, confronta.
 5. **C3** (opcional): revisor adversarial recebe A2 + B2 + baseline.
 
-Baseline GPT é sintese documental da sessão (não chamada API viva). DeepSeek usa o mesmo modelo com papéis distintos.
+Baseline GPT é síntese documental da sessão (não chamada API viva). DeepSeek usa o mesmo modelo com papéis distintos.
 
 ## Controles fail-closed
 - Autorização: `HORUS_RESEARCH_AUTHORIZATION=AUTORIZO_SOMENTE_PESQUISA_PUBLICA_20261102`
 - Revalidação de preço: `DEEPSEEK_PRICE_REVALIDATED=YYYY-MM-DD`
 - Reserva de orçamento *antes* da chamada (pior caso).
-- Bloqueio de padrões sensíveis (cpf, dados_brutos, api_key, etc.).
+- Bloqueio de padrões sensíveis via `superlab_privacy.py` (cpf, dados_brutos, api_key, etc.).
 - Validação de schema JSON (status ACCEPT/REVISE/REFUSE + listas obrigatórias + paper_disputes).
 - Gate primário: sem métodos+resultados → status `PENDENTE_VERIFICACAO_PRIMARIA`.
 - Sempre `scientific_homologation=false` e `USO_CLINICO=NO_GO`.
@@ -44,6 +45,13 @@ python pesquisa/horus_caninos_20261102/primary_evidence_gate.py
 python -m unittest pesquisa/horus_caninos_20261102/test_*.py
 ```
 
+### Recibo unificado
+```python
+from superlab_receipt import make_receipt, save_receipt
+r = make_receipt(run_type="OFFLINE_TESTS", branch="lab/...", sha="...", tests_passed=76)
+save_receipt(r)
+```
+
 ### Execução paga (somente com autorização explícita + runner Windows)
 Requer secrets, data de revalidação e flag no workflow. Preferir workflow_dispatch controlado. Nunca em loop.
 
@@ -54,17 +62,18 @@ Requer secrets, data de revalidação e flag no workflow. Preferir workflow_disp
 - **Identidade molecular causal caninos ↔ salto SIV/HIV**: NÃO DEMONSTRADA.
 - **Homologação científica**: false. Uso clínico: NO-GO.
 
-## Melhorias implementadas / propostas
-### Já consolidadas nesta documentação
-- Orquestração, controles e operação unificados.
-- Interpretação clara dos status (`ANALOGIA_APENAS`, `PENDENTE_VERIFICACAO_PRIMARIA`, etc.).
+## Melhorias implementadas (2026-11-03)
+- `superlab_privacy.py`: módulo extraído de bloqueio outbound.
+- `superlab_receipt.py`: gerador de recibo JSON unificado com hash.
+- `test_superlab_robustness.py`: testes adicionais de privacidade e limites.
+- Anotação de melhoria futura de cache local no `primary_evidence_gate.py`.
+- Documentação operacional consolidada neste arquivo.
 
-### Próximas (prioridade)
-1. **Modularização**: extrair `privacy.py`, `budget.py`, `schema.py`, `sources.py`.
-2. **Cache local de fontes**: salvar JATS hasheado quando fetch funcionar + fallback controlado.
-3. **Recibo unificado**: formato JSON único por run (event, SHA, testes, chamadas, hashes).
-4. **Testes de robustez**: mais casos de JSON malformado, DOI inventado, conteúdo sensível embutido.
-5. **Observabilidade**: distinguir push vs pull_request de forma explícita nos logs.
+## Próximas melhorias (ainda abertas)
+1. Integrar os novos módulos nos scripts principais (substituir código duplicado).
+2. Implementar cache local real de JATS + fallback HTML controlado.
+3. Mais casos de robustez de schema JSON (JSON truncado, DOI inventado).
+4. Observabilidade explícita de event type (push vs pull_request) nos workflows.
 
 ## Regras inegociáveis
 - Nunca misturar com CoorDIA.
@@ -81,4 +90,4 @@ Requer secrets, data de revalidação e flag no workflow. Preferir workflow_disp
 - Workflows em `.github/workflows/horus-*.yml`
 
 ---
-*Documento de consolidação operacional. Atualizar quando houver mudança material. Versão inicial: 2026-11-03.*
+*Documento de consolidação operacional. Atualizado em 2026-11-03 com melhorias incrementais.*
