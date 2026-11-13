@@ -15,6 +15,7 @@ Este arquivo registra práticas e padrões que podem ser transferidos entre os d
 7. **Protocolo de Promoção com Gates** — Evidência + Isolamento + Reversibilidade + Auditoria + Índice + Aprovação humana (quando vermelho).
 8. **Painel consolidado de saúde** — Visibilidade única do estado do laboratório.
 9. **CI de saúde do lab** — Workflow dedicado que valida estrutura e roda o Vigia.
+10. **Gates de readiness e canary offline desde o início** — Reduz risco de promoção acidental e facilita auditoria.
 
 ## Lições recentes do SUPERLAB (abstratas)
 
@@ -22,6 +23,7 @@ Este arquivo registra práticas e padrões que podem ser transferidos entre os d
 - Template + índice vivo transforma experimentos soltos em conhecimento acumulado.
 - Gates explícitos de promoção evitam contaminação da base estável.
 - Aprendizado só circula se for abstraído e versionado.
+- Isolamento + documentação de gates desde o primeiro dia de um experimento reduz risco de promoção acidental.
 
 ## Como distribuir
 
@@ -32,4 +34,4 @@ Este arquivo registra práticas e padrões que podem ser transferidos entre os d
 
 ## Novos aprendizados
 
-(Adicionar aqui conforme evolui)
+- 2026-11-13: Gates e canary offline desde o início em experimentos de integração reduzem risco e facilitam handoff.
