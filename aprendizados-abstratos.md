@@ -16,6 +16,7 @@ Este arquivo registra práticas e padrões que podem ser transferidos entre os d
 8. **Painel consolidado de saúde** — Visibilidade única do estado do laboratório.
 9. **CI de saúde do lab** — Workflow dedicado que valida estrutura e roda o Vigia.
 10. **Gates de readiness e canary offline desde o início** — Reduz risco de promoção acidental e facilita auditoria.
+11. **Contratos + trace_id + responsável único por observação** — Permitem falhar e recuperar sem misturar papéis entre componentes.
 
 ## Lições recentes do SUPERLAB (abstratas)
 
@@ -24,6 +25,7 @@ Este arquivo registra práticas e padrões que podem ser transferidos entre os d
 - Gates explícitos de promoção evitam contaminação da base estável.
 - Aprendizado só circula se for abstraído e versionado.
 - Isolamento + documentação de gates desde o primeiro dia de um experimento reduz risco de promoção acidental.
+- Contratos explícitos e trace_id mantêm rastreabilidade e separação de responsabilidades em fluxos entre componentes.
 
 ## Como distribuir
 
@@ -35,3 +37,4 @@ Este arquivo registra práticas e padrões que podem ser transferidos entre os d
 ## Novos aprendizados
 
 - 2026-11-13: Gates e canary offline desde o início em experimentos de integração reduzem risco e facilitam handoff.
+- 2026-11-13: Contratos + trace_id + responsável único por observação permitem falhar e recuperar sem misturar papéis.
