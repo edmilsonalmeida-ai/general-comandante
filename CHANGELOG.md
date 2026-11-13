@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 1.1 — 13/11/2026 — Formalização do SUPERLAB
+
+- Criação do `SUPERLAB.md` como constituição do ambiente de laboratório pessoal.
+- Arquivo de aprendizados abstratos compartilháveis com o CoordIA.
+- Atualização do README principal com referência ao SUPERLAB.
+
 ## 1.0 — Implantação inicial
 
 ### Estrutura criada
