@@ -12,12 +12,14 @@ Fluxo principal:
 ## Estrutura principal
 - `GENERAL_MASTER_PROMPT.md` — constituição operacional do sistema.
 - `CHANGELOG.md` — histórico das versões.
+- `SUPERLAB.md` — ambiente formal de laboratório e experimentação.
 - `core/PRINCIPIOS.md` — princípios fixos.
 - `core/COMANDOS.md` — comandos-base.
 - `core/MEMORIA_OPERACIONAL.md` — continuidade e histórico.
 - `core/PRIVACIDADE.md` — minimização e separação de dados.
 - `core/ROTEADOR_DE_MODOS.md` — seleção automática do modo operacional.
 - `estado/PAINEL_GENERAL.md` — painel resumido de projetos e prioridades.
+- `aprendizados-abstratos.md` — práticas compartilháveis com o CoordIA.
 
 ## Modos disponíveis
 - `modos/INVESTIGACAO.md`
