@@ -1,0 +1,101 @@
+name: GENERAL-ENG-001 Homologação L4
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "offline | preflight | live-synthetic"
+        required: true
+        default: "offline"
+        type: choice
+        options:
+          - offline
+          - preflight
+          - live-synthetic
+
+permissions:
+  contents: read
+
+concurrency:
+  group: general-eng-001-homologacao
+  cancel-in-progress: false
+
+jobs:
+  offline:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.event.inputs.mode == 'offline'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unit tests (zero network, zero secrets)
+        run: |
+          set -e
+          env -u OPENAI_API_KEY -u DEEPSEEK_API_KEY -u GENERAL_DEEPSEEK_API_KEY \
+            python -m unittest discover -s general_executor -p 'test_*.py' -v
+
+  preflight:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.event.inputs.mode == 'preflight'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Bootstrap ephemeral ledger + preflight structure
+        run: |
+          set -e
+          python -m general_executor.bootstrap_ledger "$RUNNER_TEMP/general_shared_ledger.db"
+          export GENERAL_SHARED_LEDGER="$RUNNER_TEMP/general_shared_ledger.db"
+          export GENERAL_LEDGER_RECONCILED=1
+          # Credenciais ausentes → exit 2 esperado (não é falha de código)
+          set +e
+          python -m general_executor --preflight
+          code=$?
+          set -e
+          echo "preflight_exit=$code"
+          if [ "$code" != "0" ] && [ "$code" != "2" ]; then exit "$code"; fi
+
+  live-synthetic:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.event.inputs.mode == 'live-synthetic'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Live synthetic (requires secrets + ledger)
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.GENERAL_DEEPSEEK_API_KEY }}
+          GENERAL_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_DEEPSEEK_API_KEY }}
+        run: |
+          set -e
+          if [ -z "$OPENAI_API_KEY" ] || [ -z "$DEEPSEEK_API_KEY" ]; then
+            echo "NO_GO: secrets OPENAI_API_KEY ou GENERAL_DEEPSEEK_API_KEY ausentes"
+            exit 2
+          fi
+          # Ledger efêmero no runner (CI não persiste entre jobs — para homologação real use host Windows/WSL)
+          python -m general_executor.bootstrap_ledger "$RUNNER_TEMP/general_shared_ledger.db"
+          export GENERAL_SHARED_LEDGER="$RUNNER_TEMP/general_shared_ledger.db"
+          export GENERAL_LEDGER_RECONCILED=1
+          # Alias DeepSeek env var used by executor
+          export DEEPSEEK_API_KEY="${DEEPSEEK_API_KEY:-$GENERAL_DEEPSEEK_API_KEY}"
+          python -m general_executor --live-synthetic
+      - name: Upload ledger (sanitized receipts only)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ledger-live-synthetic
+          path: ${{ runner.temp }}/general_shared_ledger.db
+          if-no-files-found: ignore

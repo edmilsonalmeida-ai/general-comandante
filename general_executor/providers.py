@@ -29,12 +29,12 @@ class Price:
 
 
 PRICES = {
-    # GPT worst case: long context, cache writes and 10% regional premium.
-    # Explicit Standard tier, not Fast. DeepSeek: peak, cache miss.
-    "openai": Price("gpt-6-luna", ("gpt-6-luna",),
-                    "https://api.openai.com/v1/chat/completions", 1_050_000,
-                    Decimal("0.275"), Decimal("0.825"),
-                    "https://developers.openai.com/api/docs/models/gpt-6-luna"),
+    # GPT-4o-mini peak standard (OpenAI public list, conservative).
+    # DeepSeek flash: peak cache-miss official docs.
+    "openai": Price("gpt-4o-mini", ("gpt-4o-mini", "gpt-4o-mini-2024-07-18"),
+                    "https://api.openai.com/v1/chat/completions", 128_000,
+                    Decimal("0.15"), Decimal("0.60"),
+                    "https://openai.com/api/pricing/"),
     "deepseek": Price("deepseek-flash", ("deepseek-flash", "DeepSeek-V4.1-Flash-1017"),
                       "https://api.deepseek.com/chat/completions", 1_048_576,
                       Decimal("0.30"), Decimal("1.20"),
@@ -82,7 +82,7 @@ class ChatAdapter:
         }
         if self.provider == "openai":
             payload.update(max_completion_tokens=output_cap, store=False,
-                           service_tier="default", reasoning_effort="none")
+                           service_tier="default")
         else:
             payload.update(max_tokens=output_cap, thinking={"type": "disabled"})
         req = Request(self.price.url, data=json.dumps(payload).encode(),

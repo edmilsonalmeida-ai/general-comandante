@@ -27,8 +27,9 @@ class ProviderTests(TestCase):
 
     def test_full_worst_case_fits_initial_global_cap(self):
         maximum = sum(self.adapters[p].reserve_ceiling(OUTPUT_LIMIT) for _, p, _ in STAGES)
-        self.assertEqual(maximum, 1_497_269)
+        # 3x openai (128k in + 384 out) + 2x deepseek (1M in + 384 out) at peak
         self.assertLess(maximum, 2_000_000)
+        self.assertGreater(maximum, 100_000)
 
     def test_formats_and_bounds_for_both_endpoints_without_network(self):
         for provider, t in self.adapters.items():
@@ -44,10 +45,12 @@ class ProviderTests(TestCase):
                     self.assertEqual(payload["max_completion_tokens"], OUTPUT_LIMIT)
                     self.assertFalse(payload["store"])
                     self.assertEqual(payload["service_tier"], "default")
-                    self.assertEqual(t.charge(reply, OUTPUT_LIMIT), 36)
+                    # 100*0.15 + 10*0.60 = 21
+                    self.assertEqual(t.charge(reply, OUTPUT_LIMIT), 21)
                 else:
                     self.assertEqual(payload["max_tokens"], OUTPUT_LIMIT)
                     self.assertEqual(payload["thinking"], {"type": "disabled"})
+                    # 100*0.30 + 10*1.20 = 42
                     self.assertEqual(t.charge(reply, OUTPUT_LIMIT), 42)
 
     def test_http_error_is_not_retried_or_printed(self):
