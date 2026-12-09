@@ -1,0 +1,74 @@
+name: GENERAL Mission SUPERTEST L4 (synthetic)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "offline (sem API) ou live (DeepSeek pago, teto US$2)"
+        required: true
+        default: "offline"
+        type: choice
+        options:
+          - offline
+          - live
+      ceiling_usd:
+        description: "Teto de orçamento em USD para esta run"
+        required: true
+        default: "2.0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: general-mission-supertest-l4
+  cancel-in-progress: false
+
+jobs:
+  offline-tests:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Unit tests offline
+        run: |
+          set -e
+          python -m unittest tests.test_mission_executor_offline -v
+      - name: SUPERTEST offline runner
+        env:
+          SUPERTEST_MODE: offline
+          BUDGET_CEILING_USD: ${{ inputs.ceiling_usd }}
+        run: |
+          set -e
+          python scripts/mission_supertest_l4.py
+
+  live-deepseek:
+    if: >-
+      github.repository == 'edmilsonalmeida-ai/general-comandante' &&
+      github.event_name == 'workflow_dispatch' &&
+      inputs.mode == 'live'
+    needs: offline-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: SUPERTEST live (DeepSeek Flash, synthetic only)
+        env:
+          SUPERTEST_MODE: live
+          BUDGET_CEILING_USD: ${{ inputs.ceiling_usd }}
+          GENERAL_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_DEEPSEEK_API_KEY }}
+        run: |
+          set -e
+          python scripts/mission_supertest_l4.py
