@@ -1,0 +1,19 @@
+name: General read-only L4 receipt follow-up
+on:
+  push:
+    branches: [lab/general-windows-inventory-20261209]
+    paths: ['.github/workflows/general-read-canonical-l4-result.yml']
+permissions: {}
+jobs:
+  verify:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.actor == 'edmilsonalmeida-ai'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 3
+    steps:
+      - name: Read verified receipts from the local ledger without calls
+        shell: cmd
+        run: |
+          @echo off
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 3
+          node.exe -e "const cp=require('node:child_process'),p=require('node:path'),fs=require('node:fs'),h=require('node:crypto');if(!process.env.LOCALAPPDATA){console.log('GENERAL_L4_READBACK profile_unavailable');process.exit(2)}const f=p.join(process.env.LOCALAPPDATA,'GENERAL','general-eng-001','general_supertest_l4_06dae71.py');if(!fs.existsSync(f)||h.createHash('sha256').update(fs.readFileSync(f)).digest('hex')!=='06dae711aeb62d1cf50e164bf10e84f3a99619a80d1c1bfeea2d914d800d0da0'){console.log('GENERAL_L4_READBACK script_integrity_unconfirmed');process.exit(2)}const report=cp.spawnSync('python.exe',['-B','-I',f,'--receipt'],{encoding:'utf8',timeout:15000,maxBuffer:65536});const line=(report.stdout||'').trim();try{console.log('GENERAL_L4_READBACK '+JSON.stringify(JSON.parse(line)))}catch{console.log('GENERAL_L4_READBACK receipt_unavailable')}const d=cp.spawnSync('python.exe',['-B','-I','-c','import json,os,sqlite3\nfrom pathlib import Path\nfrom contextlib import closing\np=Path(os.environ[\x22LOCALAPPDATA\x22])/\x22GENERAL/general-eng-001/shared.sqlite3\x22\nmission=\x22GENERAL-ENG-001:l4-chatgpt-deepseek-v1\x22\nwith closing(sqlite3.connect(p.resolve().as_uri()+\x22?mode=ro\x22,uri=True,timeout=8)) as db:\n    db.execute(\x22BEGIN\x22)\n    has=db.execute(\x22SELECT 1 FROM sqlite_master WHERE type=\'table\' AND name=\'l4_steps\'\x22).fetchone()\n    statuses=list(db.execute(\x22SELECT step,transport,state FROM l4_steps WHERE mission=? ORDER BY step\x22,(mission,))) if has else []\n    rows=list(db.execute(\x22SELECT id,actual,reserved FROM calls WHERE id IN (?,?)\x22,(mission+\x22:1\x22,mission+\x22:3\x22)))\n    case_paid=sum(x[1] or 0 for x in rows)\n    reserved=sum(x[2] for x in rows if x[1] is None)\n    complete=sum(x[2]==\x22complete\x22 for x in statuses)\n    contest=None\n    if complete>=4:\n        raw=db.execute(\x22SELECT receipt FROM l4_steps WHERE mission=? AND step=3 AND state=\'complete\'\x22,(mission,)).fetchone()\n        if raw:\n            answer=json.loads(raw[0]).get(\x22answer\x22,{})\n            arg=answer.get(\x22argumento\x22)\n            if isinstance(arg,str) and len(arg)<=640:\n                contest=arg\n    print(json.dumps({\x22stages\x22:statuses,\x22completed\x22:complete,\x22paid_receipts\x22:sum(x[1] is not None for x in rows),\n          \x22paid_recorded_micro_usd\x22:case_paid,\x22pending_reserve_micro_usd\x22:reserved,\x22contestacao\x22:contest},ensure_ascii=True))\n'],{encoding:'utf8',timeout:15000,maxBuffer:65536});try{console.log('GENERAL_L4_STATE '+JSON.stringify(JSON.parse(d.stdout)))}catch{console.log('GENERAL_L4_STATE unavailable');process.exitCode=2}"
+          exit /b %ERRORLEVEL%
