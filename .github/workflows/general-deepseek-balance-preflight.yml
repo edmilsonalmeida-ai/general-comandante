@@ -1,0 +1,29 @@
+name: General DeepSeek read-only credit and reservations
+
+on:
+  push:
+    branches: [lab/general-windows-inventory-20261209]
+    paths: ['.github/workflows/general-deepseek-balance-preflight.yml']
+
+permissions: {}
+
+jobs:
+  preflight:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.actor == 'edmilsonalmeida-ai'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 4
+    steps:
+      - name: Verify only local reservation flags and provider balance
+        shell: cmd
+        run: |
+          @echo off
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 3
+          where node.exe >NUL 2>&1
+          if errorlevel 1 exit /b 4
+          where python.exe >NUL 2>&1
+          if errorlevel 1 (
+            echo GENERAL_DEEPSEEK_READINESS windows_python_missing inference_calls=0
+            exit /b 2
+          )
+          node.exe -e "const cp=require('node:child_process');const r=cp.spawnSync('python.exe',['-I','-c','import ctypes\nfrom ctypes import wintypes\nfrom decimal import Decimal, InvalidOperation\nimport json\nimport os\nfrom pathlib import Path\nimport re\nimport urllib.request\nimport urllib.error\n\ndef result(**kv):\n    print(\x22GENERAL_DEEPSEEK_READINESS \x22 + json.dumps(dict(inference_calls=0, **kv), separators=(\x22,\x22,\x22:\x22)))\n\nclass Blob(ctypes.Structure):\n    _fields_ = [(\x22size\x22, wintypes.DWORD), (\x22data\x22, ctypes.POINTER(ctypes.c_ubyte))]\n\ndef unlock(file):\n    buf = file.read_bytes()\n    if not (0 < len(buf) <= 4096):\n        raise ValueError\n    raw = ctypes.create_string_buffer(buf)\n    source = Blob(len(buf), ctypes.cast(raw, ctypes.POINTER(ctypes.c_ubyte)))\n    output = Blob()\n    api = ctypes.windll.crypt32.CryptUnprotectData\n    api.argtypes = [ctypes.POINTER(Blob),ctypes.c_void_p,ctypes.c_void_p,ctypes.c_void_p,ctypes.c_void_p,wintypes.DWORD,ctypes.POINTER(Blob)]\n    api.restype = wintypes.BOOL\n    if not api(ctypes.byref(source), None, None, None, None, 1, ctypes.byref(output)):\n        raise OSError\n    try:\n        key = ctypes.string_at(output.data, output.size).decode(\x22ascii\x22).strip()\n    finally:\n        if output.data:\n            ctypes.memset(output.data, 0, output.size)\n            fn = ctypes.windll.kernel32.LocalFree\n            fn.argtypes = [ctypes.c_void_p]\n            fn.restype = ctypes.c_void_p\n            fn(output.data)\n    if not re.fullmatch(r\x22sk-[A-Za-z0-9_-]{8,180}\x22, key):\n        raise ValueError\n    return key\n\nclass NoRedirect(urllib.request.HTTPRedirectHandler):\n    def redirect_request(self, req, fp, code, msg, headers, newurl):\n        return None\n\ndef main():\n    local = os.environ.get(\x22LOCALAPPDATA\x22)\n    if not local:\n        result(status=\x22profile_unavailable\x22, balance_requests=0)\n        return\n    root = Path(local) / \x22GENERAL\x22\n    missions = root / \x22missions\x22\n    pending = unreadable = checked = 0\n    if missions.is_dir():\n        for state in missions.glob(\x22*/deepseek_state.json\x22):\n            try:\n                if not state.is_file() or state.is_symlink() or state.stat().st_size > 1048576:\n                    raise ValueError\n                record = json.loads(state.read_text(encoding=\x22utf-8-sig\x22))\n                flag = record.get(\x22pending\x22, False)\n                if type(flag) is not bool:\n                    raise ValueError\n                checked += 1\n                pending += int(flag)\n            except (ValueError, OSError, AttributeError):\n                unreadable += 1\n    stats = dict(pending_reservations=pending, unreadable_state_records=unreadable, checked_state_records=checked)\n    try:\n        key = unlock(root / \x22deepseek_key.dpapi\x22)\n    except (OSError, ValueError):\n        result(status=\x22local_key_unavailable\x22, balance_requests=0, **stats)\n        return\n    try:\n        req = urllib.request.Request(\x22https://api.deepseek.com/user/balance\x22, headers={\x22Authorization\x22: \x22Bearer \x22 + key}, method=\x22GET\x22)\n        with urllib.request.build_opener(NoRedirect()).open(req, timeout=15) as f:\n            data = json.loads(f.read(32769))\n        amount = sum((Decimal(b[\x22total_balance\x22]) for b in data.get(\x22balance_infos\x22,[]) if b.get(\x22currency\x22)==\x22USD\x22), Decimal(0))\n        result(status=\x22balance_verified\x22, balance_requests=1, above_full_context_reserve=bool(data.get(\x22is_available\x22) is True and amount.is_finite() and amount>=Decimal(\x220.314727\x22)), **stats)\n    except urllib.error.HTTPError as exc:\n        result(status=\x22balance_http_error\x22, balance_requests=1, http_status=exc.code, **stats)\n    except (OSError, ValueError, TypeError, KeyError, InvalidOperation):\n        result(status=\x22balance_not_verified\x22, balance_requests=1, **stats)\n\ntry:\n    main()\nexcept Exception:\n    result(status=\x22local_preflight_error\x22, balance_requests=\x22unverified\x22)\n'],{encoding:'utf8',timeout:45000,maxBuffer:65536,windowsHide:true});const line=(r.stdout||'').split(/\r?\n/).find(l=>l.startsWith('GENERAL_DEEPSEEK_READINESS '));if(r.status===0&&line){console.log(line)}else{console.log('GENERAL_DEEPSEEK_READINESS interpreter_failed inference_calls=0');process.exitCode=2}"
+          exit /b %ERRORLEVEL%
