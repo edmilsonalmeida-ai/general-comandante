@@ -1,0 +1,27 @@
+name: General existing Codex login status (no inference)
+
+on:
+  push:
+    branches: [lab/general-windows-inventory-20261209]
+    paths: ['.github/workflows/general-chatgpt-login-status.yml']
+
+permissions: {}
+
+jobs:
+  status:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.actor == 'edmilsonalmeida-ai'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 3
+    steps:
+      - name: Check auth mode only on the dedicated General host
+        shell: cmd
+        run: |
+          @echo off
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 3
+          where node.exe >NUL 2>&1
+          if errorlevel 1 (
+            echo GENERAL_CODEX_AUTH node_unavailable inference_calls=0
+            exit /b 0
+          )
+          node.exe -e "const fs=require('node:fs'); const p=require('node:path'); const cp=require('node:child_process'); const out=s=>console.log('GENERAL_CODEX_AUTH '+s+' inference_calls=0'); if(!process.env.LOCALAPPDATA){out('profile_unavailable');process.exit(0)} const bin=p.join(process.env.LOCALAPPDATA,'GENERAL','tools','codex','node_modules','@openai','codex','bin','codex.js'); if(!fs.existsSync(bin)){out('installation_missing');process.exit(0)} const env={...process.env}; for(const n of Object.keys(env)){if(/(^OPENAI_.*(KEY|TOKEN)$|^CODEX_.*(KEY|TOKEN)$|^(CODEX_)?OPENAI_BASE_URL$)/i.test(n))delete env[n]} const r=cp.spawnSync(process.execPath,[bin,'-c','forced_login_method='+JSON.stringify('chatgpt'),'-c','model_provider='+JSON.stringify('openai'),'login','status'],{env,encoding:'utf8',timeout:25000,maxBuffer:16384,windowsHide:true}); if(r.error){out('status_command_failed');process.exit(0)} const lines=((r.stdout||'')+'\n'+(r.stderr||'')).split(/\r?\n/).map(l=>l.trim()); const ok=lines.some(l=>/^Logged in (using|with) ChatGPT\b/i.test(l)); out(r.status===0&&ok?'chatgpt_confirmed':lines.some(l=>/^not logged in\b/i.test(l))?'not_logged_in':'unconfirmed');"
+          exit /b %ERRORLEVEL%
