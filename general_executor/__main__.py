@@ -34,10 +34,12 @@ def main():
             raise Blocked("Saldo global indisponível ou chamadas sem conciliação.")
         if args.preflight:
             ceiling = sum(adapters[provider].reserve_ceiling(OUTPUT_LIMIT) for _, provider, _ in STAGES)
+            fits = ceiling <= ledger_status["available_micro_usd"]
             print(json.dumps({"network_calls": 0, "ledger": ledger_status,
                               "worst_case_for_fresh_run_micro_usd": ceiling,
-                              "fresh_run_ceiling_fits": ceiling <= ledger_status["available_micro_usd"],
+                              "fresh_run_ceiling_fits": fits,
                               "credentials_present_not_validated": True}))
+            return 0 if fits else 2
         else:
             print(json.dumps(run(args.ledger, adapters, mode="live"), ensure_ascii=False))
     except (Blocked, sqlite3.Error) as exc:
