@@ -1,0 +1,39 @@
+name: General stage five-turn L4 without inference
+
+on:
+  push:
+    branches: [lab/general-windows-inventory-20261209]
+    paths: ['.github/workflows/general-stage-manual-l4.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  stage:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.actor == 'edmilsonalmeida-ai'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 5
+    steps:
+      - name: Confirm dedicated runner
+        shell: cmd
+        run: |
+          @echo off
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 3
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/general_supertest_l4.py
+            scripts/test_supertest_l4.py
+          sparse-checkout-cone-mode: false
+      - name: Test local logic with fixtures and stage the checksummed program
+        shell: cmd
+        run: |
+          @echo off
+          python.exe -B -m unittest discover -s scripts -p test_supertest_l4.py -v
+          if errorlevel 1 exit /b %ERRORLEVEL%
+          node.exe -e "const fs=require('node:fs'),p=require('node:path'),h=require('node:crypto');const hash=x=>h.createHash('sha256').update(x).digest('hex');const bytes=Buffer.from(fs.readFileSync('scripts/general_supertest_l4.py','utf8').replace(/\r\n/g,'\n'));const expected='06dae711aeb62d1cf50e164bf10e84f3a99619a80d1c1bfeea2d914d800d0da0';if(hash(bytes)!==expected||!process.env.LOCALAPPDATA){console.log('GENERAL_L4_STAGE integrity_or_profile_failed');process.exit(2)}const folder=p.join(process.env.LOCALAPPDATA,'GENERAL','general-eng-001');fs.mkdirSync(folder,{recursive:true});const dest=p.join(folder,'general_supertest_l4_06dae71.py');try{fs.writeFileSync(dest,bytes,{flag:'wx'})}catch(e){if(e.code!=='EEXIST'||!fs.lstatSync(dest).isFile()||hash(fs.readFileSync(dest))!==expected){console.log('GENERAL_L4_STAGE existing_file_mismatch');process.exit(3)}}console.log('GENERAL_L4_STAGE verified_ready inference_calls=0');"
+          if errorlevel 1 exit /b %ERRORLEVEL%
+          python.exe -B -I "%LOCALAPPDATA%\GENERAL\general-eng-001\general_supertest_l4_06dae71.py"
+          exit /b %ERRORLEVEL%
