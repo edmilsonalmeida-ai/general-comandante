@@ -1,0 +1,110 @@
+name: GENERAL DeepSeek (manual, orçamento US$ 5/mês)
+
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: "Texto do prompt (deixe vazio se usar prompt_file)"
+        required: false
+        default: ""
+      prompt_file:
+        description: "Caminho de arquivo no repositório com o prompt (opcional)"
+        required: false
+        default: ""
+      max_tokens:
+        description: "Máximo de tokens de saída (1-4096)"
+        required: true
+        default: "512"
+      model:
+        description: "Modelo DeepSeek"
+        required: true
+        default: "deepseek-flash"
+        type: choice
+        options: [deepseek-flash, deepseek-v4-pro]
+      runner:
+        description: "Runner (o GitHub-hosted não tem sido atribuído neste repositório; ver docs/DEEPSEEK_GENERAL.md)"
+        required: true
+        default: "self-hosted-general"
+        type: choice
+        options: [self-hosted-general, ubuntu-latest]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: general-deepseek
+  cancel-in-progress: false
+
+jobs:
+  deepseek:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante'
+    runs-on: ${{ inputs.runner == 'ubuntu-latest' && 'ubuntu-latest' || fromJSON('["self-hosted","windows","x64"]') }}
+    timeout-minutes: 10
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONIOENCODING: "utf-8"
+      GENERAL_DEEPSEEK_MONTHLY_BUDGET_USD: "5.00"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - if: runner.os == 'Linux'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fail closed fora do runner GENERAL + mês corrente
+        id: mes
+        shell: python
+        run: |
+          import os, datetime
+          if os.environ.get("RUNNER_OS") == "Windows" and os.environ.get("RUNNER_NAME") != "GENERAL-LAB-WINDOWS":
+              raise SystemExit("NO_GO_RUNNER_NAO_GENERAL")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+              fh.write("mes=" + datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m") + "\n")
+
+      - name: Testes offline (sem chave, sem rede)
+        shell: python
+        run: |
+          import subprocess, sys
+          sys.exit(subprocess.call([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_general_deepseek.py", "-v"]))
+
+      - name: Restaurar razão mensal de gastos
+        uses: actions/cache@v4
+        with:
+          path: .general_deepseek/ledger.jsonl
+          key: general-deepseek-ledger-${{ steps.mes.outputs.mes }}-${{ github.run_id }}
+          restore-keys: general-deepseek-ledger-${{ steps.mes.outputs.mes }}-
+
+      - name: Chamada DeepSeek (paga, 1 tentativa)
+        shell: python
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          IN_PROMPT: ${{ inputs.prompt }}
+          IN_PROMPT_FILE: ${{ inputs.prompt_file }}
+          IN_MAX_TOKENS: ${{ inputs.max_tokens }}
+          IN_MODEL: ${{ inputs.model }}
+        run: |
+          import os, subprocess, sys
+          args = [sys.executable, "scripts/general_deepseek.py", "--max-tokens", os.environ["IN_MAX_TOKENS"],
+                  "--model", os.environ["IN_MODEL"], "--output", ".general_deepseek/resposta.md"]
+          if os.environ.get("IN_PROMPT_FILE"):
+              args += ["--prompt-file", os.environ["IN_PROMPT_FILE"]]
+          elif os.environ.get("IN_PROMPT"):
+              args += ["--prompt", os.environ["IN_PROMPT"]]
+          else:
+              raise SystemExit("Informe prompt ou prompt_file")
+          os.makedirs(".general_deepseek", exist_ok=True)
+          sys.exit(subprocess.call(args))
+
+      - name: Publicar recibo e resposta
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: general-deepseek-recibo-${{ github.run_id }}
+          path: |
+            .general_deepseek/recibos/
+            .general_deepseek/resposta.md
+          if-no-files-found: ignore
+          retention-days: 30
