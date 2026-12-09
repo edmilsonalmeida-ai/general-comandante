@@ -1,0 +1,29 @@
+name: General hosted readiness (no credentials exposed)
+
+on:
+  push:
+    branches: [lab/general-eng-001-budget]
+    paths: ['.github/workflows/general-hosted-preflight.yml']
+
+permissions: {}
+
+jobs:
+  presence_only:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.actor == 'edmilsonalmeida-ai'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check only readiness flags; no checkout, network, or provider calls
+        shell: bash
+        env:
+          GENERAL_OPENAI_AVAILABLE: ${{ secrets.OPENAI_API_KEY != '' }}
+          GENERAL_DEEPSEEK_AVAILABLE: ${{ secrets.DEEPSEEK_API_KEY != '' }}
+          GENERAL_LEDGER_CONFIGURED: ${{ vars.GENERAL_SHARED_LEDGER != '' }}
+        run: |
+          set -euo pipefail
+          for flag in "$GENERAL_OPENAI_AVAILABLE" "$GENERAL_DEEPSEEK_AVAILABLE" "$GENERAL_LEDGER_CONFIGURED"; do
+            case "$flag" in true|false) ;; *) exit 2 ;; esac
+          done
+          printf 'general_hosted openai_available=%s deepseek_available=%s ledger_configured=%s\n' \
+            "$GENERAL_OPENAI_AVAILABLE" "$GENERAL_DEEPSEEK_AVAILABLE" "$GENERAL_LEDGER_CONFIGURED"
+          printf '\nThis job did not validate authentication, discover local WSL credentials, or verify the ledger.\n'
