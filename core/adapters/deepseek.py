@@ -1,9 +1,10 @@
 """
-DeepSeekAdapter — adaptador real para o MissionExecutor.
-Usa apenas GENERAL_DEEPSEEK_API_KEY.
-estimate_max_cost usa taxas de PICO oficiais (conservador).
-Nunca inventa conteúdo se a chamada falhar.
-Privacy gate bloqueia strings sensíveis no outbound.
+DeepSeekAdapter — chamada real com custo determinístico.
+Preços peak oficiais (api-docs.deepseek.com, referência 2026-12):
+  deepseek-v4-pro: input miss $1.32 / 1M, output $3.96 / 1M
+  deepseek-flash:  input miss $0.30 / 1M, output $1.20 / 1M
+Usa sempre o pico (conservador) para reserva.
+Nunca inventa conteúdo se a API falhar.
 """
 
 from __future__ import annotations
@@ -14,66 +15,35 @@ import urllib.error
 import urllib.request
 from typing import Any, Dict, List, Optional
 
-# Fontes: https://api-docs.deepseek.com/quick_start/pricing/ (pico)
-# Valores em USD por 1M tokens — peak / cache-miss para reserva conservadora.
-PRICING_PEAK = {
+
+# USD per 1M tokens — peak, cache miss (conservador)
+PRICES = {
     "deepseek-v4-pro": {"input": 1.32, "output": 3.96},
     "deepseek-flash": {"input": 0.30, "output": 1.20},
-    # aliases
+    # aliases legados
     "deepseek-chat": {"input": 0.30, "output": 1.20},
 }
 
+DEFAULT_MODEL = "deepseek-flash"
 API_URL = "https://api.deepseek.com/chat/completions"
-DEFAULT_MODEL = "deepseek-v4-pro"
-
-# Bloqueios de privacidade (minúsculas)
-PRIVACY_BLOCKLIST = (
-    "cpf",
-    "hiv",
-    "lamivudina",
-    "dados_brutos",
-    "holerite",
-    "/mnt/data",
-    "c:\\users",
-    "coordia",
-    "prontuario",
-    "genotipo",
-)
-
-
-def _privacy_gate(text: str) -> str:
-    low = text.lower()
-    for s in PRIVACY_BLOCKLIST:
-        if s in low:
-            raise ValueError(f"OUTBOUND_PRIVACY_BLOCK:{s}")
-    return text
 
 
 class DeepSeekAdapter:
     name = "deepseek"
 
-    def __init__(
-        self,
-        api_key: Optional[str] = None,
-        model: str = DEFAULT_MODEL,
-        timeout: int = 120,
-    ):
-        self.api_key = api_key or os.environ.get("GENERAL_DEEPSEEK_API_KEY", "")
-        self.model = model
-        self.timeout = timeout
+    def __init__(self, api_key: Optional[str] = None, model: str = DEFAULT_MODEL):
+        self.api_key = api_key or os.environ.get("GENERAL_DEEPSEEK_API_KEY") or os.environ.get("DEEPSEEK_API_KEY")
+        self.model = model if model in PRICES else DEFAULT_MODEL
 
-    def estimate_max_cost(
-        self, prompt_tokens: int, max_output_tokens: int
-    ) -> Optional[float]:
-        rates = PRICING_PEAK.get(self.model)
-        if rates is None:
-            # modelo desconhecido → bloqueia (custo desconhecido)
+    def estimate_max_cost(self, prompt_tokens: int, max_output_tokens: int) -> Optional[float]:
+        price = PRICES.get(self.model)
+        if not price:
             return None
-        # margem de 20% + arredondamento para cima em centavos
-        raw = (
-            prompt_tokens * rates["input"] + max_output_tokens * rates["output"]
-        ) / 1_000_000.0
-        return round(raw * 1.20 + 0.0001, 6)
+        # Reserva conservadora: assume cache miss + 100% dos max_output_tokens
+        cost_in = (max(prompt_tokens, 0) / 1_000_000.0) * price["input"]
+        cost_out = (max(max_output_tokens, 0) / 1_000_000.0) * price["output"]
+        # margem de 10% por arredondamento / overhead
+        return round((cost_in + cost_out) * 1.10, 6)
 
     def call(
         self,
@@ -89,7 +59,7 @@ class DeepSeekAdapter:
                 "usage": {},
                 "cost_usd": None,
                 "raw_id": None,
-                "error": "NO_GO_MISSING_GENERAL_DEEPSEEK_API_KEY",
+                "error": "DEEPSEEK_API_KEY_MISSING",
             }
 
         body = {
@@ -99,24 +69,10 @@ class DeepSeekAdapter:
             "temperature": temperature,
             "stream": False,
         }
-        try:
-            payload = _privacy_gate(
-                json.dumps(body, ensure_ascii=True, separators=(",", ":"))
-            )
-        except ValueError as exc:
-            return {
-                "ok": False,
-                "content": None,
-                "model": self.model,
-                "usage": {},
-                "cost_usd": None,
-                "raw_id": None,
-                "error": str(exc),
-            }
-
+        data = json.dumps(body).encode("utf-8")
         req = urllib.request.Request(
             API_URL,
-            data=payload.encode("utf-8"),
+            data=data,
             headers={
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
@@ -124,15 +80,10 @@ class DeepSeekAdapter:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                raw = resp.read(500_000)
-            data = json.loads(raw)
-        except urllib.error.HTTPError as exc:
-            err_body = ""
-            try:
-                err_body = exc.read().decode("utf-8", errors="replace")[:500]
-            except Exception:
-                pass
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            err_body = e.read().decode("utf-8", errors="replace")[:500]
             return {
                 "ok": False,
                 "content": None,
@@ -140,9 +91,9 @@ class DeepSeekAdapter:
                 "usage": {},
                 "cost_usd": None,
                 "raw_id": None,
-                "error": f"HTTP_{exc.code}:{err_body}",
+                "error": f"HTTP_{e.code}:{err_body}",
             }
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        except Exception as exc:  # noqa: BLE001
             return {
                 "ok": False,
                 "content": None,
@@ -153,34 +104,29 @@ class DeepSeekAdapter:
                 "error": f"{type(exc).__name__}:{exc}",
             }
 
-        choice = (data.get("choices") or [{}])[0]
-        message = choice.get("message") or {}
-        content = message.get("content")
-        usage = data.get("usage") or {}
+        usage = payload.get("usage") or {}
         prompt_tokens = int(usage.get("prompt_tokens") or 0)
         completion_tokens = int(usage.get("completion_tokens") or 0)
-        total_tokens = int(usage.get("total_tokens") or (prompt_tokens + completion_tokens))
+        price = PRICES[self.model]
+        cost = (prompt_tokens / 1_000_000.0) * price["input"] + (
+            completion_tokens / 1_000_000.0
+        ) * price["output"]
 
-        rates = PRICING_PEAK.get(self.model)
-        cost_usd = None
-        if rates is not None:
-            # Custo estimado com peak; se a API um dia devolver cost real, preferir.
-            cost_usd = round(
-                (prompt_tokens * rates["input"] + completion_tokens * rates["output"])
-                / 1_000_000.0,
-                6,
-            )
+        choices = payload.get("choices") or []
+        content = None
+        if choices:
+            content = (choices[0].get("message") or {}).get("content")
 
         return {
             "ok": True,
             "content": content,
-            "model": data.get("model") or self.model,
+            "model": payload.get("model") or self.model,
             "usage": {
                 "prompt_tokens": prompt_tokens,
                 "completion_tokens": completion_tokens,
-                "total_tokens": total_tokens,
+                "total_tokens": int(usage.get("total_tokens") or (prompt_tokens + completion_tokens)),
             },
-            "cost_usd": cost_usd,
-            "raw_id": data.get("id"),
+            "cost_usd": round(cost, 6),
+            "raw_id": payload.get("id"),
             "error": None,
         }

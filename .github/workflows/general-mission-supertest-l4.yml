@@ -1,20 +1,21 @@
-name: GENERAL Mission SUPERTEST L4 (synthetic)
+name: GENERAL Mission SUPERTEST L4 (controlled)
 
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "offline (sem API) ou live (DeepSeek pago, teto US$2)"
+        description: "offline | dry-run | live"
         required: true
         default: "offline"
         type: choice
         options:
           - offline
+          - dry-run
           - live
-      ceiling_usd:
-        description: "Teto de orçamento em USD para esta run"
-        required: true
-        default: "2.0"
+      max_calls:
+        description: "Máximo de chamadas pagas no modo live (1 ou 2)"
+        required: false
+        default: "2"
 
 permissions:
   contents: read
@@ -24,51 +25,50 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  offline-tests:
-    if: github.repository == 'edmilsonalmeida-ai/general-comandante'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - name: Unit tests offline
-        run: |
-          set -e
-          python -m unittest tests.test_mission_executor_offline -v
-      - name: SUPERTEST offline runner
-        env:
-          SUPERTEST_MODE: offline
-          BUDGET_CEILING_USD: ${{ inputs.ceiling_usd }}
-        run: |
-          set -e
-          python scripts/mission_supertest_l4.py
-
-  live-deepseek:
-    if: >-
-      github.repository == 'edmilsonalmeida-ai/general-comandante' &&
-      github.event_name == 'workflow_dispatch' &&
-      inputs.mode == 'live'
-    needs: offline-tests
+  supertest:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout branch of this workflow
+        uses: actions/checkout@v4
         with:
           persist-credentials: false
+
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: SUPERTEST live (DeepSeek Flash, synthetic only)
-        env:
-          SUPERTEST_MODE: live
-          BUDGET_CEILING_USD: ${{ inputs.ceiling_usd }}
-          GENERAL_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_DEEPSEEK_API_KEY }}
+
+      - name: Offline unit tests (always)
         run: |
           set -e
-          python scripts/mission_supertest_l4.py
+          python -m unittest tests.test_mission_executor_offline -v
+
+      - name: Run SUPERTEST runner
+        env:
+          GENERAL_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_DEEPSEEK_API_KEY }}
+          GENERAL_OPENAI_API_KEY: ${{ secrets.GENERAL_OPENAI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          set -e
+          MODE="${{ github.event.inputs.mode }}"
+          MAX_CALLS="${{ github.event.inputs.max_calls }}"
+          echo "MODE=$MODE MAX_CALLS=$MAX_CALLS"
+          if [ "$MODE" = "live" ]; then
+            if [ -z "$GENERAL_DEEPSEEK_API_KEY" ] && [ -z "$DEEPSEEK_API_KEY" ]; then
+              echo "NO_GO: secret GENERAL_DEEPSEEK_API_KEY ausente — abortando antes de qualquer gasto"
+              exit 2
+            fi
+          fi
+          python scripts/run_supertest_l4.py --mode "$MODE" --max-calls "$MAX_CALLS"
+
+      - name: Upload sanitized ledger snapshot (no secrets)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ledger-snapshot
+          path: |
+            estado/budget/
+            estado/missions/
+          if-no-files-found: ignore
