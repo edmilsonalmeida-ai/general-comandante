@@ -38,6 +38,8 @@ def main():
                               "worst_case_for_fresh_run_micro_usd": ceiling,
                               "fresh_run_ceiling_fits": ceiling <= ledger_status["available_micro_usd"],
                               "credentials_present_not_validated": True}))
+            if ceiling > ledger_status["available_micro_usd"]:
+                return 2
         else:
             print(json.dumps(run(args.ledger, adapters, mode="live"), ensure_ascii=False))
     except (Blocked, sqlite3.Error) as exc:

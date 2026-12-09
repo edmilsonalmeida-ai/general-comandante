@@ -41,3 +41,17 @@ Recibos de uma rodada concluída são reutilizados sem nova cobrança. Revisar
 conteúdo, uso e IDs dos cinco recibos antes de homologar. O pacote atual está
 confinado ao caso sintético; a missão #25 continua separada e condicionada
 à homologação.
+
+## Conferência dos recibos sem repetir chamadas
+
+Mantenha o JSON da execução real e o ledger no host autorizado. Antes
+de aprovar, compare ambos em modo somente leitura:
+
+    python -m general_executor.audit resultado.json --ledger "$GENERAL_SHARED_LEDGER"
+
+O comando recalcula as entradas, confere a sequência e os IDs, compara
+custos e saldos com o SQLite e rejeita saída marcada como simulada.
+Ele não faz chamadas de rede e não comprova a origem de um ID. O veredito
+estrutura/ledger não substitui a conferência de proveniência nos
+provedores e a revisão do conteúdo da conversa. Caso haja divergência,
+não repita chamadas sem conciliar a reserva.
