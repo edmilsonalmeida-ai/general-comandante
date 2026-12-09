@@ -1,0 +1,24 @@
+name: General ledger incomplete entry classification
+
+on:
+  push:
+    branches: [lab/general-windows-inventory-20261209]
+    paths: ['.github/workflows/general-ledger-invalid-row-check.yml']
+
+permissions: {}
+
+jobs:
+  audit:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.actor == 'edmilsonalmeida-ai'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 3
+    steps:
+      - name: Classify prior GENERAL ledger entries without exposing contents
+        shell: cmd
+        run: |
+          @echo off
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" exit /b 3
+          where node.exe >NUL 2>&1
+          if errorlevel 1 exit /b 4
+          node.exe -e "const fs=require('node:fs');const p=require('node:path');const cutoff=Date.parse('2026-12-09T12:53:22Z');const files=[];const root=process.env.LOCALAPPDATA?p.join(process.env.LOCALAPPDATA,'GENERAL'):null;if(root)files.push(['profile_legacy',p.join(root,'ledger.jsonl')]);if(process.env.RUNNER_TOOL_CACHE)files.push(['runner_cache_legacy',p.join(process.env.RUNNER_TOOL_CACHE,'general-completion-research','ledger.jsonl')]);let configSource='unknown';function readSafe(file,limit){const l=fs.lstatSync(file);if(!l.isFile()||l.size>limit)throw Error('not_plain');return fs.readFileSync(file,'utf8').replace(/^\uFEFF/,'')}if(root){try{const cfg=JSON.parse(readSafe(p.join(root,'resources.json'),65536));if(typeof cfg.ledger_path==='string'){const match=files.find(([t,file])=>p.normalize(file).toLowerCase()===p.normalize(cfg.ledger_path).toLowerCase());configSource=match?match[0]:'different_location_not_read'}}catch{}}function audit(source,file){const a={source,status:'no_read',since_issue_valid_rows:0,unknown_or_in_scope_invalid:0,invalid:[]};try{if(!fs.existsSync(file)){a.status='absent';return a}a.status='received';let i=0;for(const row of readSafe(file,8388608).split(/\r?\n/)){i++;if(!row.trim())continue;let v;try{v=JSON.parse(row)}catch{}const date=typeof v?.timestamp_utc==='string'&&/^\d{4}-\d\d-\d\dT/.test(v.timestamp_utc)?Date.parse(v.timestamp_utc):NaN;const when=Number.isFinite(date)?date<cutoff?'before_issue':'since_issue':'unknown';const amt=v?.estimated_cost_usd;const ident=v?.response_id;const reasons=[];if(!v||typeof v!=='object')reasons.push('invalid_json_or_type');else{if(!Number.isFinite(date))reasons.push('timestamp_unusable');if(typeof amt!=='number'||!Number.isFinite(amt)||amt<0||amt>10)reasons.push('amount_unusable');if(typeof ident!=='string'||!ident.length||ident.length>300)reasons.push('id_unusable')}if(reasons.length){if(a.invalid.length<12)a.invalid.push({line:i,when,reasons});if(when!=='before_issue')a.unknown_or_in_scope_invalid++}else if(when==='since_issue')a.since_issue_valid_rows++}return a}catch{a.status='unavailable';return a}}console.log('GENERAL_LEDGER_VALIDATION '+JSON.stringify({source_in_installed_config:configSource,sources:files.map(([s,f])=>audit(s,f)),provider_calls:0,canonical_budget_reconciled:false}));"
+          exit /b %ERRORLEVEL%
