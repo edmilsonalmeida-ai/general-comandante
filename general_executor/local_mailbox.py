@@ -39,11 +39,13 @@ class Mailbox:
                 raise ValueError('approval rejected')
 
     def step(self):
-        # Only a deterministic local diagnostic is allowed; not a model or agent test.
+        # This legacy entry point can only run the deterministic diagnostic.
         # Single transaction: concurrent workers cannot double-complete a request.
         with closing(self.connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
-            row = db.execute("SELECT id,digest,request FROM lab_mailbox WHERE state='APPROVED' ORDER BY id LIMIT 1").fetchone()
+            row = next((row for row in db.execute(
+                "SELECT id,digest,request FROM lab_mailbox WHERE state='APPROVED' ORDER BY id"
+            ) if json.loads(row[2]).get('operation') == 'synthetic_roundtrip'), None)
             if row is None:
                 return None
             ident, digest, raw = row

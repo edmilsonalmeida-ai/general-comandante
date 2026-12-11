@@ -8,7 +8,9 @@ def validate(request):
         raise ValueError("invalid fields")
     if not isinstance(request["id"],str) or not re.fullmatch(r"GENERAL-LOCAL-L4-[0-9]{3}",request["id"]):
         raise ValueError("invalid id")
-    if (request["origin"],request["operation"],request["scope"]) != ("general","synthetic_roundtrip","LAB"):
+    if (request["origin"], request["scope"]) != ("general", "LAB") or request["operation"] not in (
+        "synthetic_roundtrip", "synthetic_l4_models_v1"
+    ):
         raise ValueError("operation not allowed")
     return hashlib.sha256(json.dumps(request,sort_keys=True,separators=(",",":")).encode()).hexdigest()
 
