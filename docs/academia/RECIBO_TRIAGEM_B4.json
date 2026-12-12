@@ -1,0 +1,12 @@
+{
+  "block": "B4-screening + B6-prep",
+  "eric_records_sha256": "a97767f4f59273ceab1ae013141e340402c25ce2a584c809277cab6f9d8b07ef",
+  "screening_sha256": "f09aaeef9ecf31941dff4edcf0ca6148d62bb90fe7239f1cb963575e7af38294",
+  "counts": {
+    "INCLUDE_FULLTEXT": 10,
+    "MAYBE_FORMATION": 3,
+    "EXCLUDE": 14
+  },
+  "p1_ids": ["EJ1447879", "EJ1494309", "EJ1470860", "EJ1459650", "EJ1509489", "EJ1506421", "EJ1491777", "EJ1459709", "ED677049", "EJ1519276"],
+  "note": "Triagem por título/resumo; full text pode reverter decisão. Não substitui R2 humano."
+}
