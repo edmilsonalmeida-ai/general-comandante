@@ -1,0 +1,18 @@
+# ERIC export 1 — GenAI + instructional leadership / coordination
+# API: https://api.ies.ed.gov/eric/
+# SHA-256 full JSON: dbeea4d07a0abf0e4729f9a3d7693e7fe3f0b01aa886a449f4457fb2df104f9d
+# numFound: 14
+EJ1447879
+EJ1494309
+ED672718
+EJ1460988
+EJ1470860
+EJ1459650
+EJ1509489
+EJ1506421
+EJ1491777
+EJ1511625
+EJ1459709
+ED677049
+EJ1500285
+ED671292
