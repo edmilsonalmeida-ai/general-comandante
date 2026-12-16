@@ -1,0 +1,48 @@
+name: General preflight Windows WSL
+
+on:
+  push:
+    branches: [lab/general-eng-001-budget]
+    paths: ['.github/workflows/general-wsl-preflight.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: general-eng-001-wsl-preflight
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.actor == 'edmilsonalmeida-ai'
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 5
+    steps:
+      - name: Verify the dedicated General runner
+        shell: cmd
+        run: |
+          @echo off
+          if /I not "%RUNNER_NAME%"=="GENERAL-LAB-WINDOWS" (
+            echo GENERAL_PREFLIGHT incorrect_runner
+            exit /b 3
+          )
+          where wsl.exe >NUL 2>&1
+          if errorlevel 1 (
+            echo GENERAL_PREFLIGHT wsl_not_found
+            exit /b 4
+          )
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check General in Ubuntu WSL with no paid calls
+        shell: cmd
+        run: |
+          @echo off
+          wsl.exe --distribution Ubuntu-24.04 --exec python3 --version
+          if errorlevel 1 (
+            echo GENERAL_PREFLIGHT ubuntu_24_04_or_python_unavailable_for_runner_account
+            exit /b 5
+          )
+          echo GENERAL_PREFLIGHT wsl_python_reached
+          wsl.exe --distribution Ubuntu-24.04 --cd "%GITHUB_WORKSPACE%" --exec python3 -B -m general_executor --preflight
+          exit /b %ERRORLEVEL%
