@@ -1,4 +1,6 @@
+import sqlite3
 import tempfile
+from hashlib import sha256
 import unittest
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
@@ -35,6 +37,34 @@ class TestCheckpoint(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.c.record("A036","",1,277)
         self.assertEqual(self.c.pending("A036",277),[(1,277)])
+
+    def test_verify_receipt_is_bound_to_evidence_and_interval(self):
+        data = b"synthetic receipts only"
+        self.assertEqual(self.c.record_verified("demo", "r1", 1, 4, data), sha256(data).hexdigest())
+        self.c.record_verified("demo", "r1", 1, 4, data)
+        resumed = Checkpoint(self.path)
+        self.assertTrue(resumed.verify_receipt("demo", "r1", 1, 4, data))
+        self.assertFalse(resumed.verify_receipt("demo", "r1", 1, 4, data+b"!"))
+        self.assertFalse(resumed.verify_receipt("demo", "r1", 1, 5, data))
+        self.assertFalse(resumed.verify_receipt("other", "r1", 1, 4, data))
+        with self.assertRaises(ValueError):
+            resumed.record_verified("demo", "r1", 1, 4, data+b"!")
+        self.assertEqual(resumed.covered("demo"), 4)
+
+    def test_legacy_schema_migration_never_upgrades_old_receipts_silently(self):
+        path = str(Path(self.tmp.name)/"legacy.sqlite")
+        db = sqlite3.connect(path)
+        with db:
+            db.execute("CREATE TABLE receipts (doc TEXT, receipt TEXT, first INTEGER, last INTEGER, PRIMARY KEY(doc,receipt))")
+            db.execute("INSERT INTO receipts VALUES (?,?,?,?)", ("demo", "old", 1, 4))
+        db.close()
+        migrated = Checkpoint(path)
+        self.assertEqual(migrated.covered("demo"), 4)
+        self.assertFalse(migrated.verify_receipt("demo", "old", 1, 4, b"legacy"))
+        with self.assertRaises(ValueError):
+            migrated.record_verified("demo", "old", 1, 4, b"legacy")
+        migrated.record_verified("demo", "new", 5, 8, b"new")
+        self.assertTrue(Checkpoint(path).verify_receipt("demo", "new", 5, 8, b"new"))
 
 if __name__=="__main__":
     unittest.main()
