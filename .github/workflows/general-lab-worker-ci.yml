@@ -1,0 +1,31 @@
+name: General worker Windows fixtures
+on:
+  pull_request:
+    paths:
+      - 'general_executor/**'
+      - 'scripts/general-p0-windows.ps1'
+      - '.github/workflows/general-lab-worker-ci.yml'
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Parse with Windows PowerShell and execute offline tests
+        shell: powershell
+        run: |
+          $tokens = $null
+          $parseErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PWD 'scripts\general-p0-windows.ps1'),
+            [ref]$tokens, [ref]$parseErrors) | Out-Null
+          if ($parseErrors.Count) {
+            $parseErrors | Format-List Message,Extent
+            exit 2
+          }
+          python -B -m unittest discover -s general_executor -v
+          exit $LASTEXITCODE

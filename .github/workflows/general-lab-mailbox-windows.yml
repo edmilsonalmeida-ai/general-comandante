@@ -1,0 +1,66 @@
+name: General LAB mailbox Windows
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Submit an unapproved typed request, or read its status'
+        required: true
+        type: choice
+        options: [submit, status]
+      request_id:
+        description: 'GENERAL-LOCAL-L4-NNN'
+        required: true
+        type: string
+      operation:
+        description: 'Typed LAB operation; ignored for status'
+        required: true
+        type: choice
+        options: [synthetic_roundtrip, synthetic_l4_models_v1]
+
+permissions: {}
+concurrency:
+  group: general-lab-mailbox-windows-v1
+  cancel-in-progress: false
+
+jobs:
+  mailbox:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.actor == 'edmilsonalmeida-ai' && github.triggering_actor == 'edmilsonalmeida-ai' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 3
+    steps:
+      - name: Submit or read only; never approve or run inference
+        shell: powershell
+        env:
+          GENERAL_RUNNER_NAME: ${{ runner.name }}
+          GENERAL_ACTION: ${{ inputs.action }}
+          GENERAL_ID: ${{ inputs.request_id }}
+          GENERAL_OPERATION: ${{ inputs.operation }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GENERAL_RUNNER_NAME -cne 'GENERAL-LAB-WINDOWS') { throw 'incorrect_runner' }
+          if ($env:GENERAL_ID -cnotmatch '^GENERAL-LOCAL-L4-[0-9]{3}$') { throw 'invalid_id' }
+          if ($env:GENERAL_ACTION -cnotin @('submit','status')) { throw 'action_denied' }
+          if ($env:GENERAL_OPERATION -cnotin @('synthetic_roundtrip','synthetic_l4_models_v1')) { throw 'operation_denied' }
+          $state = Join-Path $env:LOCALAPPDATA 'GENERAL\general-eng-001\worker-v1'
+          $prog = Join-Path $state 'program'
+          $db = Join-Path $state 'mailbox.sqlite3'
+          if (-not (Test-Path -LiteralPath $db -PathType Leaf)) { throw 'dedicated_mailbox_not_initialized' }
+          foreach ($path in @($state,$prog,$db)) {
+            if (((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'unsafe_mailbox_path' }
+          }
+          Push-Location -LiteralPath $prog
+          $request = $null
+          try {
+            if ($env:GENERAL_ACTION -ceq 'submit') {
+              $request = Join-Path $state ('submit-' + [Guid]::NewGuid().ToString('N') + '.json')
+              @{id=$env:GENERAL_ID; origin='general'; operation=$env:GENERAL_OPERATION; scope='LAB'} |
+                ConvertTo-Json -Compress | Set-Content -LiteralPath $request -Encoding ASCII
+              & python.exe -E -B -s -m general_executor.local_mailbox $db submit $request
+              if ($LASTEXITCODE -ne 0) { throw 'typed_submission_failed' }
+            }
+            & python.exe -E -B -s -m general_executor.local_mailbox $db status $env:GENERAL_ID
+            if ($LASTEXITCODE -ne 0) { throw 'status_failed' }
+          } finally {
+            if ($request -and (Test-Path -LiteralPath $request)) { Remove-Item -LiteralPath $request }
+            Pop-Location
+          }
