@@ -41,3 +41,11 @@ Recibos de uma rodada concluída são reutilizados sem nova cobrança. Revisar
 conteúdo, uso e IDs dos cinco recibos antes de homologar. O pacote atual está
 confinado ao caso sintético; a missão #25 continua separada e condicionada
 à homologação.
+
+## Conferência de recibos
+
+    python -m general_executor.audit resultado-general.json --ledger "$GENERAL_SHARED_LEDGER"
+
+Sem chamadas: compara a sequência, os custos estimados e os recibos gravados.
+O resultado ainda exige prova de origem e avaliação do conteúdo; não homologa
+a rodada automaticamente. Não publique o banco no GitHub.

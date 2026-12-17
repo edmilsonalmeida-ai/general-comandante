@@ -14,10 +14,11 @@
 ## Padrão reutilizável
 1. Offline sempre primeiro e obrigatório.
 2. Ledger único, inteiro (micro-USD), sem criar em silêncio.
-3. Dois transportes reais no mesmo transcript (não respostas isoladas).
-4. Dossiê jurídico público separado de documentos pessoais.
-5. Lacunas declaradas > cobertura fingida.
+3. CI hospedado só offline. Provisão do banco não atesta conciliação e não abre o portão pago.
+4. Dois transportes reais no mesmo transcript (não respostas isoladas).
+5. Dossiê jurídico público separado de documentos pessoais.
+6. Lacunas declaradas > cobertura fingida.
 
 ## Próxima Colônia
 - Host WSL com `GENERAL_LEDGER_RECONCILED=1` + secrets → live-synthetic.
-- Após recibos: merge #29, fechar #26, operar #25 no privado com tabelas/holerites.
+- Após os recibos e a revisão independente, avaliar homologação e fechamento de #26. Não fazer merge ou envio de documentos pessoais automaticamente.

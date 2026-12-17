@@ -1,5 +1,6 @@
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 import tempfile
+import sqlite3
 import unittest
 from pathlib import Path
 from general_executor.budget import Budget
@@ -22,3 +23,12 @@ class StatusTests(unittest.TestCase):
             with self.assertRaises(Exception):
                 status(p)
             self.assertFalse(p.exists())
+
+    def test_rejects_invalid_cap(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / 'ledger.db'
+            with closing(sqlite3.connect(p)) as db, db:
+                db.execute('CREATE TABLE config (id INTEGER, cap INTEGER)')
+                db.execute('INSERT INTO config VALUES (1, 0)')
+            with self.assertRaisesRegex(sqlite3.DatabaseError, 'missing or invalid budget cap'):
+                status(p)

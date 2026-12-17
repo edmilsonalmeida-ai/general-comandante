@@ -26,28 +26,50 @@
 ```bash
 python -m unittest discover -s general_executor -p 'test_*.py' -v
 ```
-Ou Actions: workflow **GENERAL-ENG-001 Homologação L4** → mode=`offline`.
+O workflow manual **GENERAL-ENG-001 — verificação offline** na nuvem roda somente estes testes. Não monta o banco, não recebe credenciais e não tem modo pago.
 
-### B. Bootstrap do ledger (uma vez, host persistente)
+### B. Conferir o ledger existente no host persistente
 ```bash
-python -m general_executor.bootstrap_ledger /caminho/persistente/general_shared_ledger.db
 export GENERAL_SHARED_LEDGER=/caminho/persistente/general_shared_ledger.db
-# Após conciliar qualquer gasto prévio com os provedores:
-export GENERAL_LEDGER_RECONCILED=1
+python -m general_executor.status "$GENERAL_SHARED_LEDGER"
 ```
+
+Use o banco canônico já existente. Caso a operação esteja provisionando esse
+banco pela primeira vez no disco persistente, execute:
+
+```bash
+python -m general_executor.bootstrap_ledger "$GENERAL_SHARED_LEDGER"
+```
+
+O comando só cria a estrutura sem sobrescrever nada; seu resultado
+sempre diz `reconciliation_verified: false`. Um banco novo com zero não prova saldo:
+gastos anteriores e reservas precisam ser conciliados antes do teste real.
 
 ### C. Preflight (sem chamada paga)
 ```bash
-export OPENAI_API_KEY=...
-export DEEPSEEK_API_KEY=...   # ou GENERAL_DEEPSEEK_API_KEY
+# A sessão confia apenas nas credenciais próprias do General já configuradas no host.
+# Somente depois de conciliar gastos e reservas no banco canônico:
+export GENERAL_LEDGER_RECONCILED=1
 python -m general_executor --preflight
 ```
 
+O preflight não autentica as chaves nos provedores e não faz chamadas. Confira
+`fresh_run_ceiling_fits` antes de iniciar uma rodada nova.
+
 ### D. Live synthetic (SUPERTEST L4 — até 5 chamadas, dentro do teto US$2)
 ```bash
-python -m general_executor --live-synthetic
+umask 077
+python -m general_executor --live-synthetic > resultado-general.json
 ```
-Revisar os 5 recibos (id, model, tokens, cost_micro_usd, texto).
+No próprio Windows/WSL do General, após o preflight. Não executar em runners efêmeros.
+Conferir a sequência e o registro dos cinco recibos sem repetir consultas pagas:
+
+```bash
+python -m general_executor.audit resultado-general.json --ledger "$GENERAL_SHARED_LEDGER"
+```
+
+O verificador não prova procedência nem aprova a qualidade das respostas; revise
+esses dois pontos separadamente antes de homologar.
 
 ### E. Homologação explícita
 Comentar na issue #26: `HOMOLOGADO L4` + link do run + saldo residual.  
@@ -57,8 +79,8 @@ Só então executar #25 com o saldo remanescente.
 
 | Impedimento | Mitigação |
 |-------------|-----------|
-| Secrets no GitHub Actions | Já mapeados: `OPENAI_API_KEY`, `GENERAL_DEEPSEEK_API_KEY` |
-| Ledger efêmero no ubuntu-latest | Live de homologação definitiva deve rodar no host Windows/WSL com disco persistente |
+| Credenciais | Próprias do General e acessíveis na sessão autorizada do host, não enviadas para o CI |
+| CI efêmero | O modo pago e o upload do banco foram removidos; CI executa testes offline |
 | Modelo inválido | Corrigido para gpt-4o-mini |
 | Reinício de orçamento | `bootstrap_ledger` recusa sobrescrever ledger existente |
 
