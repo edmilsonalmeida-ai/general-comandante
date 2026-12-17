@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 1.2 — Em validação
+
+- O B1 pode vincular novos recibos e seus intervalos ao SHA-256 dos bytes da evidência.
+- A migração preserva contagens e mantém recibos legados como não verificáveis por hash.
+- Demonstração sintética sem rede; integridade local não comprova autoria, leitura nem aceite operacional.
+
 ## 1.1 — 13/11/2026 — Formalização do SUPERLAB
 
 - Criação do `SUPERLAB.md` como constituição do ambiente de laboratório pessoal.
