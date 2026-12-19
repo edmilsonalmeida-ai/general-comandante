@@ -1,0 +1,6 @@
+# GENERAL #26: ensaio de retomada entre executores, LAB
+O workflow manual inicia dois jobs independentes na infraestrutura hospedada. A primeira instância confirma uma concessão persistente de 15 s e o seu processo filho recebe SIGKILL antes de qualquer efeito. Após o vencimento, a segunda adquire o mesmo ID com geração 2. O efeito, o registro de despacho e a conclusão são atômicos no PostgreSQL. O replay deve devolver o mesmo SHA-256 e um efeito total. Compare os recibos e as duas impressões de executor. Teste sintético não equivale a validação com fornecedores.
+
+O esquema do ensaio clona apenas o contrato da fila em tabelas próprias, para nunca retirar tarefas da fila geral. A role de teste não é proprietária; conceder somente CONNECT no banco de laboratório, USAGE no esquema do ensaio e EXECUTE em `general_queue_drill.step(text,text)`. Sem acesso direto às tabelas e sem acesso à fila geral. A role começa NOLOGIN; a senha deve ir só ao segredo de ambiente protegido. O teste exige autorização explícita em `GENERAL_NEON_DRILL_ALLOWED` e aprovação na interface do ambiente lab. Reexecução do mesmo run não é elegível; IDs diferentes correspondem a ensaios diferentes.
+
+Não ativa produção, Windows do titular, dados pessoais, chamadas a IA, gastos ou alterações em projetos paralelos. O ensaio não autoriza a integração do executor real nem a homologação #26.
