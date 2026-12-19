@@ -1,4 +1,4 @@
--- Synthetic amounts only; not the provider ledger. Run as one transaction in GENERAL LAB only.
+-- Only synthetic amounts, never a live provider ledger.
 BEGIN;
 DO $guard$ BEGIN
  IF current_database() <> 'general_lab' THEN RAISE EXCEPTION 'GENERAL_LAB_ONLY'; END IF;
@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS general_finance_fixture.budget (
  scope text PRIMARY KEY CHECK (scope = 'LAB_SYNTHETIC'),
  cap_micro bigint NOT NULL CHECK (cap_micro = 2000000)
 );
+
+ALTER TABLE general_finance_fixture.budget ADD COLUMN IF NOT EXISTS revision bigint NOT NULL DEFAULT 0;
 
 INSERT INTO general_finance_fixture.budget(scope,cap_micro) VALUES ('LAB_SYNTHETIC',2000000) ON CONFLICT DO NOTHING;
 
@@ -39,8 +41,8 @@ BEGIN
  IF p_id IS NULL OR p_id !~ '^fixture-[a-z0-9-]{1,70}$'
     OR p_ceiling IS NULL OR p_ceiling NOT BETWEEN 1 AND 2000000
  THEN RAISE EXCEPTION 'INVALID_FIXTURE_REQUEST'; END IF;
- SELECT b.cap_micro INTO STRICT cap FROM general_finance_fixture.budget b
-   WHERE b.scope='LAB_SYNTHETIC' FOR UPDATE;
+ UPDATE general_finance_fixture.budget b SET revision=b.revision+1
+   WHERE b.scope='LAB_SYNTHETIC' RETURNING b.cap_micro INTO STRICT cap;
  SELECT * INTO old FROM general_finance_fixture.reservation
    WHERE scope='LAB_SYNTHETIC' AND request_id=p_id;
  IF FOUND THEN
@@ -61,7 +63,7 @@ RETURNS text
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog AS $fn$
 DECLARE old text;
 BEGIN
- PERFORM 1 FROM general_finance_fixture.budget WHERE scope='LAB_SYNTHETIC' FOR UPDATE;
+ UPDATE general_finance_fixture.budget SET revision=revision+1 WHERE scope='LAB_SYNTHETIC';
  SELECT status INTO STRICT old FROM general_finance_fixture.reservation
    WHERE scope='LAB_SYNTHETIC' AND request_id=p_id;
  IF old='SETTLED' THEN RETURN 'ALREADY_SETTLED'; END IF;
@@ -76,7 +78,7 @@ DECLARE old general_finance_fixture.reservation%ROWTYPE;
 BEGIN
  IF p_receipt IS NULL OR p_receipt !~ '^fixture-[a-z0-9-]{1,70}$' OR p_actual IS NULL OR p_actual < 0
    THEN RAISE EXCEPTION 'INVALID_FIXTURE_RECEIPT'; END IF;
- PERFORM 1 FROM general_finance_fixture.budget WHERE scope='LAB_SYNTHETIC' FOR UPDATE;
+ UPDATE general_finance_fixture.budget SET revision=revision+1 WHERE scope='LAB_SYNTHETIC';
  SELECT * INTO STRICT old FROM general_finance_fixture.reservation WHERE scope='LAB_SYNTHETIC' AND request_id=p_id;
  IF old.status='SETTLED' THEN
    IF old.actual_micro<>p_actual OR old.synthetic_receipt<>p_receipt THEN RAISE EXCEPTION 'RECEIPT_CONFLICT'; END IF;
