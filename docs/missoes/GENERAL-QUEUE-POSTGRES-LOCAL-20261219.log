@@ -1,0 +1,23 @@
+postgres (PostgreSQL) 17.12
+PASS wrong database rejected
+PASS no default execution / direct writes
+PASS authorized insert
+PASS idempotent insert
+PASS changed request denied
+PASS no live operation
+PASS first worker claim
+PASS reopen and reclaim with new fence
+PASS old worker rejected
+PASS new worker renewal
+PASS dispatch recorded
+PASS dispatch cannot repeat
+PASS completion persists
+PASS receipt readback independent backend
+PASS lease for interruption
+PASS dispatch before lost result
+PASS execution backend killed before receipt
+PASS post-dispatch result never retried after restart
+PASS uncertain state persisted
+PASS stale result cannot bypass quarantine
+PASS two unique jobs after all restarts
+RESULT: native PostgreSQL files; separate sequential OS processes; crash/reopen; no concurrent sessions, cloud, provider calls, or expense.
