@@ -65,6 +65,13 @@ class AuditTests(unittest.TestCase):
             self.assertFalse(p.exists())
             self.assertNotIn(str(p), out.getvalue())
 
+    def test_reject_ambiguous_receipt_identifiers(self):
+        for invalid in ("   ", "\x00", " synthetic-1", "synthetic-1 ", "line\nfeed"):
+            with self.subTest(invalid=repr(invalid)):
+                with self.assertRaises(ValueError):
+                    f.identifier(invalid)
+        self.assertEqual(f.identifier("synthetic-1"), "synthetic-1")
+
     def test_reject_unexpected_export_content(self):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "legacy.jsonl"
