@@ -1,0 +1,104 @@
+{
+  "date": "2026-12-19",
+  "scope": "GENERAL LAB only",
+  "actions_to_postgres": false,
+  "postgres": {
+    "engine": "18.7",
+    "database": "general_lab",
+    "transport": "Neon authenticated connector",
+    "backend_tls_flag": false
+  },
+  "reader": {
+    "database": "general_lab",
+    "login_enabled": false,
+    "read_probe": true,
+    "raw_checkpoint_access": false,
+    "raw_receipt_access": false,
+    "create_in_public": false
+  },
+  "queue": {
+    "db": "general_lab",
+    "driver": "Neon authenticated connector; separate calls",
+    "gateway": "Not GitHub Actions or physical Windows",
+    "parallel_claim_counts": [
+      1,
+      0
+    ],
+    "recovery_fence": 2,
+    "stale_worker_can_dispatch": false,
+    "replayed_state": "complete",
+    "completed": {
+      "state": "complete",
+      "fence": "2",
+      "receipt_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "post_dispatch_timeout": {
+      "state": "uncertain",
+      "next_worker_claimed": false
+    },
+    "provider_calls": 0,
+    "real_spend_micro": 0
+  },
+  "finance": {
+    "provider_calls": 0,
+    "real_spend_micro": 0,
+    "mode": "LAB_SYNTHETIC_ONLY",
+    "attempts": [
+      "RESERVED_NEW",
+      "CAP_BLOCKED"
+    ],
+    "steps": [
+      [
+        "lost_ack",
+        "RECONCILE_NO_RETRY"
+      ],
+      [
+        "no_retry",
+        "RECONCILE_NO_RETRY"
+      ],
+      [
+        "blocked_while_uncertain",
+        "CAP_BLOCKED"
+      ],
+      [
+        "settled_fixture",
+        "SETTLED_NEW"
+      ],
+      [
+        "settle_replay",
+        "REUSE_SETTLED"
+      ],
+      [
+        "exact_cap",
+        "RESERVED_NEW"
+      ],
+      [
+        "cap_plus_one",
+        "CAP_BLOCKED"
+      ]
+    ],
+    "observed": [
+      {
+        "entries": "2",
+        "encumbered_micro": "2000000"
+      }
+    ],
+    "historical_billing_reconciled": false
+  },
+  "historical_receipts": {
+    "calculated_micro_usd": [
+      59,
+      373,
+      525
+    ],
+    "total_micro_usd": 957,
+    "billed_amount_verified": false,
+    "canonical_reconciled": false
+  },
+  "tests": {
+    "local_preflight_contract_passed": 5,
+    "manual_only_yaml": true
+  },
+  "no_providers_or_paid_calls": true,
+  "operational_acceptance": false
+}
