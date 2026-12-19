@@ -1,0 +1,32 @@
+name: GENERAL Neon two-runner queue LAB drill
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: general-neon-queue-lab-drill
+  cancel-in-progress: false
+jobs:
+  two-host-drill:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    environment: lab
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        executor: [interrupt, follow]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check local client and CA
+        run: test -x /usr/bin/psql && test -r /etc/ssl/certs/ca-certificates.crt
+      - name: Run one fixed queue drill role
+        env:
+          GENERAL_NEON_DRILL_ALLOWED: ${{ vars.GENERAL_NEON_DRILL_ALLOWED }}
+          GENERAL_PGHOST: ${{ secrets.GENERAL_LAB_PGHOST }}
+          GENERAL_DRILL_PGPASSWORD: ${{ secrets.GENERAL_LAB_DRILL_PASSWORD }}
+          GENERAL_DRILL_MODE: ${{ matrix.executor }}
+        run: python3 -B -I general_executor/postgres_queue_drill.py "$GENERAL_DRILL_MODE" "g26-drill-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
