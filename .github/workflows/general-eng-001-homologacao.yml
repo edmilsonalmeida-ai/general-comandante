@@ -1,0 +1,25 @@
+name: GENERAL-ENG-001 — verificação offline
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unit tests without provider credentials or calls
+        run: |
+          set -e
+          env -u OPENAI_API_KEY -u DEEPSEEK_API_KEY -u GENERAL_DEEPSEEK_API_KEY \
+            python -m unittest discover -s general_executor -p 'test_*.py' -v
