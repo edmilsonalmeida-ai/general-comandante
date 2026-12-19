@@ -11,7 +11,8 @@ CAP = 2_000_000
 SOURCES = ("ledger", "legacy", "provider")
 
 def identifier(value):
-    if not isinstance(value, str) or not value or len(value) > 200:
+    if (not isinstance(value, str) or not value or len(value) > 200
+            or value != value.strip() or not value.isprintable()):
         raise ValueError("invalid identifier")
     return value
 
