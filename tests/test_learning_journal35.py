@@ -57,6 +57,19 @@ class JournalTests(unittest.TestCase):
         self.assertTrue(self.record("retention", evidence="T", runtime="fresh"))
         self.assertEqual("fresh", self.j.receipts("member", "L1", 1)["retention"][0])
 
+    def test_coverage_separates_members_and_versions_without_receipt_details(self):
+        self.record()
+        self.record("comprehension", evidence="R-comprehension")
+        self.record(lesson="L1", version=2, evidence="R-v2")
+        self.record(recipient="other", evidence="R-other")
+        self.assertEqual(
+            {("L1", 1): ("delivery", "comprehension"), ("L1", 2): ("delivery",)},
+            self.j.coverage("member"),
+        )
+        self.assertEqual({}, self.j.coverage("unseen"))
+        with self.assertRaises(ValueError):
+            self.j.coverage("bad recipient")
+
     def test_invalid_read(self):
         with self.assertRaises(ValueError):
             self.j.receipts("member", "L1", True)
