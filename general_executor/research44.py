@@ -101,8 +101,12 @@ class ResearchJournal:
                 != (self.pin, self.budget)):
             raise PermissionError("Journal policy changed")
 
-    def execute(self, session, request):
-        if (type(request) is not dict or set(request) !=
+    def _authorized_request(self, session, request):
+        if type(request) is not dict:
+            raise ValueError("Invalid request")
+        # Snapshot before authorization and hashing; never reuse caller-owned fields.
+        request = dict(request)
+        if (set(request) !=
                 {"task", "actor", "executor", "source", "operation", "credit_limit"}):
             raise ValueError("Invalid request")
         for name in ("task", "actor", "executor"):
@@ -117,19 +121,62 @@ class ResearchJournal:
             raise PermissionError("Executor not bound to capability")
         if self.authorize(session, request=dict(request), manifest_digest=self.pin) is not True:
             raise PermissionError("Session not authorized")
+        return request
+
+    @staticmethod
+    def _verified_completed(row, request):
+        try:
+            receipt, result = json.loads(row[2]), json.loads(row[3])
+            if (receipt["request_sha256"] != digest(request)
+                    or receipt["task"] != request["task"]
+                    or receipt["actor"] != request["actor"]
+                    or receipt["executor"] != request["executor"]
+                    or receipt["source"] != SOURCE or receipt["status"] != "complete"
+                    or type(receipt["credits"]) is not int or receipt["credits"] != 1
+                    or not isinstance(receipt["provider_id"], str)
+                    or not IDENT.fullmatch(receipt["provider_id"])
+                    or set(result) != {"source", "markdown"} or result["source"] != SOURCE
+                    or not isinstance(result["markdown"], str)
+                    or receipt["result_sha256"] != digest(result)):
+                raise ValueError
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise RuntimeError("Stored result failed integrity check") from None
+        return receipt, result
+
+    def recover(self, session, request):
+        """Recover the private stored result without a provider call or new charge.
+
+        Same authenticated actor, executor and request only. A future broker
+        must authorize delivery of a reference to a separate Micelio principal.
+        """
+        request = self._authorized_request(session, request)
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            self._check_policy(db)
+            row = db.execute("SELECT request_hash,state,receipt,result FROM research44_jobs WHERE task=?",
+                             (request["task"],)).fetchone()
+            if row is None or row[0] != digest(request):
+                raise PermissionError("No matching authorized task")
+            if row[1] != "complete":
+                raise RuntimeError("Uncertain prior execution; reconciliation required")
+            receipt, result = self._verified_completed(row, request)
+            return {"receipt": receipt, "result": result}
+
+    def execute(self, session, request):
+        request = self._authorized_request(session, request)
         request_hash = digest(request)
         task = request["task"]
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             self._check_policy(db)
-            previous = db.execute("SELECT request_hash,state,receipt FROM research44_jobs WHERE task=?",
+            previous = db.execute("SELECT request_hash,state,receipt,result FROM research44_jobs WHERE task=?",
                                   (task,)).fetchone()
             if previous:
                 if previous[0] != request_hash:
                     raise ValueError("Conflicting task identifier")
                 if previous[1] != "complete":
                     raise RuntimeError("Uncertain prior execution; reconciliation required")
-                return json.loads(previous[2])
+                return self._verified_completed(previous, request)[0]
             used = db.execute("SELECT COALESCE(SUM(reserved),0) FROM research44_jobs").fetchone()[0]
             if used + 1 > self.budget:
                 raise PermissionError("LAB credit reservation exhausted")
