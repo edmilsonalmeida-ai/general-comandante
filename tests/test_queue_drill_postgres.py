@@ -8,8 +8,8 @@ import tempfile
 import time
 
 root=Path(__file__).resolve().parents[1]
-bins=Path(os.environ["PG_BINDIR"])
 def execute(args, **kw):
+    bins=Path(os.environ["PG_BINDIR"])
     return subprocess.run([str(bins/args[0]),*args[1:]],check=True,capture_output=True,text=True,timeout=10,**kw)
 
 def verify():
