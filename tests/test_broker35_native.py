@@ -1,0 +1,123 @@
+"""Opt-in, disposable native PostgreSQL. No caller-supplied URL or cloud credentials."""
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+import unittest
+from uuid import uuid4
+
+from test_broker35_authenticated import fixture, ROOT
+from core.colony_postgres_broker import sign
+
+
+@unittest.skipUnless(os.environ.get("GENERAL35_TEST_PG_BIN"), "Set GENERAL35_TEST_PG_BIN for private initdb")
+class PostgreSQLTests(unittest.TestCase):
+    def test_roundtrip_and_revocation(self):
+        import psycopg
+        bins = Path(os.environ["GENERAL35_TEST_PG_BIN"]).resolve(strict=True)
+        with tempfile.TemporaryDirectory(prefix="general35-") as path:
+            data = Path(path) / "db"
+            def pg(tool, *args):
+                subprocess.run([bins / tool, *args], check=True, timeout=35, stdout=subprocess.DEVNULL)
+
+            pg("initdb", "-D", data, "-U", "postgres", "--auth-local=trust", "--auth-host=reject",
+               "--no-locale", "-E", "UTF8")
+            pg("pg_ctl", "-D", data, "-l", Path(path) / "pg.log",
+               "-o", f"-k {path} -c listen_addresses='' -c unix_socket_permissions=0700", "-w", "start")
+            try:
+                def db(user, database="general_lab", **kw):
+                    return psycopg.connect(host=path, port=5432, dbname=database, user=user,
+                                           connect_timeout=5, **kw)
+
+                with db("postgres", "postgres", autocommit=True) as admin:
+                    admin.execute("CREATE DATABASE general_lab")
+                with db("postgres", autocommit=True) as admin:
+                    admin.execute((ROOT / "tests/fixtures/colony35_p0.sql").read_text())
+                    admin.execute((ROOT / "sql/general35_send_message.sql").read_text())
+                    self.check_channel(admin, lambda: db("general35_host", application_name="test35"))
+            finally:
+                pg("pg_ctl", "-D", data, "-m", "fast", "-w", "stop")
+
+    def check_channel(self, admin, connect):
+        import psycopg
+        broker, keys = fixture(connect)
+        def enroll(gen):
+            with admin.transaction():
+                admin.execute("INSERT INTO general_colony35.broker_epoch VALUES (%s,%s,%s)",
+                              (gen, broker.auth.epoch, broker.seal))
+                for r in keys:
+                    if gen == 1:
+                        admin.execute("INSERT INTO general_colony35.identity(agent_id,authority,principal) "
+                                      "VALUES (%s,'postgres-role',%s)", (r, "general35_"+r))
+                    admin.execute("INSERT INTO general_colony35.broker_member(generation,agent_id,principal) "
+                                  "VALUES (%s,%s,%s)", (gen, r, "general35_"+r))
+
+        enroll(1)
+        sessions = {r: str(uuid4()) for r in keys}
+        def request(actor, op, **args):
+            return sign(keys[actor], broker.seal, actor, sessions[actor], op, args)
+
+        def run(actor, op, **args):
+            return broker.execute(request(actor, op, **args))
+
+        g, m = "general", "micelio"
+        for actor in keys:
+            run(actor, "open")
+            run(actor, "put_memory", key="lesson", version=1, value=actor)
+        req, rep = str(uuid4()), str(uuid4())
+        run(g, "send", peer=m, message_id=req, value="question")
+        with self.assertRaisesRegex(psycopg.Error, "Invalid acknowledgement"):
+            run(g, "ack", message_id=req)
+        self.assertEqual(run("vigia", "read_messages")["data"], [])
+        reply = dict(message_id=rep, peer=g, value="answer", reply_to=req)
+        run(m, "reply", **reply)
+        run(m, "close")
+        with self.assertRaisesRegex(psycopg.Error, "Inactive session"):
+            run(m, "read_memory")
+        sessions[m] = str(uuid4())
+        run(m, "open")
+        self.assertTrue(run(m, "reply", **reply)["receipt"]["repeated"])
+        with self.assertRaisesRegex(psycopg.Error, "Message conflict"):
+            run(m, "reply", **dict(reply, message_id=str(uuid4())))
+        run(m, "ack", message_id=req)
+        run(g, "ack", message_id=rep)
+        rows = run(g, "read_messages")["data"]
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all(x["acknowledged"] for x in rows))
+        old = request(m, "read_memory")
+        broker.execute(old)
+        with self.assertRaises(psycopg.errors.UniqueViolation):
+            broker.execute(old)
+        previous = broker
+        broker, _ = fixture(connect, keys=keys, generation=2)
+        enroll(2)
+        with self.assertRaisesRegex(psycopg.Error, "Inactive manifest"):
+            previous.execute(old)
+        for actor in keys:
+            sessions[actor] = str(uuid4())
+            run(actor, "open")
+            self.assertEqual(run(actor, "read_memory")["data"], [["lesson", 1, {"ref": actor}]])
+        run(m, "put_memory", key="lesson", version=2, value="next")
+        self.assertEqual(len(run(m, "read_memory")["data"]), 2)
+        self.assertEqual(run(m, "read_messages")["data"], [])
+
+        # Confirm a real waiter before releasing the revocation transaction.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with admin.transaction():
+                admin.execute("UPDATE general_colony35.broker_member SET revoked_at=clock_timestamp() "
+                              "WHERE generation=2 AND agent_id=%s", (m,))
+                pending = pool.submit(run, m, "read_memory")
+                deadline = time.monotonic()+3
+                while time.monotonic() < deadline:
+                    if admin.execute("SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted "
+                                     "AND relation='general_colony35.broker_member'::regclass)").fetchone()[0]:
+                        break
+                    time.sleep(.02)
+                else:
+                    self.fail("No concurrent broker lock observed")
+            with self.assertRaisesRegex(psycopg.Error, "Inactive identity"):
+                pending.result(timeout=5)
+        self.assertEqual(admin.execute("SELECT count(*) FROM general_colony35.message").fetchone()[0], 2)
+        self.assertEqual(admin.execute("SELECT count(*) FROM general_colony35.ack").fetchone()[0], 2)
