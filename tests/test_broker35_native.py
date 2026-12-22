@@ -9,7 +9,7 @@ import unittest
 from uuid import uuid4
 
 from test_broker35_authenticated import fixture, ROOT
-from core.colony_postgres_broker import sign
+from core.colony_postgres_broker import sign, SETUP, DISPATCH, canonical
 
 
 @unittest.skipUnless(os.environ.get("GENERAL35_TEST_PG_BIN"), "Set GENERAL35_TEST_PG_BIN for private initdb")
@@ -102,6 +102,24 @@ class PostgreSQLTests(unittest.TestCase):
         run(m, "put_memory", key="lesson", version=2, value="next")
         self.assertEqual(len(run(m, "read_memory")["data"]), 2)
         self.assertEqual(run(m, "read_messages")["data"], [])
+
+        # The relay may submit two signed actions in one transaction. The new
+        # opened_at must follow the close, even if the transaction began earlier.
+        prior = sessions[g]
+        with connect() as db:
+            for statement in SETUP:
+                db.execute(statement)
+            for op in ("close", "open"):
+                if op == "open":
+                    sessions[g] = str(uuid4())
+                param = broker.prepare(request(g, op))
+                reply = db.execute(DISPATCH, (canonical(param).decode(),)).fetchone()[0]
+                broker.validate_result(param, reply)
+        self.assertTrue(admin.execute(
+            "SELECT b.opened_at >= a.closed_at FROM general_colony35.session a, "
+            "general_colony35.session b WHERE a.session_id=%s AND b.session_id=%s",
+            (prior, sessions[g])).fetchone()[0])
+        self.assertEqual(run(g, "read_memory")["data"], [["lesson", 1, {"ref": g}]])
 
         # Confirm a real waiter before releasing the revocation transaction.
         with ThreadPoolExecutor(max_workers=1) as pool:

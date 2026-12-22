@@ -247,7 +247,9 @@ BEGIN
     SET LOCAL ROLE general35_broker;
 
     IF op='open' THEN
-        INSERT INTO general_colony35.session(session_id,agent_id,broker_generation) VALUES(s,a,gen);
+        -- now() is the start of the transaction. A batch may just have closed a session.
+        INSERT INTO general_colony35.session(session_id,agent_id,broker_generation,opened_at)
+           VALUES(s,a,gen,clock_timestamp());
         result := to_jsonb(s);
     ELSIF op='close' THEN
         UPDATE general_colony35.session SET closed_at=clock_timestamp()
@@ -256,8 +258,8 @@ BEGIN
         result := to_jsonb(s);
     ELSIF op IN ('send','reply') THEN
         IF (op='reply') <> (parent IS NOT NULL) THEN RAISE EXCEPTION 'Invalid correlation'; END IF;
-        INSERT INTO general_colony35.message(message_id,sender,recipient,sender_session,reply_to,payload)
-          VALUES(mid,a,dest,s,parent,v) ON CONFLICT DO NOTHING;
+        INSERT INTO general_colony35.message(message_id,sender,recipient,sender_session,reply_to,payload,created_at)
+          VALUES(mid,a,dest,s,parent,v,clock_timestamp()) ON CONFLICT DO NOTHING;
         same_effect := NOT FOUND;
         IF same_effect AND NOT EXISTS (SELECT FROM general_colony35.message m
               JOIN general_colony35.session ss ON m.sender_session=ss.session_id
@@ -267,8 +269,8 @@ BEGIN
         END IF;
         result := to_jsonb(mid);
     ELSIF op='ack' THEN
-        INSERT INTO general_colony35.ack(message_id,recipient,recipient_session)
-          VALUES(mid,a,s) ON CONFLICT DO NOTHING;
+        INSERT INTO general_colony35.ack(message_id,recipient,recipient_session,acknowledged_at)
+          VALUES(mid,a,s,clock_timestamp()) ON CONFLICT DO NOTHING;
         same_effect := NOT FOUND;
         result := to_jsonb(mid);
     ELSIF op='read_receipts' THEN
