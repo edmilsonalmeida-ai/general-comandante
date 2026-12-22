@@ -6,7 +6,7 @@ from html.parser import HTMLParser
 import json
 import re
 
-VERSION = "ambiental44-catalogue-v1"
+VERSION = "ambiental44-catalogue-v1.1"
 MAX_BYTES = 1_048_576
 MAP = "https://brasil.mapbiomas.org/iniciativas-e-produtos/cobertura-e-uso-da-terra/cobertura-30m/cobertura/"
 MAP_LICENSE = "https://brasil.mapbiomas.org/uso-de-dados/"
@@ -74,6 +74,7 @@ class _Structure(HTMLParser):
     VOID = frozenset("area base br col embed hr img input link meta param source track wbr".split())
     SKIP = frozenset("head script style template noscript svg".split())
     CAP = frozenset({"td", "th", "p"})
+    INLINE = frozenset("a abbr b br cite code em i mark small span strong sub sup u".split())
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.stack = []
@@ -94,11 +95,23 @@ class _Structure(HTMLParser):
                     if (prop.strip(), value) in {("display", "none"), ("visibility", "hidden"),
                                                   ("visibility", "collapse")}:
                         hidden = True
+        if not hidden and tag not in self.INLINE:
+            for frame in self.stack:
+                if frame["tag"] in self.CAP:
+                    frame["valid"] = False
         if tag in self.VOID:
             return
         if len(self.stack) >= 256:
             raise CatalogueError("html_depth_limit")
-        self.stack.append(dict(tag=tag, hidden=hidden, parts=[], cells=[]))
+        ancestors = [frame["tag"] for frame in self.stack]
+        valid = True
+        if tag == "tr":
+            valid = (bool(ancestors) and (ancestors[-1] == "table" or
+                     len(ancestors) >= 2 and ancestors[-2] == "table"
+                     and ancestors[-1] in {"thead", "tbody", "tfoot"}))
+        elif tag in {"td", "th"}:
+            valid = bool(ancestors) and ancestors[-1] == "tr" and self.stack[-1]["valid"]
+        self.stack.append(dict(tag=tag, hidden=hidden, valid=valid, parts=[], cells=[]))
 
     def handle_startendtag(self, tag, attrs):
         self.handle_starttag(tag, attrs)
@@ -116,6 +129,8 @@ class _Structure(HTMLParser):
         frame = self.stack[index]
         del self.stack[index:]
         if frame["hidden"]:
+            return
+        if frame["tag"] in self.CAP | {"tr"} and not frame["valid"]:
             return
         if tag in {"td", "th"}:
             for row in reversed(self.stack):
@@ -163,19 +178,28 @@ def _read(r, endpoint):
     return p
 
 
+def _affirmative(block):
+    # Conservative fixed-edition parser; cannot interpret arbitrary language.
+    return not re.search(r"\b(não|nunca|sem|exceto|antiga|anterior|substituída)\b",
+                         block.lower())
+
+
 def parse_mapbiomas(r):
     p = _read(r, MAP)
     rows = [row for row in p.rows if row and row[0] == MAP_TABLE]
     if len(rows) != 1 or len(rows[0]) != 4:
         raise CatalogueError("mapbiomas_catalogue_row")
     _, scope, description, release = rows[0]
-    text = norm(p.visible)
+    periods = [block for block in p.paragraphs if re.search(
+        r"\bColeção 11\b", block) and set(re.findall(r"\bcoleção\s+(\d+)\b", block.lower())) == {"11"}
+        and "série histórica" in block.lower()
+        and re.search(r"\b1985\s+a\s+2025\b", block) and _affirmative(block)]
     if (scope != "Biomas, estados e municípios brasileiros"
             or "hectare (ha)" not in description
             or "classe de cobertura e uso da terra" not in description
             or "Coleção 11 do MapBiomas 30m" not in description
             or release != "v1 - Publicada em 12 de agosto de 2026"
-            or "1985 a 2025" not in text):
+            or len(periods) != 1 or not _affirmative(description)):
         raise CatalogueError("mapbiomas_catalogue_drift")
     return Metadata("MapBiomas Cobertura", "Brasil: biomas, UF e municípios", "anual",
                     1985, 2025, 11, 30, "ha", MAP_TABLE, "2026-08-12",
@@ -185,8 +209,10 @@ def parse_mapbiomas(r):
 
 def parse_prodes(r):
     p = _read(r, PRODES)
-    if not any("Prodes é o sistema de monitoramento anual da supressão de vegetação nativa" in x
-               and "todos os biomas brasileiros" in x for x in p.paragraphs):
+    if not any(x.startswith("O Prodes é o sistema de monitoramento anual") 
+               and "supressão de vegetação nativa" in x
+               and "todos os biomas brasileiros" in x and _affirmative(x)
+               for x in p.paragraphs):
         raise CatalogueError("prodes_scope_drift")
     return Metadata("INPE PRODES", "todos os biomas brasileiros; consultar recorte por produto",
                     "anual", None, None, None, None, None, None, None,
@@ -197,8 +223,12 @@ def parse_prodes(r):
 
 def parse_deter(r):
     p = _read(r, DETER)
-    if not any("Deter é o sistema de monitoramento diário" in x and "alertas" in x
-               and all(y in x for y in ("Amazônia", "Cerrado", "Pantanal")) for x in p.paragraphs):
+    if not any(x.startswith("O Deter é o sistema de monitoramento diário")
+               and "alertas" in x and "Amazônia Legal Brasileira" in x
+               and "nos biomas Cerrado e Pantanal" in x
+               and re.search(r"áreas de Não-Floresta(?:\s+\d+)? na Amazônia", x)
+               and _affirmative(x.replace("Não-Floresta", "NaoFloresta"))
+               for x in p.paragraphs):
         raise CatalogueError("deter_scope_drift")
     return Metadata("INPE DETER", "Amazônia Legal, Cerrado, Pantanal e áreas não florestais da Amazônia",
                     "diária (monitoramento), não taxa anual", None, None, None, None,
