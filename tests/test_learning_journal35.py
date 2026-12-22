@@ -18,7 +18,7 @@ class JournalTests(unittest.TestCase):
         self.assertTrue(self.record())
         self.j = LearningJournal(self.path, lambda **k: self.fail("reverified duplicate"))
         self.assertFalse(self.record())
-        self.assertEqual(["delivery"], list(self.j.receipts(*self.key.values())))
+        self.assertEqual(["delivery"], list(self.j.receipts("member", "L1", 1)))
 
     def test_conflicting_payload(self):
         self.record()
@@ -28,27 +28,40 @@ class JournalTests(unittest.TestCase):
     def test_receipt_reuse(self):
         self.record()
         with self.assertRaises(ValueError):
-            self.record(runtime="other")
+            self.record(recipient="other")
 
     def test_sequence_and_independent_review(self):
         with self.assertRaises(ValueError):
             self.record("practice")
         for i, stage in enumerate(STAGES[:-1]):
-            self.assertTrue(self.record(stage, evidence=f"step{i}"))
+            self.assertTrue(self.record(stage, evidence=f"step{i}", runtime="later" if stage == "retention" else "runner"))
         with self.assertRaises(ValueError):
             self.record("review", "member")
-        self.assertTrue(self.record("review"))
-        self.assertEqual(list(STAGES), list(self.j.receipts(*self.key.values())))
+        with self.assertRaises(ValueError):
+            self.record("review", runtime="later")
+        self.assertTrue(self.record("review", runtime="auditor"))
+        self.assertEqual(list(STAGES), list(self.j.receipts("member", "L1", 1)))
+
+    def test_retention_requires_fresh_runtime_and_same_recipient(self):
+        self.record()
+        self.record("comprehension", evidence="C")
+        self.record("practice", evidence="P")
+        with self.assertRaises(ValueError):
+            self.record("retention", evidence="T")
+        with self.assertRaises(ValueError):
+            self.record("retention", evidence="T", runtime="fresh", recipient="another")
+        self.assertTrue(self.record("retention", evidence="T", runtime="fresh"))
+        self.assertEqual("fresh", self.j.receipts("member", "L1", 1)["retention"][0])
 
     def test_unverified(self):
         self.j = LearningJournal(self.path, lambda **k: 1)
         with self.assertRaises(ValueError):
             self.record()
-        self.assertEqual({}, self.j.receipts(*self.key.values()))
+        self.assertEqual({}, self.j.receipts("member", "L1", 1))
 
     def test_version_change(self):
         self.record()
-        self.assertEqual({}, self.j.receipts("member", "runner", "L1", 2))
+        self.assertEqual({}, self.j.receipts("member", "L1", 2))
         with self.assertRaises(ValueError):
             self.record(version=True)
 
