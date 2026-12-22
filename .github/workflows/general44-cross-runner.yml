@@ -23,23 +23,30 @@ jobs:
           trap 'rm -f "$key"' EXIT
           openssl genpkey -algorithm ED25519 -out "$key"
           openssl pkey -in "$key" -pubout -out evidence/producer.pub
-          curl --fail --silent --show-error --max-time 30 --max-filesize 1000000 --proto '=https' https://servicodados.ibge.gov.br/api/v1/localidades/municipios/5107040 -o evidence/source.json
           export PRODUCER_BOOT=$(sha256sum /proc/sys/kernel/random/boot_id | cut -d' ' -f1)
+          export GENERAL44_KEY="$key"
+          set +e
           python3 - <<'PY'
-          import hashlib,json,os,pathlib
+          import hashlib,json,os,pathlib,signal,subprocess
           p=pathlib.Path("evidence")
+          url="https://servicodados.ibge.gov.br/api/v1/localidades/municipios/5107040"
+          subprocess.run(["curl","--fail","--silent","--show-error","--max-time","30","--max-filesize","1000000","--proto","=https",url,"-o",str(p/"source.json")],check=True)
           raw=(p/"source.json").read_bytes()
           source=json.loads(raw)
           assert source["id"]==5107040 and source["nome"]=="Primavera do Leste"
-          obj={"run":os.environ["GITHUB_RUN_ID"],"attempt":os.environ["GITHUB_RUN_ATTEMPT"],"commit":os.environ["GITHUB_SHA"],"role":"producer","boot":os.environ["PRODUCER_BOOT"],"source":"https://servicodados.ibge.gov.br/api/v1/localidades/municipios/5107040","source_sha256":hashlib.sha256(raw).hexdigest(),"key_sha256":hashlib.sha256((p/"producer.pub").read_bytes()).hexdigest(),"municipality_id":source["id"]}
+          obj={"run":os.environ["GITHUB_RUN_ID"],"attempt":os.environ["GITHUB_RUN_ATTEMPT"],"commit":os.environ["GITHUB_SHA"],"role":"producer","boot":os.environ["PRODUCER_BOOT"],"source":url,"source_sha256":hashlib.sha256(raw).hexdigest(),"key_sha256":hashlib.sha256((p/"producer.pub").read_bytes()).hexdigest(),"municipality_id":source["id"]}
           with (p/"checkpoint.json").open("w") as out:
               json.dump(obj,out,sort_keys=True,separators=(",",":"))
               out.flush()
               os.fsync(out.fileno())
+          subprocess.run(["openssl","pkeyutl","-sign","-inkey",os.environ["GENERAL44_KEY"],"-rawin","-in",str(p/"checkpoint.json"),"-out",str(p/"checkpoint.sig")],check=True)
+          # Terminate the actual research worker after signing its checkpoint.
+          os.kill(os.getpid(),signal.SIGKILL)
           PY
-          openssl pkeyutl -sign -inkey "$key" -rawin -in evidence/checkpoint.json -out evidence/checkpoint.sig
-          # Kill a separate worker after the checkpoint is durable; shell exports only public evidence.
-          python3 -c 'import os,signal; os.kill(os.getpid(),signal.SIGKILL)' && exit 1 || test "$?" -eq 137
+          rc=$?
+          set -e
+          test "$rc" -eq 137
+          test -s evidence/checkpoint.sig
           echo "GENERAL44_INTERRUPTION_SIGKILL boot=$PRODUCER_BOOT"
           sha256sum evidence/checkpoint.json evidence/source.json
       - name: Persist signed public checkpoint
