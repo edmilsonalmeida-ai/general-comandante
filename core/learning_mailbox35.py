@@ -62,10 +62,10 @@ class LearningMailbox:
     def register(self, session, subject, authority, principal):
         for value in (subject, authority, principal):
             token(value)
-        self._allow(session, action="register", subject=subject, authority=authority,
-                    principal=principal)
         with self.connect() as db, db:
             db.execute("BEGIN IMMEDIATE")
+            self._allow(session, action="register", subject=subject, authority=authority,
+                        principal=principal)
             self._consume(db, session)
             row = db.execute("SELECT authority, principal FROM learning35_identities WHERE subject=?",
                              (subject,)).fetchone()
