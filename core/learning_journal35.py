@@ -104,3 +104,21 @@ class LearningJournal:
             raise ValueError("Invalid lesson version")
         with closing(self.connect()) as db:
             return self._rows(db, (recipient, lesson, version))
+
+    def coverage(self, recipient):
+        """Snapshot of accepted stages by lesson/version, without evidence payloads.
+
+        Missing lessons are not known to this journal. A caller must compare this
+        snapshot with the authorized curriculum; it is not a homologation.
+        """
+        token(recipient)
+        with closing(self.connect()) as db:
+            rows = db.execute(
+                "SELECT lesson, version, stage FROM learning35_verified_events "
+                "WHERE recipient=? ORDER BY lesson, version", (recipient,)
+            ).fetchall()
+        grouped = {}
+        for lesson, version, stage in rows:
+            grouped.setdefault((lesson, version), set()).add(stage)
+        return {key: tuple(s for s in STAGES if s in present)
+                for key, present in grouped.items()}
