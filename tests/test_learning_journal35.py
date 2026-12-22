@@ -1,4 +1,5 @@
 from core.learning_journal35 import LearningJournal, STAGES
+from datetime import datetime, timezone
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -8,11 +9,12 @@ class JournalTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.path = self.temp.name + "/lab.sqlite3"
-        self.j = LearningJournal(self.path, lambda **k: True)
+        self.j = LearningJournal(self.path, lambda **k: True, retention_delay=10800)
         self.key = dict(recipient="member", runtime="runner", lesson="L1", version=1)
 
-    def record(self, stage="delivery", issuer="authority", evidence="R1", **key):
-        return self.j.record(**(self.key | key), stage=stage, issuer=issuer, evidence=evidence)
+    def record(self, stage="delivery", issuer="authority", evidence="R1", event_time=None, **key):
+        event_time = event_time or datetime(2025, 1, 1, STAGES.index(stage) * 2, tzinfo=timezone.utc)
+        return self.j.record(event_time=event_time, **(self.key | key), stage=stage, issuer=issuer, evidence=evidence)
 
     def test_restart_and_duplicate(self):
         self.assertTrue(self.record())
@@ -28,7 +30,7 @@ class JournalTests(unittest.TestCase):
     def test_receipt_reuse(self):
         self.record()
         with self.assertRaises(ValueError):
-            self.record(recipient="other")
+            self.record(recipient="other", issuer="different")
 
     def test_sequence_and_independent_review(self):
         with self.assertRaises(ValueError):
@@ -50,8 +52,16 @@ class JournalTests(unittest.TestCase):
             self.record("retention", evidence="T")
         with self.assertRaises(ValueError):
             self.record("retention", evidence="T", runtime="fresh", recipient="another")
+        with self.assertRaises(ValueError):
+            self.record("retention", evidence="T", runtime="fresh", event_time=datetime(2025, 1, 1, 4, tzinfo=timezone.utc))
         self.assertTrue(self.record("retention", evidence="T", runtime="fresh"))
         self.assertEqual("fresh", self.j.receipts("member", "L1", 1)["retention"][0])
+
+    def test_invalid_read(self):
+        with self.assertRaises(ValueError):
+            self.j.receipts("member", "L1", True)
+        with self.assertRaises(ValueError):
+            self.j.receipts("member name", "L1", 1)
 
     def test_unverified(self):
         self.j = LearningJournal(self.path, lambda **k: 1)
