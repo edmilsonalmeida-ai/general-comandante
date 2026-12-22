@@ -21,6 +21,14 @@ def amount(value):
         raise ValueError("invalid amount")
     return value
 
+def _unique_fields(pairs):
+    record = {}
+    for key, value in pairs:
+        if key in record:
+            raise ValueError("duplicate JSON field")
+        record[key] = value
+    return record
+
 def snapshot(path):
     with closing(sqlite3.connect(Path(path).resolve(strict=True).as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("PRAGMA query_only=ON")
@@ -38,7 +46,7 @@ def snapshot(path):
             amount(actual)
             if actual > reserved:
                 raise ValueError("settlement exceeds reservation")
-            record = json.loads(raw)
+            record = json.loads(raw, object_pairs_hook=_unique_fields)
             reply = record["reply"]
             if amount(record["cost_micro_usd"]) != actual:
                 raise ValueError("receipt amount mismatch")
@@ -51,7 +59,7 @@ def read_export(path):
     rows = []
     with Path(path).open(encoding="utf-8") as f:
         for line in f:
-            record = json.loads(line)
+            record = json.loads(line, object_pairs_hook=_unique_fields)
             if set(record) != {"provider", "provider_id", "cost_micro_usd"}:
                 raise ValueError("unexpected export fields")
             rows.append((identifier(record["provider"]), identifier(record["provider_id"]), amount(record["cost_micro_usd"])))
