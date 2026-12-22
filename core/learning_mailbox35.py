@@ -6,7 +6,7 @@ network callers; do not expose it directly as an API or executor.
 """
 import sqlite3
 from contextlib import closing
-from secrets import token_urlsafe
+from secrets import token_hex
 
 from core.learning_journal35 import token
 
@@ -102,7 +102,7 @@ class LearningMailbox:
                     raise ValueError("Conflicting message ID")
                 return False
             db.execute("INSERT INTO learning35_mail VALUES (?,?,?,?,?,?,NULL)",
-                       (message, *fields, token_urlsafe(24)))
+                       (message, *fields, token_hex(24)))
         return True
 
     def _grant(self, db, recipient, plugin):
@@ -110,15 +110,16 @@ class LearningMailbox:
                       (recipient, plugin)).fetchone() is None:
             raise PermissionError("Plugin not authorized for recipient")
 
-    def pending(self, session, subject):
+    def pending(self, session, subject, plugin):
         token(subject)
+        token(plugin)
         with self.connect() as db, db:
             db.execute("BEGIN")
-            self._check(db, session, subject, "read")
+            self._check(db, session, subject, "read", plugin=plugin)
             return db.execute("""SELECT m.message, m.plugin, m.payload_ref, m.challenge
                 FROM learning35_mail m JOIN learning35_grants g
                 ON g.subject=m.recipient AND g.plugin=m.plugin
-                WHERE m.recipient=? AND m.receipt IS NULL ORDER BY m.message""", (subject,)).fetchall()
+                WHERE m.recipient=? AND m.plugin=? AND m.receipt IS NULL ORDER BY m.message""", (subject, plugin)).fetchall()
 
     def acknowledge(self, session, subject, message, challenge, receipt):
         for value in (subject, message, challenge, receipt):
