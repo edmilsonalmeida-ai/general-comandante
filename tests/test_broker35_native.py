@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from test_broker35_authenticated import fixture, ROOT
 from core.colony_postgres_broker import sign, SETUP, DISPATCH, canonical
+from core.colony_lifecycle_reconcile35 import reconcile_session
 
 
 @unittest.skipUnless(os.environ.get("GENERAL35_TEST_PG_BIN"), "Set GENERAL35_TEST_PG_BIN for private initdb")
@@ -121,6 +122,26 @@ class PostgreSQLTests(unittest.TestCase):
             (prior, sessions[g])).fetchone()[0])
         self.assertEqual(run(g, "read_memory")["data"], [["lesson", 1, {"ref": g}]])
 
+        # Model committed transactions whose responses never reach the caller.
+        original = sessions[g]
+        lost_close = request(g, "close")
+        close_digest = broker.prepare(lost_close)["request_sha256"]
+        broker.execute(lost_close)
+        sessions[g] = str(uuid4())
+        lost_open = request(g, "open")
+        open_digest = broker.prepare(lost_open)["request_sha256"]
+        broker.execute(lost_open)
+        receipts = run(g, "read_receipts")["data"]
+        for session, action, digest in ((original, "close", close_digest),
+                                         (sessions[g], "open", open_digest)):
+            with self.subTest(action=action):
+                receipt = reconcile_session(receipts, actor=g, generation=2,
+                                            session=session, action=action,
+                                            request_sha256=digest)
+                self.assertIsNotNone(receipt)
+                self.assertEqual(receipt["action"], action)
+                self.assertEqual(receipt["session_id"], session)
+
         # Confirm a real waiter before releasing the revocation transaction.
         with ThreadPoolExecutor(max_workers=1) as pool:
             with admin.transaction():
@@ -139,3 +160,21 @@ class PostgreSQLTests(unittest.TestCase):
                 pending.result(timeout=5)
         self.assertEqual(admin.execute("SELECT count(*) FROM general_colony35.message").fetchone()[0], 2)
         self.assertEqual(admin.execute("SELECT count(*) FROM general_colony35.ack").fetchone()[0], 2)
+
+        # Characterize the known NO-GO: raw owner enrollment changes the
+        # generation despite an unacknowledged message. The next generation
+        # cannot see it. This is evidence for a separate admin drain gate,
+        # not an assertion that this unsafe state transition is supported.
+        pending = str(uuid4())
+        run(g, "send", peer="vigia", message_id=pending, value="undelivered")
+        self.assertTrue(any(row["message_id"] == pending
+                            for row in run("vigia", "read_messages")["data"]))
+        broker, _ = fixture(connect, keys=keys, generation=3)
+        enroll(3)
+        sessions["vigia"] = str(uuid4())
+        run("vigia", "open")
+        self.assertEqual(run("vigia", "read_messages")["data"], [])
+        self.assertEqual(admin.execute(
+            "SELECT count(*) FROM general_colony35.message m "
+            "LEFT JOIN general_colony35.ack a USING(message_id) "
+            "WHERE m.message_id=%s AND a.message_id IS NULL", (pending,)).fetchone()[0], 1)
