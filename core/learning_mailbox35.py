@@ -40,6 +40,12 @@ class LearningMailbox:
                           principal=principal, **scope) is not True:
             raise PermissionError("Identity, session or scope not authorized")
 
+    def _consume(self, db, session):
+        # The concrete LAB authority opts in to a durable replay guard.
+        consume = getattr(self.authorize, "consume", None)
+        if consume is not None:
+            consume(db, session)
+
     def _binding(self, db, subject):
         r = db.execute("SELECT authority, principal FROM learning35_identities WHERE subject=?",
                        (subject,)).fetchone()
@@ -51,6 +57,7 @@ class LearningMailbox:
         authority, principal = self._binding(db, subject)
         self._allow(session, action=action, subject=subject, authority=authority,
                     principal=principal, **scope)
+        self._consume(db, session)
 
     def register(self, session, subject, authority, principal):
         for value in (subject, authority, principal):
@@ -59,6 +66,7 @@ class LearningMailbox:
                     principal=principal)
         with self.connect() as db, db:
             db.execute("BEGIN IMMEDIATE")
+            self._consume(db, session)
             row = db.execute("SELECT authority, principal FROM learning35_identities WHERE subject=?",
                              (subject,)).fetchone()
             if row == (authority, principal):
@@ -114,7 +122,7 @@ class LearningMailbox:
         token(subject)
         token(plugin)
         with self.connect() as db, db:
-            db.execute("BEGIN")
+            db.execute("BEGIN IMMEDIATE")
             self._check(db, session, subject, "read", plugin=plugin)
             return db.execute("""SELECT m.message, m.plugin, m.payload_ref, m.challenge
                 FROM learning35_mail m JOIN learning35_grants g
