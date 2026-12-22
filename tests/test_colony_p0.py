@@ -27,13 +27,13 @@ def manifest():
     ]}
 
 
-def fixture(folder, role, inventory=None):
+def fixture(folder, role, inventory=None, *, generation=1, epoch='test-1', rotate_from=None):
     registry = ColonyRegistry(manifest() if inventory is None else inventory, inventory_path=INVENTORY)
     session = object()
 
     def verify(given, *, action, subject, authority, principal, manifest_version, **scope):
         if (given is not session or authority != "lab" or principal != "fixture-" + subject
-                or manifest_version != "fixture-1"):
+                or manifest_version != registry.version):
             return False
         if action == "revoke":
             return role == "admin"
@@ -45,7 +45,9 @@ def fixture(folder, role, inventory=None):
             return role == subject and scope["recipient_binding"] == "binding-" + scope["recipient"]
         return role == subject and action in ("read", "acknowledge")
 
-    return LearningMailbox(folder / "mail.sqlite", verify, registry=registry), session
+    return LearningMailbox(folder / "mail.sqlite", verify, registry=registry,
+                           manifest_pin=(registry.version, registry.digest, generation, epoch),
+                           rotate_from=rotate_from), session
 
 
 class InventoryTests(unittest.TestCase):
@@ -137,11 +139,12 @@ def signed_client(folder, role, key, inventory=None):
     def sign(action, **scope):
         context = registry.context(action, role, plugin=PLUGIN, recipient=scope.get("recipient"))
         claims = dict(action=action, subject=role, authority="lab", principal=principal,
-                      plugin=PLUGIN, **scope, **context)
+                      plugin=PLUGIN, manifest_generation=1, **scope, **context)
         return sign_lab(key, kid=role, runtime=runtime, audience="lab-p0", epoch="test-1",
                         kind="mailbox", claims=claims)
 
-    return LearningMailbox(folder / "mail.sqlite", authority, registry=registry), sign
+    return LearningMailbox(folder / "mail.sqlite", authority, registry=registry,
+                           manifest_pin=(registry.version, registry.digest, 1, "test-1")), sign
 
 
 def exchange(folder, stage, key):
@@ -223,11 +226,12 @@ class ReplyTests(unittest.TestCase):
             db.execute("INSERT INTO learning35_mail VALUES (?,?,?,?,?,?,NULL)",
                        ("M", A, B, PLUGIN, "legacy-ref", "old-challenge"))
         db.close()
-        admin = LearningMailbox(path, self.admin.authorize, registry=self.admin.registry)
+        admin = LearningMailbox(path, self.admin.authorize, registry=self.admin.registry,
+                                manifest_pin=self.admin._pin, adopt_unsealed=True)
         for actor in (A, B):
             admin.register(self.key, actor, "lab", "fixture-" + actor)
             admin.grant(self.key, actor, PLUGIN, True)
-        receiver = LearningMailbox(path, self.b.authorize, registry=self.b.registry)
+        receiver = LearningMailbox(path, self.b.authorize, registry=self.b.registry, manifest_pin=self.b._pin)
         (request,) = receiver.deliveries(self.kb, B, PLUGIN)
         self.assertEqual(request[:4], ("M", PLUGIN, "legacy-ref", "old-challenge"))
         self.assertIsNone(request.in_reply_to)
@@ -278,22 +282,58 @@ class ReplyTests(unittest.TestCase):
 
     def test_removed_or_blocked_role_cannot_read_or_receive_and_can_be_revoked(self):
         self.request()
-        for remove in (True, False):
-            data = manifest()
-            if remove:
-                data["agents"].pop(1)
-            else:
-                data["agents"][1].update(status="BLOCKED", runtime_binding=None)
-            box, key = fixture(self.folder, B, data)
-            with self.assertRaises(PermissionError):
-                box.pending(key, B, PLUGIN)
-            a, sender = fixture(self.folder, A, data)
-            with self.assertRaises(PermissionError):
-                a.enqueue(sender, "M2", A, B, PLUGIN, "ref")
-            admin, admin_key = fixture(self.folder, "admin", data)
-            admin.grant(admin_key, B, PLUGIN, False)
-            self.assertEqual(self.b.pending(self.kb, B, PLUGIN), [])
-            self.admin.grant(self.key, B, PLUGIN, True)
+        data = manifest()
+        data["agents"][1].update(status="BLOCKED", runtime_binding=None)
+        # Same version label is not sufficient: revised content must rotate.
+        with self.assertRaises(PermissionError):
+            fixture(self.folder, B, data)
+        with self.assertRaises(PermissionError):
+            LearningMailbox(self.folder / "mail.sqlite", lambda **_: True)
+        with self.assertRaises(PermissionError):
+            fixture(self.folder, "admin", data, generation=2, rotate_from=self.admin._pin)
+        admin, admin_key = fixture(self.folder, "admin", data, generation=2, epoch="test-2",
+                                   rotate_from=self.admin._pin)
+        with self.assertRaises(PermissionError):
+            self.b.pending(self.kb, B, PLUGIN)
+        with self.assertRaises(PermissionError):
+            fixture(self.folder, B)
+        with self.assertRaises(PermissionError):
+            fixture(self.folder, "admin", generation=1, epoch="test-3", rotate_from=admin._pin)
+        receiver, key = fixture(self.folder, B, data, generation=2, epoch="test-2")
+        with self.assertRaises(PermissionError):
+            receiver.pending(key, B, PLUGIN)
+        admin.grant(admin_key, B, PLUGIN, False)
+        sender, sender_key = fixture(self.folder, A, data, generation=2, epoch="test-2")
+        self.assertEqual(sender.pending(sender_key, A, PLUGIN), [])
+        with sqlite3.connect(self.folder / "mail.sqlite") as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM learning35_grants").fetchone(), (0,))
+            self.assertEqual(db.execute("SELECT count(*) FROM learning35_mail").fetchone(), (1,))
+
+    def test_rotation_does_not_revive_pending_mail_from_removed_sender(self):
+        req = self.request()
+        data = manifest()
+        data["agents"].pop(0)
+        admin, key = fixture(self.folder, "admin", data, generation=2, epoch="test-2",
+                             rotate_from=self.admin._pin)
+        admin.grant(key, B, PLUGIN, True)
+        box, receiver_key = fixture(self.folder, B, data, generation=2, epoch="test-2")
+        self.assertEqual(box.pending(receiver_key, B, PLUGIN), [])
+        with self.assertRaises(PermissionError):
+            box.acknowledge(receiver_key, B, req.message, req.challenge, "ack-retired")
+
+    def test_unsealed_policy_requires_explicit_adoption(self):
+        old = self.folder / "unsealed.sqlite"
+        with sqlite3.connect(old) as db:
+            db.execute("CREATE TABLE learning35_grants (subject TEXT, plugin TEXT, PRIMARY KEY(subject, plugin))")
+            db.execute("INSERT INTO learning35_grants VALUES (?,?)", (A, PLUGIN))
+        with self.assertRaises(PermissionError):
+            LearningMailbox(old, self.admin.authorize)
+        with self.assertRaises(PermissionError):
+            LearningMailbox(old, self.admin.authorize, registry=self.admin.registry, manifest_pin=self.admin._pin)
+        LearningMailbox(old, self.admin.authorize, registry=self.admin.registry, manifest_pin=self.admin._pin,
+                        adopt_unsealed=True)
+        with sqlite3.connect(old) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM learning35_grants").fetchone(), (0,))
 
     def test_concurrent_replies_create_exactly_one_message(self):
         req = self.request()
@@ -318,23 +358,51 @@ class ReplyTests(unittest.TestCase):
                 data["version"] = "fixture-2"
             else:
                 data["agents"][0][field] = "replacement"
-            other, _ = signed_client(self.folder, A, key, data)
             with self.subTest(field=field), self.assertRaises(PermissionError):
-                other.pending(envelope, A, PLUGIN)
+                signed_client(self.folder, A, key, data)
         self.assertEqual(box.pending(envelope, A, PLUGIN), [])
         reopened, _ = signed_client(self.folder, A, key)
         with self.assertRaises(PermissionError):
             reopened.pending(envelope, A, PLUGIN)
+
+    def test_epoch_aba_denied_and_stale_generation_cannot_authorize(self):
+        key = secrets.token_bytes(32)
+        a, sign = signed_client(self.folder, A, key)
+        unspent = sign("read")
+        admin, _ = fixture(self.folder, "admin", generation=2, epoch="test-2",
+                           rotate_from=self.admin._pin)
+        with self.assertRaises(PermissionError):
+            fixture(self.folder, "admin", generation=3, epoch="test-1", rotate_from=admin._pin)
+        with self.assertRaises(PermissionError):
+            a.pending(unspent, A, PLUGIN)
+        registry = admin.registry
+        runtime = "binding-" + A
+        principal = "fixture-" + A
+        authority = LabAuthority({A: key}, {A: {("read", A, "lab", principal, PLUGIN, runtime)}},
+                                 audience="lab-p0", epoch="test-2")
+        box = LearningMailbox(self.folder / "mail.sqlite", authority, registry=registry,
+                              manifest_pin=admin._pin)
+        base = dict(action="read", subject=A, authority="lab", principal=principal,
+                    plugin=PLUGIN, **registry.context("read", A, plugin=PLUGIN))
+        for generation in (1, 2):
+            proof = sign_lab(key, kid=A, runtime=runtime, audience="lab-p0", epoch="test-2",
+                             kind="mailbox", claims=dict(base, manifest_generation=generation))
+            if generation == 1:
+                with self.assertRaises(PermissionError):
+                    box.pending(proof, A, PLUGIN)
+            else:
+                self.assertEqual(box.pending(proof, A, PLUGIN), [])
 
     def test_subject_runtime_must_match_the_inventory(self):
         key = secrets.token_bytes(32)
         registry = ColonyRegistry(manifest(), inventory_path=INVENTORY)
         scopes = {("read", A, "lab", "fixture-" + A, PLUGIN, "other-runtime")}
         authority = LabAuthority({A: key}, {A: scopes}, audience="lab-p0", epoch="test-1")
-        box = LearningMailbox(self.folder / "mail.sqlite", authority, registry=registry)
+        box = LearningMailbox(self.folder / "mail.sqlite", authority, registry=registry,
+                              manifest_pin=(registry.version, registry.digest, 1, "test-1"))
         context = registry.context("read", A, plugin=PLUGIN)
         claims = dict(action="read", subject=A, authority="lab", principal="fixture-" + A,
-                      plugin=PLUGIN, **context)
+                      plugin=PLUGIN, manifest_generation=1, **context)
         envelope = sign_lab(key, kid=A, runtime="other-runtime", audience="lab-p0", epoch="test-1",
                             kind="mailbox", claims=claims)
         with self.assertRaises(PermissionError):
