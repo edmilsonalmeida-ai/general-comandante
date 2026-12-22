@@ -46,7 +46,12 @@ class LearningMailbox:
             db.execute("""CREATE TABLE IF NOT EXISTS learning35_mailbox_policy (
                     slot INTEGER PRIMARY KEY CHECK(slot=1), mode TEXT NOT NULL,
                     version TEXT, digest TEXT, generation INTEGER, epoch TEXT)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS learning35_policy_epochs (
+                    epoch TEXT PRIMARY KEY, generation INTEGER NOT NULL UNIQUE)""")
             current = self._policy(db)
+            if current is not None and current[0] == "p0":
+                db.execute("INSERT OR IGNORE INTO learning35_policy_epochs VALUES (?,?)",
+                           (current[4], current[3]))
             requested = self._expected()
             clear = False
             if current is None:
@@ -55,11 +60,14 @@ class LearningMailbox:
                 if unsealed and not (adopt_unsealed or legacy_fixture and registry is None):
                     raise PermissionError("Unsealed mailbox requires explicit offline adoption")
                 clear = bool(unsealed and adopt_unsealed)
+                if registry is not None:
+                    self._reserve_epoch(db, manifest_pin)
                 db.execute("INSERT INTO learning35_mailbox_policy VALUES (1,?,?,?,?,?)", requested)
             elif current != requested:
                 if (registry is None or current[0] != "p0" or rotate_from != current[1:]
                         or manifest_pin[2] <= current[3] or manifest_pin[3] == current[4]):
                     raise PermissionError("Stale or missing manifest; explicit host rotation required")
+                self._reserve_epoch(db, manifest_pin)
                 db.execute("UPDATE learning35_mailbox_policy SET mode=?,version=?,digest=?,generation=?,epoch=? WHERE slot=1",
                            requested)
                 clear = True
@@ -84,6 +92,13 @@ class LearningMailbox:
             """.split(";"):
                 if sql.strip():
                     db.execute(sql)
+
+    @staticmethod
+    def _reserve_epoch(db, pin):
+        try:
+            db.execute("INSERT INTO learning35_policy_epochs VALUES (?,?)", (pin[3], pin[2]))
+        except sqlite3.IntegrityError as exc:
+            raise PermissionError("Manifest epoch or generation was already used") from exc
 
     def _expected(self):
         return ("fixture", None, None, None, None) if self._pin is None else ("p0", *self._pin)
@@ -110,6 +125,7 @@ class LearningMailbox:
         if self.registry is not None:
             scope.update(self.registry.context(action, subject, plugin=scope.get("plugin"),
                                                recipient=scope.get("recipient")))
+            scope["manifest_generation"] = self._pin[2]
         if self.authorize(session, action=action, subject=subject, authority=authority,
                           principal=principal, **scope) is not True:
             raise PermissionError("Identity, session or scope not authorized")
