@@ -1,5 +1,5 @@
 """Projection fixtures, not captured HTTP bodies or provider receipts."""
-from dataclasses import replace
+from dataclasses import asdict, replace
 from hashlib import sha256
 import json
 import unittest
@@ -243,6 +243,78 @@ class Bibliographic44Tests(unittest.TestCase):
                     replace(a,evidence=replace(a.evidence,raw_sha256="not-a-hash"))):
             with self.assertRaisesRegex(BiblioError,"invalid_result_provenance"):
                 combine_same_doi(c,bad)
+
+
+    def _pair(self):
+        c = BiblioLab(fixture_transport=lambda _: fixture(CROSSREF, CROSS)).lookup(CROSSREF, DOI)
+        a = BiblioLab(fixture_transport=lambda _: fixture(OPENALEX, ALEX)).lookup(OPENALEX, DOI)
+        return c, a
+
+    def _forge_consistent_digest(self, result, **changes):
+        # Mimic an untrusted caller recomputing the public hash. This must not
+        # bypass the semantic and shape constraints of the pure fixture API.
+        value = replace(result.value, **changes)
+        digest = sha256(json.dumps(asdict(value), ensure_ascii=True,
+                                   sort_keys=True, separators=(",", ":"), allow_nan=False).encode("ascii")).hexdigest()
+        return replace(result, value=value, evidence=replace(result.evidence, normalized_sha256=digest))
+
+    def test_forged_fulltext_license_and_evidence_level_rejected_even_with_valid_digest(self):
+        c, a = self._pair()
+        for changes in ({"fulltext_verified": True}, {"license_verified": True},
+                        {"evidence_level": "fulltext_verified"}, {"fulltext_verified": 0}):
+            forged = self._forge_consistent_digest(a, **changes)
+            with self.subTest(changes=changes), self.assertRaises(BiblioError):
+                combine_same_doi(c, forged)
+
+    def test_forged_receipt_timestamp_rejected(self):
+        c, a = self._pair()
+        for stamp in ("not-time", "2026-02-31T12:00:00+00:00", "2026-12-22T25:00:00+00:00",
+                      "2026-12-22T23:00:00-04:00", "2026-12-22T23:00:00", "9999-01-01T00:00:00+00:00", 42):
+            with self.subTest(stamp=stamp), self.assertRaisesRegex(BiblioError, "invalid_result_provenance"):
+                combine_same_doi(c, replace(a, evidence=replace(a.evidence, captured_at_utc=stamp)))
+
+    def test_forged_invalid_shape_and_source_id_rejected_even_with_valid_digest(self):
+        c, a = self._pair()
+        for changes in ({"source_record_id": "https://foreign-source.invalid/secret"},
+                        {"is_oa": "not-a-bool"}, {"titles": 123}, {"titles": []},
+                        {"publication_year": True}, {"provider_retraction_flag": 1},
+                        {"update_notice_present": True}):
+            forged = self._forge_consistent_digest(a, **changes)
+            with self.subTest(changes=changes), self.assertRaises(BiblioError):
+                combine_same_doi(c, forged)
+        for changes in ({"source_record_id":"https://doi.org/"+DOI}, {"is_oa":False},
+                        {"publication_date":"2025-02-30"}, {"provider_retraction_flag":False}):
+            with self.subTest(changes=changes), self.assertRaises(BiblioError):
+                combine_same_doi(self._forge_consistent_digest(c, **changes), a)
+
+    def test_conflicting_oa_flags_rejected_in_parser_and_combiner(self):
+        c, a = self._pair()
+        for flag, status in ((False,"diamond"), (True,"closed"), (False,"green"), (True,"not-a-status")):
+            body={**ALEX,"open_access":{"is_oa":flag,"oa_status":status}}
+            with self.subTest(flag=flag,status=status), self.assertRaises(BiblioError):
+                BiblioLab(fixture_transport=lambda _: fixture(OPENALEX,body)).lookup(OPENALEX,DOI)
+            with self.subTest(flag=flag,status=status), self.assertRaises(BiblioError):
+                combine_same_doi(c,self._forge_consistent_digest(a,is_oa=flag,oa_status=status))
+
+    def test_work_type_conflict_preserved_raw(self):
+        c, _ = self._pair()
+        for label in ("dataset","article"):
+            a = BiblioLab(fixture_transport=lambda _:fixture(OPENALEX,{**ALEX,"type":label})).lookup(OPENALEX,DOI)
+            group = combine_same_doi(c,a)
+            self.assertEqual(group.disagreement_fields,("work_type",))
+            self.assertEqual(group.records[0].value.work_type,"journal-article")
+            self.assertEqual(group.records[1].value.work_type,label)
+
+    def test_forged_provider_specific_date_and_cost_status_shape(self):
+        c,a=self._pair()
+        for changes in ({"publication_date":"2025-13-01"},{"publication_date":"2024-01-01"},
+                        {"publication_date":False},{"work_type":"<html>"}, {"titles":("same","same") }):
+            with self.subTest(changes=changes), self.assertRaises(BiblioError):
+                combine_same_doi(c,self._forge_consistent_digest(a,**changes))
+        for change in ({"status_code":True},{"raw_bytes":False},{"raw_bytes":MAX_BYTES+1},
+                       {"request_sha256":False},{"normalized_sha256":False},{"raw_sha256":1}):
+            with self.subTest(change=change), self.assertRaises(BiblioError):
+                combine_same_doi(c,replace(a,evidence=replace(a.evidence,**change)))
 
 
 if __name__ == "__main__":

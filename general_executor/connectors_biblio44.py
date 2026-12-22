@@ -27,6 +27,9 @@ _DOI = re.compile(r"10\.[0-9]{4,9}/[-a-z0-9._;()/+:]+\Z", re.ASCII)
 _WORK_ID = re.compile(r"https://openalex\.org/W[1-9][0-9]{0,19}\Z", re.ASCII)
 _KIND = re.compile(r"[a-z][a-z0-9_-]{0,63}\Z", re.ASCII)
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
+_TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{6})?\+00:00\Z", re.ASCII)
+_OPEN_OA = frozenset({"gold", "hybrid", "green", "bronze", "diamond"})
+_OA_STATUS = _OPEN_OA | {"closed", "unknown"}
 _JSON_CONTENT_TYPE = re.compile(r'application/json(?:;[ \t]*charset[ \t]*=[ \t]*(?:utf-8|"utf-8"))?\Z',
                                 re.ASCII | re.IGNORECASE)
 
@@ -264,6 +267,14 @@ def _crossref(obj, doi):
                         None, any(notices) if notices else None)
 
 
+def _check_oa(is_oa, status):
+    _optional_bool(is_oa)
+    if status is not None and (type(status) is not str or status not in _OA_STATUS):
+        raise BiblioError("invalid_open_access_status")
+    if (is_oa is False and status in _OPEN_OA) or (is_oa is True and status == "closed"):
+        raise BiblioError("open_access_flag_conflict")
+
+
 def _openalex(obj, doi):
     _require_matching_doi(obj.get("doi"), doi)
     record_id = obj.get("id")
@@ -280,9 +291,89 @@ def _openalex(obj, doi):
         if type(oa) is not dict:
             raise BiblioError("unexpected_open_access_schema")
         is_oa, oa_status = _optional_bool(oa.get("is_oa")), _kind(oa.get("oa_status"))
+        _check_oa(is_oa, oa_status)
     return WorkMetadata(OPENALEX, doi, record_id, titles, year, publication_date,
                         _kind(obj.get("type")), is_oa, oa_status,
                         _optional_bool(obj.get("is_retracted")), None)
+
+
+
+def _validate_work(value):
+    """Revalidate even caller-constructed immutable metadata objects.
+
+    Hash equality by itself does not attest a true source record. This gate
+    prevents a syntactically consistent forged fixture from claiming stronger
+    evidence, a different source identity, or an impossible date.
+    """
+    if type(value) is not WorkMetadata:
+        raise BiblioError("invalid_result_metadata")
+    if (type(value.provider) is not str or value.provider not in _PREFIX or
+            type(value.evidence_level) is not str or value.evidence_level != "metadata_only" or
+            value.fulltext_verified is not False or value.license_verified is not False):
+        raise BiblioError("invalid_result_metadata")
+    doi = normalize_doi(value.doi)
+    if doi != value.doi or type(value.titles) is not tuple or not 1 <= len(value.titles) <= 10:
+        raise BiblioError("invalid_result_metadata")
+    for title in value.titles:
+        _title(title)
+    _year(value.publication_year)
+    _kind(value.work_type)
+    _optional_bool(value.provider_retraction_flag)
+    _optional_bool(value.update_notice_present)
+    if value.provider == CROSSREF:
+        if (type(value.source_record_id) is not str or value.source_record_id != doi or
+                value.is_oa is not None or value.oa_status is not None or
+                value.provider_retraction_flag is not None):
+            raise BiblioError("invalid_result_metadata")
+        if value.publication_date is None:
+            if value.publication_year is not None:
+                raise BiblioError("invalid_publication_date")
+        else:
+            if type(value.publication_date) is not str or not re.fullmatch(
+                    r"[0-9]{4}(?:-[0-9]{2}(?:-[0-9]{2})?)?", value.publication_date, re.ASCII):
+                raise BiblioError("invalid_publication_date")
+            parts = [int(p) for p in value.publication_date.split("-")]
+            year, formatted = _crossref_date({"date-parts": [parts]})
+            if year != value.publication_year or formatted != value.publication_date:
+                raise BiblioError("invalid_publication_date")
+    else:
+        if (type(value.source_record_id) is not str or not _WORK_ID.fullmatch(value.source_record_id) or
+                len(value.titles) > 2 or len(set(value.titles)) != len(value.titles) or
+                value.update_notice_present is not None):
+            raise BiblioError("invalid_result_metadata")
+        _openalex_date(value.publication_year, value.publication_date)
+        _check_oa(value.is_oa, value.oa_status)
+    return doi
+
+
+def _validate_evidence(value, evidence, doi):
+    if type(evidence) is not Evidence:
+        raise BiblioError("invalid_result_provenance")
+    if any(type(getattr(evidence, name)) is not str for name in (
+            "adapter_version", "operation", "source_url", "captured_at_utc", "transport",
+            "request_sha256", "raw_sha256", "normalized_sha256", "cost_mode")):
+        raise BiblioError("invalid_result_provenance")
+    if (not _TIMESTAMP.fullmatch(evidence.captured_at_utc) or
+            not all(_DIGEST.fullmatch(digest) for digest in (evidence.raw_sha256,
+                    evidence.request_sha256, evidence.normalized_sha256))):
+        raise BiblioError("invalid_result_provenance")
+    try:
+        captured = datetime.fromisoformat(evidence.captured_at_utc)
+    except ValueError:
+        raise BiblioError("invalid_result_provenance") from None
+    if captured > datetime.now(timezone.utc):
+        raise BiblioError("invalid_result_provenance")
+    if (evidence.adapter_version != VERSION or evidence.transport != "fixture" or
+            evidence.cost_mode != "fixture_no_charge" or type(evidence.cost_micro_usd) is not int or
+            evidence.cost_micro_usd != 0 or type(evidence.status_code) is not int or
+            evidence.status_code != 200 or type(evidence.raw_bytes) is not int or
+            not 0 < evidence.raw_bytes <= MAX_BYTES or
+            evidence.source_url != singleton_url(value.provider, doi) or
+            evidence.operation != value.provider + ".work.get_by_doi" or
+            evidence.normalized_sha256 != _digest(asdict(value)) or
+            evidence.request_sha256 != _digest({"version": VERSION, "operation": evidence.operation,
+                                                "doi": doi, "url": evidence.source_url})):
+        raise BiblioError("invalid_result_provenance")
 
 
 class BiblioLab:
@@ -303,6 +394,7 @@ class BiblioLab:
             raise BiblioError("fixture_transport_failed") from None
         obj = _decode(url, response)
         value = (_crossref if provider == CROSSREF else _openalex)(obj, doi)
+        _validate_work(value)
         operation = provider + ".work.get_by_doi"
         evidence = Evidence(VERSION, operation, url, datetime.now(timezone.utc).isoformat(),
                             response.status, "fixture", _digest({"version": VERSION,
@@ -321,22 +413,8 @@ def combine_same_doi(a: BibliographicResult, b: BibliographicResult) -> SameDoiG
     if type(a) is not BibliographicResult or type(b) is not BibliographicResult:
         raise BiblioError("invalid_result")
     for result in (a, b):
-        value, evidence = result.value, result.evidence
-        if type(value) is not WorkMetadata or type(evidence) is not Evidence:
-            raise BiblioError("invalid_result")
-        doi = normalize_doi(value.doi)
-        if value.doi != doi or evidence.source_url != singleton_url(value.provider, doi):
-            raise BiblioError("invalid_result_provenance")
-        if (evidence.adapter_version != VERSION or evidence.transport != "fixture" or
-                evidence.cost_mode != "fixture_no_charge" or type(evidence.cost_micro_usd) is not int or
-                evidence.cost_micro_usd != 0 or type(evidence.status_code) is not int or
-                evidence.status_code != 200 or type(evidence.raw_bytes) is not int or
-                not 0 < evidence.raw_bytes <= MAX_BYTES or type(evidence.raw_sha256) is not str or
-                not _DIGEST.fullmatch(evidence.raw_sha256) or evidence.operation != value.provider + ".work.get_by_doi" or
-                evidence.normalized_sha256 != _digest(asdict(value)) or
-                evidence.request_sha256 != _digest({"version": VERSION, "operation": evidence.operation,
-                                                     "doi": doi, "url": evidence.source_url})):
-            raise BiblioError("invalid_result_provenance")
+        doi = _validate_work(result.value)
+        _validate_evidence(result.value, result.evidence, doi)
     if a.value.doi != b.value.doi:
         raise BiblioError("different_dois_not_mergeable")
     if {a.value.provider, b.value.provider} != {CROSSREF, OPENALEX}:
@@ -344,7 +422,9 @@ def combine_same_doi(a: BibliographicResult, b: BibliographicResult) -> SameDoiG
     fields = []
     # Absence is not a contradiction. Dates of different precision, or
     # titles in different languages with no exact match, merit inspection.
-    for name in ("publication_year", "publication_date"):
+    for name in ("publication_year", "publication_date", "work_type"):
+        # Work-type labels come from different taxonomies; mismatch is a raw
+        # field discrepancy, not a conclusion that studies differ.
         left, right = getattr(a.value, name), getattr(b.value, name)
         if left is not None and right is not None and left != right:
             fields.append(name)
