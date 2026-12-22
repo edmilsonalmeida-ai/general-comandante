@@ -5,6 +5,7 @@ DB-API PostgreSQL connection; caller never supplies a SQL role.
 from dataclasses import dataclass
 from uuid import UUID
 import re
+import json
 
 @dataclass(frozen=True)
 class Binding:
@@ -29,7 +30,19 @@ class Broker:
     def read_messages(self, credential, agent_id, session_id):
         return self._read(credential, agent_id, session_id, "message")
 
-    def _read(self, credential, agent_id, session_id, kind):
+    def send(self, credential, agent_id, session_id, recipient, message_id, payload):
+        if recipient == agent_id or recipient not in self.bindings:
+            raise PermissionError('Unknown recipient')
+        peer = self.registry.get(recipient)
+        if peer.status != 'BOUND' or peer.runtime_binding != self.bindings[recipient].runtime_binding:
+            raise PermissionError('Inactive recipient')
+        message_id = str(UUID(str(message_id)))
+        body = json.dumps(payload, sort_keys=True, allow_nan=False)
+        if len(body.encode()) > 65536:
+            raise ValueError('Message too large')
+        return self._read(credential, agent_id, session_id, 'send', (recipient, message_id, body))
+
+    def _read(self, credential, agent_id, session_id, kind, args=None):
         session_id = str(UUID(str(session_id)))
         b = self.bindings.get(agent_id)
         if b is None:
@@ -39,7 +52,7 @@ class Broker:
             raise PermissionError("Inactive binding")
         if self.verify(credential, agent_id=agent_id, session_id=session_id,
                        runtime_binding=b.runtime_binding,
-                       manifest_digest=self.registry.digest, action="read_"+kind) is not True:
+                       manifest_digest=self.registry.digest, action="send" if kind == "send" else "read_"+kind, recipient=args[0] if args else None, message_id=args[1] if args else None) is not True:
             raise PermissionError("Host verification failed")
         conn = self.connect()
         try:
@@ -55,6 +68,14 @@ class Broker:
                 cur.execute("SELECT 1 FROM general_colony35.session WHERE agent_id=%s AND session_id=%s AND closed_at IS NULL", (agent_id, session_id))
                 if cur.fetchone() is None:
                     raise PermissionError("Inactive session")
+                if kind == "send":
+                    recipient, message_id, body = args
+                    cur.execute("SELECT general_colony35.send_message(%s,%s,%s,%s,%s::jsonb)", (agent_id, session_id, recipient, message_id, body))
+                    receipt = cur.fetchone()
+                    if receipt is None or str(receipt[0]) != message_id:
+                        raise RuntimeError("Missing message receipt")
+                    conn.commit()
+                    return message_id
                 if kind == "memory":
                     cur.execute("SELECT memory_key,version,payload FROM general_colony35.memory WHERE agent_id=%s ORDER BY memory_key,version", (agent_id,))
                 else:
