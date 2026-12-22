@@ -6,7 +6,7 @@ from html.parser import HTMLParser
 import json
 import re
 
-VERSION = "ambiental44-catalogue-v1.1"
+VERSION = "ambiental44-catalogue-v1.2"
 MAX_BYTES = 1_048_576
 MAP = "https://brasil.mapbiomas.org/iniciativas-e-produtos/cobertura-e-uso-da-terra/cobertura-30m/cobertura/"
 MAP_LICENSE = "https://brasil.mapbiomas.org/uso-de-dados/"
@@ -95,6 +95,13 @@ class _Structure(HTMLParser):
                     if (prop.strip(), value) in {("display", "none"), ("visibility", "hidden"),
                                                   ("visibility", "collapse")}:
                         hidden = True
+        if not hidden and self.stack and self.stack[-1]["tag"] == "tr" and tag not in {"td", "th"}:
+            self.stack[-1]["valid"] = False
+        if not hidden and tag in {"td", "th"} and (not self.stack or self.stack[-1]["tag"] != "tr"):
+            for frame in reversed(self.stack):
+                if frame["tag"] == "tr":
+                    frame["valid"] = False
+                    break
         if not hidden and tag not in self.INLINE:
             for frame in self.stack:
                 if frame["tag"] in self.CAP:
@@ -131,6 +138,11 @@ class _Structure(HTMLParser):
         if frame["hidden"]:
             return
         if frame["tag"] in self.CAP | {"tr"} and not frame["valid"]:
+            if frame["tag"] in {"td", "th"}:
+                for ancestor in reversed(self.stack):
+                    if ancestor["tag"] == "tr":
+                        ancestor["valid"] = False
+                        break
             return
         if tag in {"td", "th"}:
             for row in reversed(self.stack):
