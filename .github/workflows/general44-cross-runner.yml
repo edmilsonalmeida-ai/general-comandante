@@ -1,0 +1,131 @@
+name: GENERAL #44 signed cross-runner public research LAB
+on:
+  push:
+    branches: [lab/44-research-connectors]
+    paths: ['.github/workflows/general44-cross-runner.yml']
+permissions:
+  contents: read
+concurrency:
+  group: general44-cross-runner-lab
+  cancel-in-progress: false
+jobs:
+  producer:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Collect official public data, sign and interrupt worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -m 700 evidence
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          openssl genpkey -algorithm ED25519 -out "$key"
+          openssl pkey -in "$key" -pubout -out evidence/producer.pub
+          curl --fail --silent --show-error --max-time 30 --max-filesize 1000000 --proto '=https' https://servicodados.ibge.gov.br/api/v1/localidades/municipios/5107040 -o evidence/source.json
+          export PRODUCER_BOOT=$(sha256sum /proc/sys/kernel/random/boot_id | cut -d' ' -f1)
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib
+          p=pathlib.Path("evidence")
+          raw=(p/"source.json").read_bytes()
+          source=json.loads(raw)
+          assert source["id"]==5107040 and source["nome"]=="Primavera do Leste"
+          obj={"run":os.environ["GITHUB_RUN_ID"],"attempt":os.environ["GITHUB_RUN_ATTEMPT"],"commit":os.environ["GITHUB_SHA"],"role":"producer","boot":os.environ["PRODUCER_BOOT"],"source":"https://servicodados.ibge.gov.br/api/v1/localidades/municipios/5107040","source_sha256":hashlib.sha256(raw).hexdigest(),"key_sha256":hashlib.sha256((p/"producer.pub").read_bytes()).hexdigest(),"municipality_id":source["id"]}
+          with (p/"checkpoint.json").open("w") as out:
+              json.dump(obj,out,sort_keys=True,separators=(",",":"))
+              out.flush()
+              os.fsync(out.fileno())
+          PY
+          openssl pkeyutl -sign -inkey "$key" -rawin -in evidence/checkpoint.json -out evidence/checkpoint.sig
+          # Kill a separate worker after the checkpoint is durable; shell exports only public evidence.
+          python3 -c 'import os,signal; os.kill(os.getpid(),signal.SIGKILL)' && exit 1 || test "$?" -eq 137
+          echo "GENERAL44_INTERRUPTION_SIGKILL boot=$PRODUCER_BOOT"
+          sha256sum evidence/checkpoint.json evidence/source.json
+      - name: Persist signed public checkpoint
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: general44-producer
+          path: evidence/
+          retention-days: 7
+          if-no-files-found: error
+  recovery:
+    needs: producer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: general44-producer
+          path: evidence
+      - name: Verify provenance, recover without fetching IBGE again, sign acknowledgement
+        shell: bash
+        run: |
+          set -euo pipefail
+          export RECOVERY_BOOT=$(sha256sum /proc/sys/kernel/random/boot_id | cut -d' ' -f1)
+          openssl pkeyutl -verify -pubin -inkey evidence/producer.pub -rawin -in evidence/checkpoint.json -sigfile evidence/checkpoint.sig
+          mkdir -m 700 reply
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          openssl genpkey -algorithm ED25519 -out "$key"
+          openssl pkey -in "$key" -pubout -out reply/recovery.pub
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib
+          p=pathlib.Path("evidence"); q=pathlib.Path("reply")
+          h=lambda name:hashlib.sha256(name.read_bytes()).hexdigest()
+          c=json.loads((p/"checkpoint.json").read_bytes())
+          assert c["run"]==os.environ["GITHUB_RUN_ID"] and c["attempt"]=="1" and c["commit"]==os.environ["GITHUB_SHA"]
+          assert c["role"]=="producer" and c["boot"]!=os.environ["RECOVERY_BOOT"]
+          assert c["key_sha256"]==h(p/"producer.pub") and c["source_sha256"]==h(p/"source.json")
+          assert json.loads((p/"source.json").read_bytes())["id"]==5107040
+          assert h(p/"producer.pub")!=h(q/"recovery.pub")
+          ack={"run":c["run"],"attempt":c["attempt"],"commit":c["commit"],"role":"recovery","boot":os.environ["RECOVERY_BOOT"],"producer_boot":c["boot"],"checkpoint_sha256":h(p/"checkpoint.json"),"source_sha256":h(p/"source.json"),"key_sha256":h(q/"recovery.pub"),"provider_repeat_calls":0,"status":"recovered"}
+          (q/"ack.json").write_text(json.dumps(ack,sort_keys=True,separators=(",",":")))
+          print("GENERAL44_RECOVERED",json.dumps(ack,sort_keys=True))
+          PY
+          openssl pkeyutl -sign -inkey "$key" -rawin -in reply/ack.json -out reply/ack.sig
+          cp evidence/checkpoint.json /tmp/general44-tampered.json
+          printf x >> /tmp/general44-tampered.json
+          if openssl pkeyutl -verify -pubin -inkey evidence/producer.pub -rawin -in /tmp/general44-tampered.json -sigfile evidence/checkpoint.sig; then exit 1; fi
+          echo GENERAL44_TAMPER_REJECTED
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: general44-recovery
+          path: reply/
+          retention-days: 7
+          if-no-files-found: error
+  verifier:
+    needs: recovery
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: general44-producer
+          path: evidence
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: general44-recovery
+          path: reply
+      - name: Independently verify signed request and acknowledgement
+        shell: bash
+        run: |
+          set -euo pipefail
+          export VERIFIER_BOOT=$(sha256sum /proc/sys/kernel/random/boot_id | cut -d' ' -f1)
+          openssl pkeyutl -verify -pubin -inkey evidence/producer.pub -rawin -in evidence/checkpoint.json -sigfile evidence/checkpoint.sig
+          openssl pkeyutl -verify -pubin -inkey reply/recovery.pub -rawin -in reply/ack.json -sigfile reply/ack.sig
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib
+          p=pathlib.Path("evidence"); q=pathlib.Path("reply")
+          h=lambda name:hashlib.sha256(name.read_bytes()).hexdigest()
+          c=json.loads((p/"checkpoint.json").read_bytes()); a=json.loads((q/"ack.json").read_bytes())
+          assert c["run"]==a["run"]==os.environ["GITHUB_RUN_ID"]
+          assert c["attempt"]==a["attempt"]==os.environ["GITHUB_RUN_ATTEMPT"]=="1"
+          assert c["commit"]==a["commit"]==os.environ["GITHUB_SHA"]
+          assert c["role"]=="producer" and a["role"]=="recovery" and a["status"]=="recovered"
+          assert len({c["boot"],a["boot"],os.environ["VERIFIER_BOOT"]})==3 and a["producer_boot"]==c["boot"]
+          assert c["key_sha256"]==h(p/"producer.pub") and a["key_sha256"]==h(q/"recovery.pub") and c["key_sha256"]!=a["key_sha256"]
+          assert c["source_sha256"]==a["source_sha256"]==h(p/"source.json") and a["checkpoint_sha256"]==h(p/"checkpoint.json")
+          assert a["provider_repeat_calls"]==0 and json.loads((p/"source.json").read_bytes())["id"]==5107040
+          print("GENERAL44_CROSS_RUNNER_PASS",json.dumps({"producer_boot":c["boot"],"recovery_boot":a["boot"],"verifier_boot":os.environ["VERIFIER_BOOT"],"source_sha256":c["source_sha256"],"checkpoint_sha256":a["checkpoint_sha256"],"provider_repeat_calls":0,"scope":"ephemeral workflow identities; artifacts not Neon; no permanent agent enrollment"},sort_keys=True))
+          PY
