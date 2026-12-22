@@ -6,6 +6,10 @@ on:
       - 'core/**/*.py'
       - 'general_executor/**/*.py'
       - 'tests/**/*.py'
+      - 'sql/general35_send_message.sql'
+      - 'sql/general35_rotation_guard.sql'
+      - 'tests/fixtures/colony35_p0.sql'
+      - 'requirements-broker35.txt'
       - '.github/workflows/general-python-unit-tests.yml'
 
 permissions:
@@ -27,5 +31,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Discover all unit tests
-        run: python -m unittest discover -s tests -v
+      - name: Install broker test dependencies
+        run: |
+          python -m pip install --only-binary=:all: -r requirements-broker35.txt
+      - name: Discover unit tests and run the isolated PostgreSQL broker
+        run: |
+          export GENERAL35_TEST_PG_BIN="$(pg_config --bindir)"
+          test -x "$GENERAL35_TEST_PG_BIN/initdb"
+          python -m unittest discover -s tests -v
