@@ -18,9 +18,9 @@ FNDE = (
     '<html><h1>O que se pode acessar?</h1>'
     '<time>Publicado em 11/08/2023 15:58</time>'
     '<time>Modificado em 05/03/2026 09:50</time>'
-    + f'<strong>{ed.FNDE_PROGRAMS[0][1]}</strong> repasses financeiros mensais.'
-    + f'<strong>{ed.FNDE_PROGRAMS[1][1]}</strong> Dados anuais, transferências constitucionais e matrículas.'
-    + f'<strong>{ed.FNDE_PROGRAMS[2][1]}</strong> Execução financeira e prestação de contas.'
+    + f'<p><strong>{ed.FNDE_PROGRAMS[0][1]}</strong> repasses financeiros mensais.</p>'
+    + f'<p><strong>{ed.FNDE_PROGRAMS[1][1]}</strong> Dados anuais, transferências constitucionais e matrículas.</p>'
+    + f'<p><strong>{ed.FNDE_PROGRAMS[2][1]}</strong> Execução financeira e prestação de contas.</p>'
     + LICENSE + '</html>'
 )
 
@@ -145,3 +145,42 @@ class EducationCatalogueTests(unittest.TestCase):
         self.assertNotEqual(one.evidence.raw_sha256, other.inep_tdi_2025().evidence.raw_sha256)
         self.assertEqual(one.evidence.normalized_sha256,
                          other.inep_tdi_2025().evidence.normalized_sha256)
+
+    def test_hidden_evidence(self):
+        for attr in ('hidden', 'hidden="false"', 'aria-hidden="TRUE"',
+                     'style="display: none !important"',
+                     'style="VISIBILITY:/**/hidden"'):
+            for doc in (INEP.replace('<html>', '<html ' + attr + '>'),
+                        INEP.replace('<a href="' + ed.TDI_MUNICIPIO_ZIP,
+                                     '<a ' + attr + ' href="' + ed.TDI_MUNICIPIO_ZIP),
+                        INEP.replace('<h1>', '<div ' + attr + '><h1>').replace('</h1>', '</h1></div>')):
+                with self.subTest(attr=attr), self.assertRaises(ed.CatalogueError):
+                    ed.parse_inep_tdi_2025(fixture(ed.INEP_URL, doc))
+
+    def test_hidden_inline_and_same_block_subject(self):
+        target = 'repasses financeiros mensais.'
+        for replacement in (
+            'assunto ausente.</p><aside>' + target + '</aside><p>',
+            'assunto ausente.<aside>' + target + '</aside>',
+            '<span hidden>' + target + '</span>',
+            '<span aria-hidden="true">' + target + '</span>',
+            '<span style="visibility: hidden">' + target + '</span>',
+            'assunto ausente.</p><p>' + target,
+        ):
+            with self.subTest(replacement=replacement), self.assertRaisesRegex(
+                    ed.CatalogueError, "fnde_subject_mismatch"):
+                ed.parse_fnde_catalogue(fixture(ed.FNDE_URL, FNDE.replace(target, replacement)))
+        good = FNDE.replace(target, '<span>repasses financeiros</span> mensais.')
+        ed.parse_fnde_catalogue(fixture(ed.FNDE_URL, good))
+        good = FNDE.replace('<p>', '<li>').replace('</p>', '</li>')
+        ed.parse_fnde_catalogue(fixture(ed.FNDE_URL, good))
+
+    def test_declared_charset(self):
+        response = fixture(ed.INEP_URL, INEP)
+        for mime in ('text/html; charset=iso-8859-1', 'text/html; charset=utf-16',
+                     'text/html; charset=utf-8; charset=iso-8859-1',
+                     'text/html; charset', 'text/html; charset='):
+            with self.subTest(mime=mime), self.assertRaisesRegex(ed.CatalogueError, "charset_mismatch"):
+                ed.parse_inep_tdi_2025(replace(response, content_type=mime))
+        ed.parse_inep_tdi_2025(replace(response, content_type='text/html'))
+        ed.parse_inep_tdi_2025(replace(response, content_type='text/html; Charset="UTF-8"'))
