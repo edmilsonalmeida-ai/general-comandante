@@ -6,6 +6,7 @@ Loading a revision does not modify mailbox identities, grants or receipts.
 """
 from dataclasses import asdict, dataclass, fields
 import json
+import hashlib
 from pathlib import Path
 from types import MappingProxyType
 
@@ -117,6 +118,15 @@ class ColonyRegistry:
             {**asdict(r), "capabilities": list(r.capabilities)} for r in self.list_agents()
         ]}
 
+    @property
+    def digest(self):
+        snapshot = self.export_manifest()
+        snapshot["agents"].sort(key=lambda entry: entry["agent_id"])
+        for entry in snapshot["agents"]:
+            entry["capabilities"].sort()
+        return hashlib.sha256(json.dumps(snapshot, sort_keys=True, separators=(",", ":"),
+                                         ensure_ascii=True).encode("ascii")).hexdigest()
+
     def _bound(self, subject):
         entry = self._records.get(subject)
         if entry is None or entry.status != "BOUND":
@@ -125,7 +135,7 @@ class ColonyRegistry:
 
     def context(self, action, subject, *, plugin=None, recipient=None):
         """Derive additional claims for the host. Never authorize a session here."""
-        claims = {"manifest_version": self.version}
+        claims = {"manifest_version": self.version, "manifest_digest": self.digest}
         if action == "revoke":
             return claims  # The host must be able to revoke even a retired ID.
         if action not in ("register", "grant", "enqueue", "read", "acknowledge", "reply"):
