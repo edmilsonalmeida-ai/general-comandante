@@ -64,6 +64,7 @@ class IbgeTests(unittest.TestCase):
                           result.value.source_table, result.value.source_variable),
                          (85146, 2022, "Pessoas", 4714, 93))
         self.assertEqual(result.value.status, "observed")
+        self.assertEqual(result.value.label_status, "upstream_only")
         self.assertEqual(result.evidence.raw_sha256, sha256(response.body).hexdigest())
         self.assertEqual(result.evidence.source_url, SIDRA_URL)
 
@@ -200,21 +201,54 @@ class IbgeTests(unittest.TestCase):
             with self.subTest(rows=rows), self.assertRaises(ibge.ConnectorError):
                 ibge.IbgeLab(fixture_transport=lambda url: fixture(url, rows)).population_2022(CODE)
 
-    def test_value_symbol_distinct_from_zero(self):
-        for symbol in ("-", "..", "...", "X"):
+    def test_sidra_special_symbols_and_zero_semantics(self):
+        meanings = (
+            ("-", 0, "zero_exact"),
+            ("0", 0, "zero_calculated_or_rounded"),
+            ("-0", 0, "zero_rounded_negative"),
+            ("..", None, "not_applicable"),
+            ("...", None, "unavailable"),
+            ("X", None, "suppressed"),
+            ("x", None, "suppressed"),
+        )
+        for symbol, count, status in meanings:
             row = {**SIDRA_ROW, "V": symbol}
-            result = ibge.IbgeLab(fixture_transport=lambda url: fixture(url, [ibge.SIDRA_HEADER, row])).population_2022(CODE)
-            self.assertEqual((result.value.count, result.value.status, result.value.source_symbol),
-                             (None, "source_symbol", symbol))
-        row = {**SIDRA_ROW, "V": "0"}
-        result = ibge.IbgeLab(fixture_transport=lambda url: fixture(url, [ibge.SIDRA_HEADER, row])).population_2022(CODE)
-        self.assertEqual((result.value.count, result.value.status, result.value.source_symbol), (0, "observed", None))
+            with self.subTest(symbol=symbol):
+                result = ibge.IbgeLab(fixture_transport=lambda url: fixture(url, [ibge.SIDRA_HEADER, row])).population_2022(CODE)
+                self.assertEqual((result.value.count, result.value.status, result.value.source_symbol),
+                                 (count, status, symbol))
 
     def test_invalid_value_does_not_become_zero(self):
         for bad in ("85.146", "85146.0", "-1", "NaN", "1e5", "", "9999999999999", True, None, 85146, "？"):
             row = {**SIDRA_ROW, "V": bad}
             with self.subTest(bad=bad), self.assertRaises(ibge.ConnectorError):
                 ibge.IbgeLab(fixture_transport=lambda url: fixture(url, [ibge.SIDRA_HEADER, row])).population_2022(CODE)
+
+    def test_population_limit_from_national_census(self):
+        for bad in ("203080757", "999999999999"):
+            row = {**SIDRA_ROW, "V": bad}
+            with self.subTest(bad=bad), self.assertRaisesRegex(ibge.ConnectorError, "population_exceeds_national_2022_limit"):
+                ibge.IbgeLab(fixture_transport=lambda url: fixture(url, [ibge.SIDRA_HEADER, row])).population_2022(CODE)
+
+    def test_optional_localidades_label_match_is_explicit(self):
+        calls = []
+        def transport(url):
+            calls.append(url)
+            return fixture(url, LOCAL if url == LOCAL_URL else [ibge.SIDRA_HEADER, SIDRA_ROW])
+        client = ibge.IbgeLab(fixture_transport=transport)
+        geography = client.municipality(CODE)
+        value = client.population_2022(CODE, expected=geography.value)
+        self.assertEqual(calls, [LOCAL_URL, SIDRA_URL])
+        self.assertEqual(value.value.label_status, "matched_supplied_reference")
+        one = client.population_2022(CODE)
+        self.assertNotEqual(one.evidence.request_sha256, value.evidence.request_sha256)
+        self.assertNotEqual(one.evidence.normalized_sha256, value.evidence.normalized_sha256)
+        with self.assertRaisesRegex(ibge.ConnectorError, "sidra_municipality_label_mismatch"):
+            client.population_2022(CODE, expected=replace(geography.value, name="Outra cidade"))
+        count = len(calls)
+        with self.assertRaisesRegex(ibge.ConnectorError, "invalid_expected_municipality"):
+            client.population_2022(CODE, expected=replace(geography.value, code=CODE+1))
+        self.assertEqual(len(calls), count)
 
     def test_idempotency_digest_not_a_transport_dedup_claim(self):
         sent = []
