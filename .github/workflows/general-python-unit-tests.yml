@@ -7,6 +7,7 @@ on:
       - 'general_executor/**/*.py'
       - 'tests/**/*.py'
       - 'sql/general35_send_message.sql'
+      - 'sql/general35_rotation_guard.sql'
       - 'tests/fixtures/colony35_p0.sql'
       - 'requirements-broker35.txt'
       - '.github/workflows/general-python-unit-tests.yml'

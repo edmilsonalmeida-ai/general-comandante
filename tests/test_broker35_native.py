@@ -37,6 +37,7 @@ class PostgreSQLTests(unittest.TestCase):
                 with db("postgres", autocommit=True) as admin:
                     admin.execute((ROOT / "tests/fixtures/colony35_p0.sql").read_text())
                     admin.execute((ROOT / "sql/general35_send_message.sql").read_text())
+                    admin.execute((ROOT / "sql/general35_rotation_guard.sql").read_text())
                     self.check_channel(admin, lambda: db("general35_host", application_name="test35"))
             finally:
                 pg("pg_ctl", "-D", data, "-m", "fast", "-w", "stop")
@@ -44,11 +45,14 @@ class PostgreSQLTests(unittest.TestCase):
     def check_channel(self, admin, connect):
         import psycopg
         broker, keys = fixture(connect)
-        def enroll(gen):
+        def enroll(gen, target=None, omit=()):
+            target = target or broker
             with admin.transaction():
                 admin.execute("INSERT INTO general_colony35.broker_epoch VALUES (%s,%s,%s)",
-                              (gen, broker.auth.epoch, broker.seal))
+                              (gen, target.auth.epoch, target.seal))
                 for r in keys:
+                    if r in omit:
+                        continue
                     if gen == 1:
                         admin.execute("INSERT INTO general_colony35.identity(agent_id,authority,principal) "
                                       "VALUES (%s,'postgres-role',%s)", (r, "general35_"+r))
@@ -142,6 +146,41 @@ class PostgreSQLTests(unittest.TestCase):
                 self.assertEqual(receipt["action"], action)
                 self.assertEqual(receipt["session_id"], session)
 
+        # Ordinary rotation must wait for an in-flight send to commit and
+        # then discover the pending ACK under a fresh read-committed snapshot.
+        pending_id = str(uuid4())
+        candidate, _ = fixture(connect, keys=keys, generation=3)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with connect() as held:
+                for statement in SETUP:
+                    held.execute(statement)
+                param = broker.prepare(request(g, "send", peer="vigia",
+                                               message_id=pending_id, value="undelivered"))
+                result = held.execute(DISPATCH, (canonical(param).decode(),)).fetchone()[0]
+                broker.validate_result(param, result)
+                rotate = pool.submit(enroll, 3, candidate)
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    if held.execute("SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted "
+                                    "AND mode='RowExclusiveLock' "
+                                    "AND relation='general_colony35.broker_epoch'::regclass)").fetchone()[0]:
+                        break
+                    time.sleep(.02)
+                else:
+                    self.fail("No concurrent rotation waiter observed")
+            with self.assertRaisesRegex(psycopg.Error,
+                                        "Ordinary rotation blocked by pending acknowledgements"):
+                rotate.result(timeout=5)
+        self.assertEqual(admin.execute(
+            "SELECT max(generation) FROM general_colony35.broker_epoch").fetchone()[0], 2)
+        self.assertTrue(any(row["message_id"] == pending_id
+                            for row in run("vigia", "read_messages")["data"]))
+        with self.assertRaisesRegex(psycopg.Error,
+                                    "Ordinary rotation blocked by pending acknowledgements"):
+            enroll(3, candidate)
+
+        # Emergency revocation must still be possible while an unrelated
+        # message is awaiting acknowledgement.
         # Confirm a real waiter before releasing the revocation transaction.
         with ThreadPoolExecutor(max_workers=1) as pool:
             with admin.transaction():
@@ -158,23 +197,24 @@ class PostgreSQLTests(unittest.TestCase):
                     self.fail("No concurrent broker lock observed")
             with self.assertRaisesRegex(psycopg.Error, "Inactive identity"):
                 pending.result(timeout=5)
-        self.assertEqual(admin.execute("SELECT count(*) FROM general_colony35.message").fetchone()[0], 2)
+        self.assertEqual(admin.execute("SELECT count(*) FROM general_colony35.message").fetchone()[0], 3)
         self.assertEqual(admin.execute("SELECT count(*) FROM general_colony35.ack").fetchone()[0], 2)
 
-        # Characterize the known NO-GO: raw owner enrollment changes the
-        # generation despite an unacknowledged message. The next generation
-        # cannot see it. This is evidence for a separate admin drain gate,
-        # not an assertion that this unsafe state transition is supported.
-        pending = str(uuid4())
-        run(g, "send", peer="vigia", message_id=pending, value="undelivered")
-        self.assertTrue(any(row["message_id"] == pending
-                            for row in run("vigia", "read_messages")["data"]))
-        broker, _ = fixture(connect, keys=keys, generation=3)
-        enroll(3)
+        run("vigia", "ack", message_id=pending_id)
+        enroll(3, candidate, omit=(m,))
+        broker = candidate
         sessions["vigia"] = str(uuid4())
         run("vigia", "open")
         self.assertEqual(run("vigia", "read_messages")["data"], [])
+        sessions[m] = str(uuid4())
+        with self.assertRaisesRegex(psycopg.Error, "Inactive identity"):
+            run(m, "open")
         self.assertEqual(admin.execute(
             "SELECT count(*) FROM general_colony35.message m "
             "LEFT JOIN general_colony35.ack a USING(message_id) "
-            "WHERE m.message_id=%s AND a.message_id IS NULL", (pending,)).fetchone()[0], 1)
+            "WHERE m.message_id=%s AND a.message_id IS NOT NULL", (pending_id,)).fetchone()[0], 1)
+        self.assertEqual(admin.execute(
+            "SELECT max(generation) FROM general_colony35.broker_epoch").fetchone()[0], 3)
+        with self.assertRaisesRegex(psycopg.Error,
+                                    "Ordinary rotation must advance the LAB generation"):
+            enroll(2, candidate)
