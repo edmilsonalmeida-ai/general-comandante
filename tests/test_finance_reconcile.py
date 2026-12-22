@@ -79,5 +79,32 @@ class AuditTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 f.read_export(p)
 
+    def test_duplicate_keys_in_nested_ledger_receipt_fail_closed(self):
+        with tempfile.TemporaryDirectory() as td:
+            dbfile = Path(td) / "ledger.db"
+            export = Path(td) / "export.jsonl"
+            export.write_text('{"provider":"deepseek","provider_id":"fake-r1","cost_micro_usd":59}\n', encoding="utf-8")
+            with contextlib.closing(sqlite3.connect(dbfile)) as db, db:
+                db.executescript("CREATE TABLE config(id,cap); INSERT INTO config VALUES(1,2000000); CREATE TABLE calls(reserved,actual,receipt);")
+                raw = ('{"provider":"deepseek","reply":{"identifier":"private-original",'
+                       '"identifier":"fake-r1"},"cost_micro_usd":59,'
+                       '"cost_basis":"conservative_token_tariff"}')
+                db.execute("INSERT INTO calls VALUES(?,?,?)", (100,59,raw))
+            with self.assertRaises(ValueError):
+                f.snapshot(dbfile)
+            command = ["audit", "--ledger", str(dbfile), "--legacy", str(export), "--provider", str(export)]
+            with patch("sys.argv", command), contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(f.main(), 1)
+            self.assertEqual(json.loads(output.getvalue()), {
+                "matched_evidence": False, "live_authorized": False,
+                "error": "evidence_unavailable_or_invalid"})
+
+    def test_duplicate_keys_in_jsonl_export_fail_closed(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "provider.jsonl"
+            p.write_text('{"provider":"fake","provider_id":"report","provider_id":"same","cost_micro_usd":59}\n', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                f.read_export(p)
+
 if __name__ == "__main__":
     unittest.main()
