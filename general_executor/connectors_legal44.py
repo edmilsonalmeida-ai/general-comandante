@@ -9,11 +9,12 @@ from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, timezone
 from hashlib import sha256
 import json
+import math
 import re
 from typing import Callable, Generic, TypeVar
 from uuid import UUID
 
-VERSION = "legal44-v1"
+VERSION = "legal44-v1.1"
 IOMAT_DIARIES = "https://api.iomat.mt.gov.br/transparencia/v1/diarios"
 STJ_SLUG = "espelhos-de-acordaos-corte-especial"
 STJ_PACKAGE = "https://dadosabertos.web.stj.jus.br/api/3/action/package_show?id=" + STJ_SLUG
@@ -231,6 +232,13 @@ def _reject_constant(_):
     _fail("nonfinite_json")
 
 
+def _finite_float(value):
+    result = float(value)
+    if not math.isfinite(result):
+        _fail("nonfinite_json")
+    return result
+
+
 def _digest(obj):
     return sha256(json.dumps(obj, sort_keys=True, separators=(",", ":"),
                              ensure_ascii=True, allow_nan=False).encode("ascii")).hexdigest()
@@ -272,9 +280,10 @@ def _collection(obj, cap):
                 _fail("invalid_pagination_metadata")
             if "total" in meta:
                 upstream_total = _int(meta["total"], 0)
-            for key in ("count", "pages"):
-                if key in meta:
-                    _int(meta[key], 0)
+            if "count" in meta and _int(meta["count"], 0) != len(rows):
+                _fail("pagination_count_mismatch")
+            if "pages" in meta and _int(meta["pages"], 0) == 0 and (rows or upstream_total):
+                _fail("pagination_pages_mismatch")
     else:
         _fail("invalid_collection")
     if len(rows) > cap or (upstream_total is not None and upstream_total < len(rows)):
@@ -311,7 +320,8 @@ def _parse_json(request, snapshot):
     if type(snapshot.status) is not int or snapshot.status != 200:
         _fail("http_not_success")
     if (type(snapshot.content_type) is not str
-            or snapshot.content_type.split(";", 1)[0].strip().lower() != "application/json"):
+            or not re.fullmatch(r'application/json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?\s*',
+                                snapshot.content_type.strip(), re.IGNORECASE | re.ASCII)):
         _fail("invalid_media_type")
     if snapshot.encoding != "identity":
         _fail("unsupported_encoding")
@@ -321,13 +331,13 @@ def _parse_json(request, snapshot):
             parsed = datetime.fromisoformat(stamped)
         except (TypeError, ValueError):
             _fail("invalid_transport_timestamp")
-        if "T" not in stamped or parsed.tzinfo is None or parsed.utcoffset().total_seconds() != 0:
+        if "T" not in stamped or parsed.tzinfo is None or parsed.utcoffset().total_seconds() != 0 or parsed > datetime.now(timezone.utc):
             _fail("invalid_transport_timestamp")
     if type(snapshot.body) is not bytes or not 0 < len(snapshot.body) <= request.max_bytes:
         _fail("response_size_limit")
     try:
         return json.loads(snapshot.body.decode("utf-8"), object_pairs_hook=_unique_json,
-                          parse_constant=_reject_constant)
+                          parse_constant=_reject_constant, parse_float=_finite_float)
     except (UnicodeError, ValueError, RecursionError):
         _fail("invalid_json")
 
@@ -364,7 +374,7 @@ def _parse_editions(obj, diary_id, day, limit):
         supplement = _optional_text(row.get("suplemento"))
         # Only institutional supplement labels. No free text/process/people.
         if supplement is not None and not re.fullmatch(
-                r"(?:Suplemento|Extra(?:ordinário)?|Edição Extra|Caderno|Parte)(?:[ -](?:[A-Za-z]|[0-9]{1,4}|[IVXLCDM]{1,10}))*",
+                r"(?:Suplemento|Extra(?:ordinário)?|Edição Extra|Caderno|Parte)(?:[ -](?:[0-9]{1,4}|I|II|III|IV|V|VI|VII|VIII|IX|X|A|B|C))?",
                 supplement, re.IGNORECASE):
             _fail("unreviewed_supplement_label")
         normalized.append(_projection_hash(Edition(
