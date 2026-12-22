@@ -16,8 +16,8 @@ def child_read(path, own_key, out):
     action = dict(action="read", subject="reader", authority="host", principal="reader-os",
                   plugin="github-read")
     scope = {("read", "reader", "host", "reader-os", "github-read", "runtime-reader")}
-    host = LabAuthority({"reader": own_key}, {"reader": scope}, clock=clock)
-    envelope = sign_lab(own_key, kid="reader", runtime="runtime-reader", kind="mailbox",
+    host = LabAuthority({"reader": own_key}, {"reader": scope}, audience='lab-a', epoch='boot-1', clock=clock)
+    envelope = sign_lab(own_key, kid="reader", runtime="runtime-reader", audience="lab-a", epoch="boot-1", kind="mailbox",
                         claims=action, now=NOW)
     answer = LearningMailbox(path, host).pending(envelope, "reader", "github-read")
     out.put(answer)
@@ -39,7 +39,7 @@ class AuthorityTests(unittest.TestCase):
             "reader": {("read", "reader", "host", "reader-os", "github-read", "runtime-reader"),
                        ("acknowledge", "reader", "host", "reader-os", "github-read", "runtime-reader")}
         }
-        self.authority = LabAuthority({"root":self.root, "reader":self.reader}, scopes, clock=clock)
+        self.authority = LabAuthority({"root":self.root, "reader":self.reader}, scopes, audience='lab-a', epoch='boot-1', clock=clock)
         self.m = LearningMailbox(self.path, self.authority)
         for a in ("sender", "reader"):
             self.m.register(self.sign("register", a), a, "host", a+"-os")
@@ -53,11 +53,11 @@ class AuthorityTests(unittest.TestCase):
         return sign_lab(self.reader if reader else self.root,
                         kid="reader" if reader else "root",
                         runtime="runtime-reader" if reader else "runtime-admin",
-                        kind="mailbox", now=NOW, claims=dict(action=action, subject=subject,
+                        audience="lab-a", epoch="boot-1", kind="mailbox", now=NOW, claims=dict(action=action, subject=subject,
                         authority="host", principal=subject+"-os", **scope))
 
     def test_process_continuity_and_replay_after_reopen(self):
-        ctx = multiprocessing.get_context("fork")
+        ctx = multiprocessing.get_context("spawn")
         out = ctx.Queue()
         self.addCleanup(out.close)
         child = ctx.Process(target=child_read, args=(self.path, self.reader, out))
@@ -89,12 +89,20 @@ class AuthorityTests(unittest.TestCase):
         self.m.grant(self.sign("revoke", "reader", plugin="github-read"), "reader", "github-read", False)
         self.assertEqual([], self.m.pending(cmd, "reader", "github-read"))
 
+    def test_cross_install_and_epoch_replay_rejected(self):
+        envelope = self.sign("read", "reader", plugin="github-read")
+        for audience, epoch in (("lab-b", "boot-1"), ("lab-a", "boot-2")):
+            host = LabAuthority(self.authority.keys, self.authority.scopes,
+                                audience=audience, epoch=epoch, clock=clock)
+            with self.assertRaises(PermissionError):
+                LearningMailbox(self.path, host).pending(envelope, "reader", "github-read")
+
     def test_signed_receipt_tampering(self):
         when = datetime.fromtimestamp(NOW-5, timezone.utc)
         claims = dict(recipient="reader", runtime="runtime-reader", lesson="L1", version=1,
                       stage="delivery", issuer="owner", evidence="audit:R1", event_time=when.isoformat(),
                       details={})
-        envelope = sign_lab(self.root, kid="root", runtime="runtime-reader", kind="receipt",
+        envelope = sign_lab(self.root, kid="root", runtime="runtime-reader", audience="lab-a", epoch="boot-1", kind="receipt",
                             claims=claims, now=NOW)
         ledger = LearningJournal(self.path, self.authority.receipt_verifier({"audit:R1":envelope}.get))
         kwargs = {k:v for k,v in claims.items() if k not in ("details","event_time")}
