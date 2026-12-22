@@ -18,7 +18,7 @@ def _bytes(value):
                       allow_nan=False).encode("ascii")
 
 
-def sign_lab(key, *, kid, runtime, kind, claims, ttl=60, now=None):
+def sign_lab(key, *, kid, runtime, audience, epoch, kind, claims, ttl=60, now=None):
     """Issue only inside the trusted LOCAL host or an explicitly enrolled client."""
     if type(key) is not bytes or len(key) != 32:
         raise ValueError("Expected a separate 32-byte secret")
@@ -28,7 +28,7 @@ def sign_lab(key, *, kid, runtime, kind, claims, ttl=60, now=None):
     if type(now) is not int:
         raise ValueError("Expected epoch seconds")
     payload = dict(domain="general-35-local-v1", kid=token(kid), runtime=token(runtime),
-                   kind=kind, claims=claims, nonce=token_hex(24), issued=now, expires=now+ttl)
+                   audience=token(audience), epoch=token(epoch), kind=kind, claims=claims, nonce=token_hex(24), issued=now, expires=now+ttl)
     raw = _bytes(payload)
     if len(raw) > 4096:
         raise ValueError("Oversize envelope")
@@ -37,7 +37,8 @@ def sign_lab(key, *, kid, runtime, kind, claims, ttl=60, now=None):
 
 class LabAuthority:
     """Construct only from private host policy. Only hashes/refs enter SQLite."""
-    def __init__(self, keys, scopes, *, clock=time.time):
+    def __init__(self, keys, scopes, *, audience, epoch, clock=time.time):
+        self.audience, self.epoch = token(audience), token(epoch)
         self.keys = dict(keys)
         self.scopes = {kid: frozenset(policy) for kid, policy in scopes.items()}
         if (set(self.keys) != set(self.scopes) or len(set(self.keys.values())) != len(self.keys)
@@ -53,7 +54,7 @@ class LabAuthority:
             frame = json.loads(raw)
             if not isinstance(frame, dict):
                 return None
-            if set(frame) != {"domain","kid","runtime","kind","claims","nonce","issued","expires"}:
+            if set(frame) != {"domain","kid","runtime","kind","claims","nonce","issued","expires","audience","epoch"}:
                 return None
             kid = token(frame["kid"])
             key = self.keys.get(kid)
@@ -62,6 +63,7 @@ class LabAuthority:
             node = token(frame["runtime"])
             issued, expires = frame["issued"], frame["expires"]
             if (raw != _bytes(frame) or frame["domain"] != "general-35-local-v1" or frame["kind"] != kind
+                    or frame["audience"] != self.audience or frame["epoch"] != self.epoch
                     or _bytes(frame["claims"]) != _bytes(claims) or not NONCE.fullmatch(frame["nonce"])
                     or (runtime is not None and node != runtime) or type(issued) is not int or type(expires) is not int
                     or not 0 < expires-issued <= MAX_TTL or not issued <= int(self.clock()) < expires
@@ -79,12 +81,13 @@ class LabAuthority:
     def consume(self, db, session):
         """Called by an authorized mailbox transaction only, after verification."""
         frame = json.loads(session[0])
-        db.execute("""CREATE TABLE IF NOT EXISTS learning35_used_nonces
-                      (kid TEXT, nonce TEXT, expires INTEGER NOT NULL, PRIMARY KEY(kid, nonce))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS learning35_epoch_nonces
+                      (audience TEXT, epoch TEXT, kid TEXT, nonce TEXT, expires INTEGER NOT NULL,
+                       PRIMARY KEY(audience, epoch, kid, nonce))""")
         # Do not purge here: a clock rollback must not reopen a consumed nonce.
         try:
-            db.execute("INSERT INTO learning35_used_nonces VALUES (?,?,?)",
-                       (frame["kid"], frame["nonce"], frame["expires"]))
+            db.execute("INSERT INTO learning35_epoch_nonces VALUES (?,?,?,?,?)",
+                       (frame["audience"], frame["epoch"], frame["kid"], frame["nonce"], frame["expires"]))
         except sqlite3.IntegrityError as exc:
             raise PermissionError("Authorization envelope was already consumed") from exc
 
