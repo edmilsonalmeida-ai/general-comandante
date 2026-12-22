@@ -8,6 +8,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
 from general_executor import connectors_ibge44 as ibge
+from general_executor import public_get44 as transport
 
 
 CODE = 5107040
@@ -98,7 +99,7 @@ class IbgeTests(unittest.TestCase):
         no_redirect = ibge._NoRedirect()
         self.assertIsNone(no_redirect.redirect_request(None, None, 301, None, {}, "https://evil.test"))
         for status in (301, 401, 404, 429, 500):
-            with self.subTest(status=status), patch.object(ibge, "build_opener") as factory:
+            with self.subTest(status=status), patch.object(transport, "build_opener") as factory:
                 opener = factory.return_value
                 opener.open.side_effect = HTTPError(LOCAL_URL, status, "raw sensitive body", None, None)
                 with self.assertRaisesRegex(ibge.ConnectorError, "http_error_" + str(status)):
@@ -111,7 +112,7 @@ class IbgeTests(unittest.TestCase):
                 self.assertFalse(args[0].has_header("Authorization"))
 
     def test_live_transport_timeout_sanitized(self):
-        with patch.object(ibge, "build_opener") as factory:
+        with patch.object(transport, "build_opener") as factory:
             factory.return_value.open.side_effect = URLError("sensitive raw error")
             with self.assertRaisesRegex(ibge.ConnectorError, "^transport_failed$"):
                 ibge._https_get(LOCAL_URL)
@@ -132,13 +133,13 @@ class IbgeTests(unittest.TestCase):
             (b"x", {"Content-Encoding": "gzip"}, "unsupported_encoding"),
         )
         for body, headers, error in cases:
-            with self.subTest(error=error), patch.object(ibge, "build_opener") as factory:
+            with self.subTest(error=error), patch.object(transport, "build_opener") as factory:
                 opener = factory.return_value
                 opener.open.return_value = FakeResponse(body, headers)
                 with self.assertRaisesRegex(ibge.ConnectorError, error):
                     ibge._https_get(LOCAL_URL)
                 opener.open.assert_called_once()
-        with patch.object(ibge, "build_opener") as factory:
+        with patch.object(transport, "build_opener") as factory:
             opener = factory.return_value
             opener.open.return_value = FakeResponse(b"{}", {"Content-Type": "application/json", "Content-Length": "2"})
             self.assertEqual(ibge._https_get(LOCAL_URL).body, b"{}")
@@ -146,7 +147,9 @@ class IbgeTests(unittest.TestCase):
     def test_http_transport_elapsed_time_guard(self):
         class FakeResponse(BytesIO):
             headers, status = {}, 200
-        with patch.object(ibge, "build_opener") as factory, patch.object(ibge, "monotonic", side_effect=[0, 16]):
+            def geturl(self):
+                return LOCAL_URL
+        with patch.object(transport, "build_opener") as factory, patch.object(transport, "monotonic", side_effect=[0, 16]):
             factory.return_value.open.return_value = FakeResponse(b"{}")
             with self.assertRaisesRegex(ibge.ConnectorError, "response_deadline"):
                 ibge._https_get(LOCAL_URL)

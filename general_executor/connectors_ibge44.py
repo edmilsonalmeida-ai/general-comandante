@@ -8,37 +8,22 @@ not prove actor/session authentication. Fixture receipts cannot claim live.
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from hashlib import sha256
-from http.client import HTTPException
 import json
+import math
 import re
-from time import monotonic
 from typing import Callable
-from urllib.error import HTTPError, URLError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from .public_get44 import (ConnectorError, RawResponse, PublicGet, spec_for_url,
+                           municipality_code, NoRedirect as _NoRedirect,
+                           MAX_BYTES, TIMEOUT_SECONDS, LOCAL, SIDRA, SIDRA_END, UF)
 
 
-VERSION = "ibge44-v1.1"
-MAX_BYTES = 65_536
-TIMEOUT_SECONDS = 15
+VERSION = "ibge44-v1.2"
 TABLE = 4714
 VARIABLE = 93
 YEAR = 2022
 # Censo 2022, segunda apuração nacional (rever em futura versão se revisado).
 # https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Populacao_e_domicilios_Primeiros_resultados/Resultados_da_2a_apuracao_20231027/POP2022_Municipios_Primeiros_Resultados_20231222.pdf#page=1
 MAX_POPULATION_2022 = 203_080_756
-UF = {
-    11: "RO", 12: "AC", 13: "AM", 14: "RR", 15: "PA", 16: "AP", 17: "TO",
-    21: "MA", 22: "PI", 23: "CE", 24: "RN", 25: "PB", 26: "PE", 27: "AL",
-    28: "SE", 29: "BA", 31: "MG", 32: "ES", 33: "RJ", 35: "SP", 41: "PR",
-    42: "SC", 43: "RS", 50: "MS", 51: "MT", 52: "GO", 53: "DF",
-}
-LOCAL = "https://servicodados.ibge.gov.br/api/v1/localidades/municipios/"
-SIDRA = "https://apisidra.ibge.gov.br/values/t/4714/n6/"
-SIDRA_END = "/v/93/p/2022"
-ALLOWED = re.compile(
-    r"(https://servicodados\.ibge\.gov\.br/api/v1/localidades/municipios/|"
-    r"https://apisidra\.ibge\.gov\.br/values/t/4714/n6/)([0-9]{7})(/v/93/p/2022)?\Z", re.ASCII
-)
 SIDRA_FIELDS = frozenset({"NC", "NN", "MC", "MN", "V", "D1C", "D1N", "D2C", "D2N", "D3C", "D3N"})
 SIDRA_HEADER = {
     "NC": "Nível Territorial (Código)", "NN": "Nível Territorial",
@@ -61,15 +46,8 @@ SYMBOLS = {
 }
 
 
-class ConnectorError(RuntimeError):
-    """Public error code only; do not propagate raw provider bodies or credentials."""
-
-
 def _municipality(code):
-    if (type(code) is not int or not 1_000_000 <= code <= 9_999_999
-            or code // 100_000 not in UF):
-        raise ConnectorError("invalid_municipality")
-    return code
+    return municipality_code(code)
 
 
 def _label(value):
@@ -79,15 +57,7 @@ def _label(value):
 
 
 def _allowed(url):
-    if type(url) is not str:
-        raise ConnectorError("endpoint_not_allowed")
-    match = ALLOWED.fullmatch(url)
-    if not match:
-        raise ConnectorError("endpoint_not_allowed")
-    prefix, code, suffix = match.groups()
-    _municipality(int(code))
-    if (prefix == LOCAL and suffix is not None) or (prefix == SIDRA and suffix != SIDRA_END):
-        raise ConnectorError("endpoint_not_allowed")
+    spec_for_url(url)
 
 
 def _unique(items):
@@ -103,18 +73,16 @@ def _reject_constant(_):
     raise ValueError("non-finite JSON constant")
 
 
+def _finite_float(value):
+    result = float(value)
+    if not math.isfinite(result):
+        raise ValueError("non-finite JSON float")
+    return result
+
+
 def _digest(obj):
     return sha256(json.dumps(obj, sort_keys=True, separators=(",", ":"),
                              ensure_ascii=True, allow_nan=False).encode("ascii")).hexdigest()
-
-
-@dataclass(frozen=True)
-class RawResponse:
-    url: str
-    status: int
-    content_type: str
-    body: bytes
-    encoding: str = "identity"
 
 
 @dataclass(frozen=True)
@@ -166,48 +134,9 @@ class PopulationResult:
     evidence: Evidence
 
 
-class _NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        # Reject ALL redirects, including redirects on the same host.
-        return None
-
-
 def _https_get(url):
-    _allowed(url)
-    request = Request(url, headers={"Accept": "application/json", "Accept-Encoding": "identity",
-                                    "User-Agent": "GENERAL-LAB-IBGE44/1"}, method="GET")
-    started = monotonic()
-    try:
-        with build_opener(_NoRedirect()).open(request, timeout=TIMEOUT_SECONDS) as response:
-            encoding = response.headers.get("Content-Encoding", "identity").lower()
-            if encoding != "identity":
-                raise ConnectorError("unsupported_encoding")
-            length = response.headers.get("Content-Length")
-            if length is not None and (not re.fullmatch(r"[0-9]{1,12}", length)
-                                       or int(length) > MAX_BYTES):
-                raise ConnectorError("response_size_limit")
-            # Limit bytes and check elapsed time between bounded socket reads.
-            # A host watchdog must enforce a hard end-to-end deadline in production.
-            chunks, total = [], 0
-            while total <= MAX_BYTES:
-                if monotonic() - started > TIMEOUT_SECONDS:
-                    raise ConnectorError("response_deadline")
-                chunk = response.read1(min(8192, MAX_BYTES + 1 - total))
-                if not chunk:
-                    break
-                chunks.append(chunk)
-                total += len(chunk)
-            if total > MAX_BYTES:
-                raise ConnectorError("response_size_limit")
-            body = b"".join(chunks)
-            if length is not None and len(body) != int(length):
-                raise ConnectorError("response_truncated")
-            return RawResponse(response.geturl(), response.status,
-                               response.headers.get("Content-Type", ""), body, encoding)
-    except HTTPError as error:
-        raise ConnectorError("http_error_" + str(error.code)) from None
-    except (URLError, TimeoutError, OSError, HTTPException):
-        raise ConnectorError("transport_failed") from None
+    spec = spec_for_url(url)
+    return PublicGet(allowed=frozenset({spec.capability})).fetch(spec)
 
 
 def _parse(url, response):
@@ -218,7 +147,8 @@ def _parse(url, response):
     if type(response.status) is not int or response.status != 200:
         raise ConnectorError("http_not_success")
     if (type(response.content_type) is not str
-            or response.content_type.split(";", 1)[0].strip().lower() != "application/json"):
+            or not re.fullmatch(r'application/json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?\s*',
+                                response.content_type.strip(), re.IGNORECASE | re.ASCII)):
         raise ConnectorError("content_type_mismatch")
     if response.encoding != "identity":
         raise ConnectorError("unsupported_encoding")
@@ -226,7 +156,7 @@ def _parse(url, response):
         raise ConnectorError("response_size_limit")
     try:
         return json.loads(response.body.decode("utf-8"), object_pairs_hook=_unique,
-                          parse_constant=_reject_constant)
+                          parse_constant=_reject_constant, parse_float=_finite_float)
     except (UnicodeError, ValueError, RecursionError):
         raise ConnectorError("invalid_json") from None
 
