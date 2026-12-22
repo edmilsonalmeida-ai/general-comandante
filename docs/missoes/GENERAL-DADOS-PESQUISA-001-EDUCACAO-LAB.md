@@ -1,4 +1,4 @@
-# GENERAL #44 - Catálogos educacionais INEP / FNDE (LAB v1)
+# GENERAL #44 - Catálogos educacionais INEP / FNDE (LAB v1.1)
 
 ## Escopo
 
@@ -39,7 +39,7 @@ não comprova disponibilidade numérica.
 Consulta pública ao catálogo INEP (GET 200) em 2026-12-22 23:02:54.841363 UTC;
 227822 bytes, SHA-256 bruto
 `698355bc6045808cf96008ab780cf1847969135a10e43c93b7bb63ba20f8faa5`.
-O parser desta proposta, executado em memória, identificou os dois links de
+O parser v1, executado em memória, identificou os dois links de
 agregados e excluiu o de escolas. SHA-256 normalizado
 `0070e766ed9b8461cb9422bb2d6c63305abaebe332b4ced3709f3f13ed9e774f`.
 
@@ -54,7 +54,7 @@ e verificar dicionário/legenda, tamanho, formato, versão e licença.
 
 Consulta FNDE de 2026-12-22 23:03:31.693735 UTC (GET 200), 381138 bytes,
 SHA-256 bruto `4c712392be777a9b428ff982d4385db33b06bb6b974b0a121eca8845ffc84978`;
-o parser final validou as datas, os três títulos e termos dos assuntos.
+o parser v1 validou as datas, os três títulos e termos dos assuntos.
 SHA-256 normalizado
 `deaf4e94c70ec4738ef02165fe911867000e25a55b7d5f58f50d92f00e3cc1b6`.
 A página de governança do FNDE apresenta tabela de repasses com pesquisa
@@ -66,6 +66,11 @@ As duas páginas exibem licença
 O componente guarda apenas informações descritivas e links, sem reproduzir ou
 redistribuir páginas/arquivos. A licença dos arquivos de dados específicos não
 foi confirmada; não presumir que a licença de página se aplique ao ZIP.
+
+## Revisão v1.1 (offline)
+
+O head `5d4df7e33b8d1cc33dce005c45d5d114b9385141` passou no CI
+[51194322405/job 158121099040](https://github.com/edmilsonalmeida-ai/general-comandante/actions/runs/51194322405/job/158121099040): 126/126 testes da suíte (13/13 educação), incluindo regressões para elementos ocultos e descendentes, termos deslocados para `aside`/outro parágrafo e charset explícito incompatível ou ambíguo. Revisão independente por outro agente: GO LAB inativo, 13/13 e 12 contraensaios negativos rejeitados. A v1.1 não foi submetida a novas consultas HTTP. Recibos 200 acima são exclusivos da v1, não prova live da v1.1. A extração de visibilidade trata attributes hidden/aria-hidden e regras explícitas inline, não renderiza CSS externo nem garante equivalência ao DOM de um navegador. Assuntos FNDE limitados a parágrafo/item explícito fechado e não a elementos vizinhos.
 
 ## Controles e próximos gates
 
@@ -81,7 +86,7 @@ foi confirmada; não presumir que a licença de página se aplique ao ZIP.
   Comparação de página não autentica bytes injetados e não prova autorização.
   O host deve guardar recibo e bytes no armazenamento aprovado se permitido;
   o módulo não retém conteúdo nem administra custo ou persistência.
-- 10/10 testes unitários offline reproduzíveis: default disabled, escopo,
+- 13/13 testes unitários offline reproduzíveis: default disabled, escopo,
   drift/duplicação de link, licença, tags de script, datas, assunto do FNDE,
   tipo/status/tamanho/charset, valores nulos, hashes e ausência de API alegada.
 - Próximo incremento INEP: obter arquivo agregado autorizado, verificar
