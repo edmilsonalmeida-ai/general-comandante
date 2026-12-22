@@ -19,9 +19,24 @@ Primeiro incremento sem dependências novas, Python 3.12:
   sobre malhas; captura o instante da consulta, não inventa ano da geografia.
 - `sidra.population_2022.get`: exclusivamente tabela 4714, território n6,
   variável 93, ano 2022, unidade Pessoas (MC=45), uma linha além do cabeçalho.
-  Confirma município, variável, ano, unidade e UF. Valor inteiro não negativo;
-  símbolos da fonte preservados como status source_symbol com count=null
-  (não converter falta/ocultação em zero). Não confundir Censo 2022 com projeção
+  Confirma município, variável, ano, unidade e UF. A legenda oficial de
+  [Caracteres especiais da API SIDRA](https://apisidra.ibge.gov.br/home/ajuda)
+  distingue `-` (zero exato) e `0` (zero calculado/arredondado), ambos count=0,
+  `..` (não se aplica), `...` (indisponível) e `X` (inibido), estes count=null.
+  A Ciência conferiu a documentação em 22:58:40.736416Z, HTTP200, SHA-256 bruto
+  f4e3ebb74f63dfc7210c69ecba84f474afc4f85b7e657eb3cf16ce2cdc3ff691.
+  As [convenções do Censo 2022](https://www.ibge.gov.br/biblioteca/visualizacao/livros/liv102161.pdf#page=5)
+  também indicam `-0` (zero arredondado de dado negativo) e `x` (suprimido).
+  Preservar os literais e estados distintos; não aceitar letras de faixa de
+  valores sem metadados específicos. Ausência/supressão nunca vira zero.
+  Contagens superiores a 203.080.756 (total nacional Censo 2022,
+  [segunda apuração IBGE](https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Populacao_e_domicilios_Primeiros_resultados/Resultados_da_2a_apuracao_20231027/POP2022_Municipios_Primeiros_Resultados_20231222.pdf#page=1))
+  são rejeitadas. Se o total nacional for oficialmente revisado, revisar a versão.
+  O nome municipal SIDRA é rotulado upstream_only até comparação explícita
+  com um valor fornecido pelo host (matched_supplied_reference). Divergência
+  gera erro. Isso não autentica a referência fornecida: guardar os dois recibos
+  de Localidades e SIDRA. O adaptador não faz uma segunda consulta implícita.
+  Não confundir Censo 2022 com projeção
   presente ou outro indicador. Valor absoluto, sem denominador percentual.
 
 Somente GET HTTPS em dois formatos exatos e fixos:
@@ -110,7 +125,7 @@ mantém reserva e bloqueia repetição até conciliação.
 ## SUPERTEST L4 (planejado; nenhuma chamada paga nesta PR)
 
 A. Antes da rede: testes de schema, allowlist/SSRF, redirects, tipos estritos,
-oversize/deadline, erro HTTP, dimension drift, ausência/símbolo não é zero,
+oversize/deadline, erro HTTP, dimension drift, ausência/supressão não é zero, zero simbólico preservado,
 hash, fixtures explicitamente marcadas e isolamento. Comparar uma consulta
 pública conhecida com seu comprovante, sem repetir só para obter um número.
 
