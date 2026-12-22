@@ -22,14 +22,50 @@ class Delivery(NamedTuple):
 
 
 class LearningMailbox:
-    def __init__(self, path, authorize, *, registry=None):
+    def __init__(self, path, authorize, *, registry=None, manifest_pin=None,
+                 rotate_from=None, adopt_unsealed=False, legacy_fixture=False):
         if not callable(authorize):
             raise TypeError("Trusted host authorization adapter required")
         self.path = path
         self.authorize = authorize
         self.registry = registry
+        self._pin = manifest_pin
+        if registry is None:
+            if manifest_pin is not None or rotate_from is not None or adopt_unsealed:
+                raise PermissionError("Pinned LAB requires its approved manifest")
+        else:
+            if (type(manifest_pin) is not tuple or len(manifest_pin) != 4
+                    or manifest_pin[:2] != (registry.version, registry.digest)
+                    or type(manifest_pin[2]) is not int or not 1 <= manifest_pin[2] <= 2**63-1
+                    or token(manifest_pin[3]) != getattr(authorize, "epoch", manifest_pin[3])):
+                raise PermissionError("Manifest does not match active host policy")
         with self.connect() as db, db:
-            db.executescript("""
+            db.execute("BEGIN IMMEDIATE")
+            unsealed = db.execute("""SELECT 1 FROM sqlite_master WHERE type='table' AND
+                       name IN ('learning35_identities','learning35_grants','learning35_mail')""").fetchone()
+            db.execute("""CREATE TABLE IF NOT EXISTS learning35_mailbox_policy (
+                    slot INTEGER PRIMARY KEY CHECK(slot=1), mode TEXT NOT NULL,
+                    version TEXT, digest TEXT, generation INTEGER, epoch TEXT)""")
+            current = self._policy(db)
+            requested = self._expected()
+            clear = False
+            if current is None:
+                if rotate_from is not None:
+                    raise PermissionError("Cannot rotate without an existing LAB seal")
+                if unsealed and not (adopt_unsealed or legacy_fixture and registry is None):
+                    raise PermissionError("Unsealed mailbox requires explicit offline adoption")
+                clear = bool(unsealed and adopt_unsealed)
+                db.execute("INSERT INTO learning35_mailbox_policy VALUES (1,?,?,?,?,?)", requested)
+            elif current != requested:
+                if (registry is None or current[0] != "p0" or rotate_from != current[1:]
+                        or manifest_pin[2] <= current[3] or manifest_pin[3] == current[4]):
+                    raise PermissionError("Stale or missing manifest; explicit host rotation required")
+                db.execute("UPDATE learning35_mailbox_policy SET mode=?,version=?,digest=?,generation=?,epoch=? WHERE slot=1",
+                           requested)
+                clear = True
+            if clear and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='learning35_grants'").fetchone():
+                db.execute("DELETE FROM learning35_grants")
+            for sql in """
                 CREATE TABLE IF NOT EXISTS learning35_identities (
                     subject TEXT PRIMARY KEY, authority TEXT NOT NULL,
                     principal TEXT NOT NULL, UNIQUE(authority, principal));
@@ -45,7 +81,25 @@ class LearningMailbox:
                     request TEXT PRIMARY KEY REFERENCES learning35_mail(message),
                     response TEXT NOT NULL UNIQUE REFERENCES learning35_mail(message),
                     CHECK(request <> response));
-            """)
+            """.split(";"):
+                if sql.strip():
+                    db.execute(sql)
+
+    def _expected(self):
+        return ("fixture", None, None, None, None) if self._pin is None else ("p0", *self._pin)
+
+    @staticmethod
+    def _policy(db):
+        return db.execute("SELECT mode,version,digest,generation,epoch FROM learning35_mailbox_policy WHERE slot=1").fetchone()
+
+    def _check_seal(self, db):
+        if self._policy(db) != self._expected():
+            raise PermissionError("Mailbox policy changed; stale instance denied")
+        if self.registry is not None and (
+            (self.registry.version, self.registry.digest) != self._pin[:2]
+            or getattr(self.authorize, "epoch", self._pin[3]) != self._pin[3]
+        ):
+            raise PermissionError("Host authority or manifest no longer matches the seal")
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=15)
@@ -84,6 +138,7 @@ class LearningMailbox:
             token(value)
         with self.connect() as db, db:
             db.execute("BEGIN IMMEDIATE")
+            self._check_seal(db)
             self._allow(session, action="register", subject=subject, authority=authority,
                         principal=principal)
             self._consume(db, session)
@@ -107,6 +162,7 @@ class LearningMailbox:
             raise ValueError("Expected explicit grant/revoke decision")
         with self.connect() as db, db:
             db.execute("BEGIN IMMEDIATE")
+            self._check_seal(db)
             self._check(db, session, subject, "grant" if enabled else "revoke", plugin=plugin)
             if enabled:
                 db.execute("INSERT OR IGNORE INTO learning35_grants VALUES (?,?)", (subject, plugin))
@@ -120,6 +176,7 @@ class LearningMailbox:
             raise ValueError("Sender and recipient must differ")
         with self.connect() as db, db:
             db.execute("BEGIN IMMEDIATE")
+            self._check_seal(db)
             self._check(db, session, sender, "enqueue", recipient=recipient, plugin=plugin,
                         message=message, payload_ref=payload_ref)
             self._binding(db, recipient)
@@ -151,6 +208,7 @@ class LearningMailbox:
             token(value)
         with self.connect() as db, db:
             db.execute("BEGIN IMMEDIATE")
+            self._check_seal(db)
             row = db.execute("""SELECT sender, plugin FROM learning35_mail
                 WHERE message=? AND recipient=? AND challenge=? AND sender<>recipient""",
                              (request, subject, challenge)).fetchone()
@@ -179,24 +237,36 @@ class LearningMailbox:
         token(plugin)
         with self.connect() as db, db:
             db.execute("BEGIN IMMEDIATE")
+            self._check_seal(db)
             self._check(db, session, subject, "read", plugin=plugin)
             rows = db.execute("""SELECT m.message, m.plugin, m.payload_ref, m.challenge, m.sender, r.request
                 FROM learning35_mail m JOIN learning35_grants g
                 ON g.subject=m.recipient AND g.plugin=m.plugin
                 LEFT JOIN learning35_replies r ON r.response=m.message
                 WHERE m.recipient=? AND m.plugin=? AND m.receipt IS NULL ORDER BY m.message""", (subject, plugin)).fetchall()
-            return [Delivery(*row) for row in rows]
+            visible = []
+            for row in rows:
+                if self.registry is not None:
+                    try:
+                        self.registry.context("enqueue", row[4], plugin=plugin, recipient=subject)
+                    except PermissionError:
+                        continue  # Removed senders do not revive when receivers regain access.
+                visible.append(Delivery(*row))
+            return visible
 
     def acknowledge(self, session, subject, message, challenge, receipt):
         for value in (subject, message, challenge, receipt):
             token(value)
         with self.connect() as db, db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("""SELECT plugin, payload_ref, challenge, receipt
+            self._check_seal(db)
+            row = db.execute("""SELECT plugin, payload_ref, challenge, receipt, sender
                 FROM learning35_mail WHERE recipient=? AND message=?""", (subject, message)).fetchone()
             if row is None or row[2] != challenge:
                 raise PermissionError("Unknown or invalid challenge")
-            plugin, payload_ref, _, previous = row
+            plugin, payload_ref, _, previous, sender = row
+            if self.registry is not None:
+                self.registry.context("enqueue", sender, plugin=plugin, recipient=subject)
             self._grant(db, subject, plugin)
             self._check(db, session, subject, "acknowledge", plugin=plugin,
                         message=message, payload_ref=payload_ref, challenge=challenge, receipt=receipt)
