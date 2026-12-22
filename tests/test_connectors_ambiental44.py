@@ -117,3 +117,10 @@ class EnvironmentalTests(unittest.TestCase):
                      DETER.replace("alertas na", "não há alertas na")):
             with self.assertRaises(env.CatalogueError):
                 env.parse_deter(doc(env.DETER, html))
+
+    def test_invalid_extra_visible_cells_invalidate_row(self):
+        for extra in ("<td><aside>extra incompatible cell</aside></td>",
+                      "<div><td>extra incompatible cell</td></div>"):
+            with self.subTest(extra=extra), self.assertRaisesRegex(
+                    env.CatalogueError, "mapbiomas_catalogue_row"):
+                env.parse_mapbiomas(doc(env.MAP, MAP.replace("</tr>", extra + "</tr>")))
