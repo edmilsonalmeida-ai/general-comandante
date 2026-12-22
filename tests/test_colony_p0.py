@@ -139,7 +139,7 @@ def signed_client(folder, role, key, inventory=None):
     def sign(action, **scope):
         context = registry.context(action, role, plugin=PLUGIN, recipient=scope.get("recipient"))
         claims = dict(action=action, subject=role, authority="lab", principal=principal,
-                      plugin=PLUGIN, **scope, **context)
+                      plugin=PLUGIN, manifest_generation=1, **scope, **context)
         return sign_lab(key, kid=role, runtime=runtime, audience="lab-p0", epoch="test-1",
                         kind="mailbox", claims=claims)
 
@@ -365,6 +365,34 @@ class ReplyTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             reopened.pending(envelope, A, PLUGIN)
 
+    def test_epoch_aba_denied_and_stale_generation_cannot_authorize(self):
+        key = secrets.token_bytes(32)
+        a, sign = signed_client(self.folder, A, key)
+        unspent = sign("read")
+        admin, _ = fixture(self.folder, "admin", generation=2, epoch="test-2",
+                           rotate_from=self.admin._pin)
+        with self.assertRaises(PermissionError):
+            fixture(self.folder, "admin", generation=3, epoch="test-1", rotate_from=admin._pin)
+        with self.assertRaises(PermissionError):
+            a.pending(unspent, A, PLUGIN)
+        registry = admin.registry
+        runtime = "binding-" + A
+        principal = "fixture-" + A
+        authority = LabAuthority({A: key}, {A: {("read", A, "lab", principal, PLUGIN, runtime)}},
+                                 audience="lab-p0", epoch="test-2")
+        box = LearningMailbox(self.folder / "mail.sqlite", authority, registry=registry,
+                              manifest_pin=admin._pin)
+        base = dict(action="read", subject=A, authority="lab", principal=principal,
+                    plugin=PLUGIN, **registry.context("read", A, plugin=PLUGIN))
+        for generation in (1, 2):
+            proof = sign_lab(key, kid=A, runtime=runtime, audience="lab-p0", epoch="test-2",
+                             kind="mailbox", claims=dict(base, manifest_generation=generation))
+            if generation == 1:
+                with self.assertRaises(PermissionError):
+                    box.pending(proof, A, PLUGIN)
+            else:
+                self.assertEqual(box.pending(proof, A, PLUGIN), [])
+
     def test_subject_runtime_must_match_the_inventory(self):
         key = secrets.token_bytes(32)
         registry = ColonyRegistry(manifest(), inventory_path=INVENTORY)
@@ -374,7 +402,7 @@ class ReplyTests(unittest.TestCase):
                               manifest_pin=(registry.version, registry.digest, 1, "test-1"))
         context = registry.context("read", A, plugin=PLUGIN)
         claims = dict(action="read", subject=A, authority="lab", principal="fixture-" + A,
-                      plugin=PLUGIN, **context)
+                      plugin=PLUGIN, manifest_generation=1, **context)
         envelope = sign_lab(key, kid=A, runtime="other-runtime", audience="lab-p0", epoch="test-1",
                             kind="mailbox", claims=claims)
         with self.assertRaises(PermissionError):
