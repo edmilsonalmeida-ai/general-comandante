@@ -9,3 +9,5 @@ O host autorizado deve fornecer, de configuração independente e protegida, `ma
 - Desligue clientes com versões anteriores antes de ativar: o software antigo não verifica o selo. Restrinja o SQLite ao broker confiável; quem pode editar diretamente o banco ou a política faz parte da base de confiança.
 
 Evidência local: 64 testes passaram sobre as alterações, incluindo pin antigo, alteração de conteúdo com versão igual, falta de registro, instâncias abertas desatualizadas, revogação e remetente retirado. Nenhuma identidade real inscrita nem alteração de produção.
+
+A rotação preserva histórico de épocas sob o selo atual: (A→B→A) é rejeitado mesmo com geração crescente. Toda autorização em modo P0 assina também `manifest_generation`, além da versão, digest e época. A ausência da geração assinada ou seu valor antigo bloqueia a operação. Se o banco sem histórico já foi operado antes desta proteção, adote uma época nunca usada e revogue credenciais anteriores antes de retomar; épocas descartadas antes da adoção não são recuperáveis automaticamente.
