@@ -17,7 +17,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
-VERSION = "ibge44-v1"
+VERSION = "ibge44-v1.1"
 MAX_BYTES = 65_536
 TIMEOUT_SECONDS = 15
 TABLE = 4714
@@ -44,8 +44,18 @@ SIDRA_HEADER = {
     "D2C": "Variável (Código)", "D2N": "Variável",
     "D3C": "Ano (Código)", "D3N": "Ano",
 }
-# Retain source symbols without translating an omission/suppression into a count.
-SYMBOLS = frozenset({"-", "..", "...", "X"})
+# SIDRA API help, "Caracteres especiais": https://apisidra.ibge.gov.br/home/ajuda
+# Censo 2022 conventions: https://www.ibge.gov.br/biblioteca/visualizacao/livros/liv102161.pdf#page=5
+# Preserve the exact source token and its meaning. Never map missing/suppressed to zero.
+SYMBOLS = {
+    "-": (0, "zero_exact"),
+    "0": (0, "zero_rounded_or_calculated"),
+    "-0": (0, "zero_rounded_negative"),
+    "..": (None, "not_applicable"),
+    "...": (None, "unavailable"),
+    "X": (None, "suppressed"),
+    "x": (None, "suppressed"),
+}
 
 
 class ConnectorError(RuntimeError):
@@ -258,8 +268,9 @@ def _population_value(obj, code):
         raise ConnectorError("sidra_uf_mismatch")
     raw = row["V"]
     if raw in SYMBOLS:
-        count, status, symbol = None, "source_symbol", raw
-    elif re.fullmatch(r"(0|[1-9][0-9]{0,11})", raw, flags=re.ASCII):
+        count, status = SYMBOLS[raw]
+        symbol = raw
+    elif re.fullmatch(r"[1-9][0-9]{0,11}", raw, flags=re.ASCII):
         count, status, symbol = int(raw), "observed", None
     else:
         raise ConnectorError("invalid_population_value")
