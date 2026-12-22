@@ -1,0 +1,92 @@
+{
+  "mission": "GENERAL-APRENDIZADO-2026-001",
+  "kind": "role_inventory_not_enrollment",
+  "version": 1,
+  "scope": "GENERAL_LAB_ONLY",
+  "source_refs": [
+    "https://github.com/edmilsonalmeida-ai/general-comandante/issues/35",
+    "https://github.com/edmilsonalmeida-ai/general-comandante/issues/35#issuecomment-7947327267"
+  ],
+  "policy": {
+    "historical_binding_required": true,
+    "roles_are_not_agents": true,
+    "automatic_enrollment": false,
+    "all_grants_default_denied": true,
+    "production": false
+  },
+  "roles": [
+    {
+      "role": "general",
+      "agent_id": null,
+      "runtime_binding": null,
+      "memory_ref": null,
+      "capabilities": [],
+      "status": "UNBOUND"
+    },
+    {
+      "role": "micelio",
+      "agent_id": null,
+      "runtime_binding": null,
+      "memory_ref": null,
+      "capabilities": [],
+      "status": "UNBOUND"
+    },
+    {
+      "role": "forrageiras",
+      "agent_id": null,
+      "runtime_binding": null,
+      "memory_ref": null,
+      "capabilities": [],
+      "status": "UNBOUND"
+    },
+    {
+      "role": "engenharia",
+      "agent_id": null,
+      "runtime_binding": null,
+      "memory_ref": null,
+      "capabilities": [],
+      "status": "UNBOUND"
+    },
+    {
+      "role": "ciencias",
+      "agent_id": null,
+      "runtime_binding": null,
+      "memory_ref": null,
+      "capabilities": [],
+      "status": "UNBOUND"
+    },
+    {
+      "role": "operacoes",
+      "agent_id": null,
+      "runtime_binding": null,
+      "memory_ref": null,
+      "capabilities": [],
+      "status": "UNBOUND"
+    },
+    {
+      "role": "governanca",
+      "agent_id": null,
+      "runtime_binding": null,
+      "memory_ref": null,
+      "capabilities": [],
+      "status": "UNBOUND"
+    },
+    {
+      "role": "vigia",
+      "agent_id": null,
+      "runtime_binding": null,
+      "memory_ref": null,
+      "capabilities": [],
+      "status": "UNBOUND"
+    },
+    {
+      "role": "conselho",
+      "agent_id": null,
+      "runtime_binding": null,
+      "memory_ref": null,
+      "capabilities": [],
+      "status": "UNBOUND"
+    }
+  ],
+  "note": "Inventário descritivo sanitizado; não autoriza cadastro, sessão, mensagens, plugins ou acesso. Apenas o verificador de host e processo de vínculo autorizado podem confirmar identidades."
+}
