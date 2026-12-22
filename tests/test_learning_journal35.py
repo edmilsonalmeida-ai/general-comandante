@@ -1,0 +1,60 @@
+from core.learning_journal35 import LearningJournal, STAGES
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+
+class JournalTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = self.temp.name + "/lab.sqlite3"
+        self.j = LearningJournal(self.path, lambda **k: True)
+        self.key = dict(recipient="member", runtime="runner", lesson="L1", version=1)
+
+    def record(self, stage="delivery", issuer="authority", evidence="R1", **key):
+        return self.j.record(**(self.key | key), stage=stage, issuer=issuer, evidence=evidence)
+
+    def test_restart_and_duplicate(self):
+        self.assertTrue(self.record())
+        self.j = LearningJournal(self.path, lambda **k: self.fail("reverified duplicate"))
+        self.assertFalse(self.record())
+        self.assertEqual(["delivery"], list(self.j.receipts(*self.key.values())))
+
+    def test_conflicting_payload(self):
+        self.record()
+        with self.assertRaises(ValueError):
+            self.record(evidence="R2")
+
+    def test_receipt_reuse(self):
+        self.record()
+        with self.assertRaises(ValueError):
+            self.record(runtime="other")
+
+    def test_sequence_and_independent_review(self):
+        with self.assertRaises(ValueError):
+            self.record("practice")
+        for i, stage in enumerate(STAGES[:-1]):
+            self.assertTrue(self.record(stage, evidence=f"step{i}"))
+        with self.assertRaises(ValueError):
+            self.record("review", "member")
+        self.assertTrue(self.record("review"))
+        self.assertEqual(list(STAGES), list(self.j.receipts(*self.key.values())))
+
+    def test_unverified(self):
+        self.j = LearningJournal(self.path, lambda **k: 1)
+        with self.assertRaises(ValueError):
+            self.record()
+        self.assertEqual({}, self.j.receipts(*self.key.values()))
+
+    def test_version_change(self):
+        self.record()
+        self.assertEqual({}, self.j.receipts("member", "runner", "L1", 2))
+        with self.assertRaises(ValueError):
+            self.record(version=True)
+
+    def test_concurrent_duplicate(self):
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            self.assertEqual(1, sum(pool.map(lambda _: self.record(), range(20))))
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
