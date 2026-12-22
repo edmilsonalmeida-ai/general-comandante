@@ -1,6 +1,6 @@
 """Offline, synthetic projections from official schema; no provider requests."""
 from dataclasses import asdict, replace
-from datetime import date, datetime
+from datetime import date, datetime, timezone, timedelta
 from hashlib import sha256
 import json
 import unittest
@@ -87,9 +87,10 @@ class LegalCatalogTests(unittest.TestCase):
         self.assertEqual(result.evidence.evidence_scope, "catalog_metadata_only")
         self.assertEqual(result.evidence.transport, "fixture")
         self.assertIsNone(result.evidence.received_at_utc_claim)
-        other = legal.LegalCatalogLab(host_transport=lambda _: replace(snap, received_at_utc_claim="2026-12-22T22:49:34Z")).diaries()
+        stamp = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+        other = legal.LegalCatalogLab(host_transport=lambda _: replace(snap, received_at_utc_claim=stamp)).diaries()
         self.assertEqual(other.evidence.transport, "host_supplied_unverified")
-        self.assertEqual(other.evidence.received_at_utc_claim, "2026-12-22T22:49:34Z")
+        self.assertEqual(other.evidence.received_at_utc_claim, stamp)
         self.assertIn("not_audited", other.evidence.cost_mode)
 
     def test_no_duplicate_cadernos_on_same_day_same_number(self):
@@ -121,6 +122,8 @@ class LegalCatalogTests(unittest.TestCase):
         for obj in (EDITIONS, {"data": EDITIONS[:2], "collection": {"total": 1}},
                     {"data": EDITIONS[:2], "collection": {"total": True}},
                     {"data": EDITIONS[:2], "collection": {"count": "2"}},
+                    {"data": EDITIONS[:2], "collection": {"count": 0}},
+                    {"data": EDITIONS[:2], "collection": {"pages": 0}},
                     {"data": EDITIONS[:2], "collection": None}):
             with self.subTest(obj=obj), self.assertRaises(legal.CatalogError):
                 fixture(obj).editions(1, DAY, 2)
@@ -138,6 +141,8 @@ class LegalCatalogTests(unittest.TestCase):
             {**EDITIONS[0], "id": "19500"},
             {**EDITIONS[0], "numpag": -1},
             {**EDITIONS[0], "suplemento": "Nome pessoal de teste"},
+            {**EDITIONS[0], "suplemento": "Caderno J O A O"},
+            {**EDITIONS[0], "suplemento": "Suplemento 123 456 789 01"},
         ):
             with self.subTest(row=row), self.assertRaises(legal.CatalogError):
                 fixture([row]).editions(1, DAY)
@@ -219,15 +224,21 @@ class LegalCatalogTests(unittest.TestCase):
             replace(good, status=302),
             replace(good, status=True),
             replace(good, status=429),
+            replace(good, status=400),
+            replace(good, status=403),
             replace(good, content_type="text/html"),
+            replace(good, content_type="application/json; charset=latin1"),
+            replace(good, content_type="application/json; charset=utf-8; charset=latin1"),
             replace(good, encoding="gzip"),
             replace(good, received_at_utc_claim="2026-12-22"),
+            replace(good, received_at_utc_claim="9999-01-01T00:00:00Z"),
             replace(good, received_at_utc_claim="2026-12-22T22:49:34"),
             replace(good, received_at_utc_claim="2026-12-22T22:49:34-04:00"),
             replace(good, body=b""),
             replace(good, body=b"x" * (legal.MAX_BYTES + 1)),
             replace(good, body=b'{"data":[],"data":[]}'),
             replace(good, body=b'{"data":[],"x":NaN}'),
+            replace(good, body=b'{"data":[],"x":1e400}'),
             replace(good, body=b"not-json"),
             replace(good, body=b"\xff"),
         )
