@@ -4,16 +4,16 @@ import unittest
 from general_executor import connectors_ambiental44 as env
 
 MAP = (
-    "<p>Coleção 11: 1985 a 2025</p><table><tr>"
+    "<p>Coleção 11: série histórica de 1985 a 2025</p><table><tr>"
     f"<td>{env.MAP_TABLE}</td><td>Biomas, estados e municípios brasileiros</td>"
     "<td>Estatísticas em hectare (ha) por classe de cobertura e uso da terra. "
     "Coleção 11 do MapBiomas 30m</td><td>v1 - Publicada em 12 de agosto de 2026</td>"
     "</tr></table>"
 )
-PRODES = ("<p>Prodes é o sistema de monitoramento anual da supressão de vegetação nativa "
+PRODES = ("<p>O Prodes é o sistema de monitoramento anual da supressão de vegetação nativa "
           "em todos os biomas brasileiros.</p>")
-DETER = ("<p>Deter é o sistema de monitoramento diário. Alertas nos biomas Amazônia, "
-         "Cerrado e Pantanal: alertas.</p>")
+DETER = ("<p>O Deter é o sistema de monitoramento diário. alertas na Amazônia Legal Brasileira, "
+         "nos biomas Cerrado e Pantanal e áreas de Não-Floresta na Amazônia.</p>")
 
 
 def doc(url, body):
@@ -83,7 +83,7 @@ class EnvironmentalTests(unittest.TestCase):
             with self.assertRaises(env.CatalogueError):
                 env.parse_prodes(doc(env.PRODES, html))
         with self.assertRaises(env.CatalogueError):
-            env.parse_deter(doc(env.DETER, DETER.replace("alertas.", "avisos.").replace("Alertas", "Avisos")))
+            env.parse_deter(doc(env.DETER, DETER.replace("alertas", "avisos")))
 
     def test_transport_fail_closed(self):
         r = doc(env.MAP, MAP)
@@ -96,3 +96,24 @@ class EnvironmentalTests(unittest.TestCase):
                     replace(r, body=b"\xff"), replace(r, encoding="gzip")):
             with self.assertRaises(env.CatalogueError):
                 env.parse_mapbiomas(bad)
+
+    def test_period_and_row_semantic_boundary(self):
+        for html in (MAP.replace("Coleção 11: série", "Coleção 10: série"),
+                     MAP.replace("1985 a 2025", "1985 a 2024") + "<p>1985 a 2025</p>",
+                     MAP.replace("Coleção 11: série histórica", "Coleção 11: não é série histórica"),
+                     MAP.replace("<table>", "<div>").replace("</table>", "</div>"),
+                     MAP.replace("hectare (ha)", "<aside>hectare (ha)</aside>")):
+            with self.subTest(html=html[:65]), self.assertRaises(env.CatalogueError):
+                env.parse_mapbiomas(doc(env.MAP, html))
+
+    def test_program_semantic_boundary_and_scope(self):
+        for html in (PRODES.replace("todos os biomas brasileiros", "<aside>todos os biomas brasileiros</aside>"),
+                     PRODES.replace("em todos", "não em todos")):
+            with self.assertRaises(env.CatalogueError):
+                env.parse_prodes(doc(env.PRODES, html))
+        for html in (DETER.replace("Amazônia Legal Brasileira", "Amazônia"),
+                     DETER.replace("e áreas de Não-Floresta na Amazônia", ""),
+                     DETER.replace("nos biomas Cerrado e Pantanal", "<aside>nos biomas Cerrado e Pantanal</aside>"),
+                     DETER.replace("alertas na", "não há alertas na")):
+            with self.assertRaises(env.CatalogueError):
+                env.parse_deter(doc(env.DETER, html))
