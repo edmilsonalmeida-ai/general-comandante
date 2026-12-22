@@ -14,6 +14,10 @@ python -m unittest discover -s tests -v
 
 Os testes usam dados sintéticos. O [workflow](.github/workflows/general-python-unit-tests.yml) executa o mesmo comando. Consulte as [notas de CI](docs/missoes/CI_CD_GITHUB_ACTIONS.md) para interpretar o resultado.
 
+## Conferir a comunicação no LAB
+
+O [guia do P0](docs/missoes/P0_COLONIA_LAB.md) mostra como conferir a associação entre pedido e resposta após uma interrupção. O [inventário público](docs/missoes/role_inventory35.json) mantém as nove funções sem vínculo. O ensaio usa identidades sintéticas e bancos temporários.
+
 ## Usar o diário
 
 A implementação fica em [core/micelio_ledger.py](core/micelio_ledger.py). O caminho antigo do PR apenas reexporta os nomes. As duas interfaces usam a mesma classe e a mesma tabela. Para iniciar um piloto, o executor fornece um verificador confiável e recibos externos.

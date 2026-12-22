@@ -76,7 +76,9 @@ class LabAuthority:
     def __call__(self, session, *, action, subject, authority, principal, **scope):
         claims = dict(action=action, subject=subject, authority=authority, principal=principal, **scope)
         policy = (action, subject, authority, principal, scope.get("plugin"))
-        return self._verified(session, "mailbox", claims, policy) is not None
+        # Operators register and grant on behalf of a subject using their own runtime.
+        runtime = None if action in ("register", "grant", "revoke") else scope.get("runtime_binding")
+        return self._verified(session, "mailbox", claims, policy, runtime) is not None
 
     def consume(self, db, session):
         """Called by an authorized mailbox transaction only, after verification."""
