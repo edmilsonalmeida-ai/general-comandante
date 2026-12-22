@@ -5,7 +5,7 @@ broker dispatch, mutable cache, paid calls, or automatic network retries.
 The caller must be an authorized trusted LAB host separately; live=True does
 not prove actor/session authentication. Fixture receipts cannot claim live.
 """
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from hashlib import sha256
 from http.client import HTTPException
@@ -23,6 +23,9 @@ TIMEOUT_SECONDS = 15
 TABLE = 4714
 VARIABLE = 93
 YEAR = 2022
+# Censo 2022, segunda apuração nacional (rever em futura versão se revisado).
+# https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Populacao_e_domicilios_Primeiros_resultados/Resultados_da_2a_apuracao_20231027/POP2022_Municipios_Primeiros_Resultados_20231222.pdf#page=1
+MAX_POPULATION_2022 = 203_080_756
 UF = {
     11: "RO", 12: "AC", 13: "AM", 14: "RR", 15: "PA", 16: "AP", 17: "TO",
     21: "MA", 22: "PI", 23: "CE", 24: "RN", 25: "PB", 26: "PE", 27: "AL",
@@ -49,7 +52,7 @@ SIDRA_HEADER = {
 # Preserve the exact source token and its meaning. Never map missing/suppressed to zero.
 SYMBOLS = {
     "-": (0, "zero_exact"),
-    "0": (0, "zero_rounded_or_calculated"),
+    "0": (0, "zero_calculated_or_rounded"),
     "-0": (0, "zero_rounded_negative"),
     "..": (None, "not_applicable"),
     "...": (None, "unavailable"),
@@ -148,6 +151,7 @@ class Population2022:
     status: str
     count: int | None
     source_symbol: str | None
+    label_status: str
 
 
 @dataclass(frozen=True)
@@ -272,9 +276,12 @@ def _population_value(obj, code):
         symbol = raw
     elif re.fullmatch(r"[1-9][0-9]{0,11}", raw, flags=re.ASCII):
         count, status, symbol = int(raw), "observed", None
+        if count > MAX_POPULATION_2022:
+            raise ConnectorError("population_exceeds_national_2022_limit")
     else:
         raise ConnectorError("invalid_population_value")
-    return Population2022(code, name, TABLE, VARIABLE, YEAR, row["MN"], status, count, symbol)
+    return Population2022(code, name, TABLE, VARIABLE, YEAR, row["MN"], status, count, symbol,
+                          "upstream_only")
 
 
 class IbgeLab:
@@ -292,7 +299,7 @@ class IbgeLab:
         self._transport = _https_get if live else fixture_transport
         self._mode = "live_http" if live else "fixture"
 
-    def _request(self, url, code, operation, normalize):
+    def _request(self, url, code, operation, normalize, *, validation_context=None):
         _allowed(url)
         if self._transport is None:
             raise ConnectorError("live_disabled")
@@ -302,7 +309,8 @@ class IbgeLab:
         evidence = Evidence(
             VERSION, operation, url, datetime.now(timezone.utc).isoformat(),
             response.status, self._mode,
-            _digest({"operation": operation, "municipality": code, "url": url, "version": VERSION}),
+            _digest({"operation": operation, "municipality": code, "url": url, "version": VERSION,
+                     "validation_context": validation_context}),
             sha256(response.body).hexdigest(), _digest(asdict(value)), len(response.body),
             "unmetered_public_get" if self._mode == "live_http" else "fixture_no_charge",
         )
@@ -313,8 +321,32 @@ class IbgeLab:
         value, evidence = self._request(LOCAL + str(code), code, "ibge.municipality.get", _municipality_value)
         return MunicipalityResult(value, evidence)
 
-    def population_2022(self, code: int) -> PopulationResult:
+    def population_2022(self, code: int, *, expected: Municipality | None = None) -> PopulationResult:
+        """Optional caller-supplied, independently validated Localidades value.
+
+        The adapter validates consistency but cannot authenticate that value's
+        provenance. A missing comparison is explicit (label_status upstream_only).
+        The host should keep both source receipts. No hidden second HTTP call.
+        """
         code = _municipality(code)
+        reference = None
+        if expected is not None:
+            if (type(expected) is not Municipality or type(expected.code) is not int
+                    or expected.code != code or type(expected.uf_code) is not int
+                    or expected.uf_code != code // 100_000 or expected.uf != UF[expected.uf_code]):
+                raise ConnectorError("invalid_expected_municipality")
+            _label(expected.name)
+            reference = asdict(expected)
+
+        def normalize(obj, requested):
+            result = _population_value(obj, requested)
+            if expected is None:
+                return result
+            if result.municipality_name != expected.name + " (" + expected.uf + ")":
+                raise ConnectorError("sidra_municipality_label_mismatch")
+            return replace(result, label_status="matched_supplied_reference")
+
         value, evidence = self._request(SIDRA + str(code) + SIDRA_END, code,
-                                        "sidra.population_2022.get", _population_value)
+                                        "sidra.population_2022.get", normalize,
+                                        validation_context=reference)
         return PopulationResult(value, evidence)
