@@ -128,3 +128,7 @@ a verificar. Nenhuma prova própria de rede, host real, persistência, sessão,
 Micélio, DataJud ou DeepSeek. Revisão independente e canário próprio por
 capacidade somente quando houver novo contexto/autorizações e não duplicar
 consultas. Sem fatura conciliada, L4 GPT–DeepSeek continua bloqueado.
+
+## Revisão independente — v1.1
+
+Correções solicitadas pelo Cérebro: rejeição de overflow de float JSON (1e400), media type com charset diferente de UTF-8, carimbo de recepção futuro, rótulo de suplemento com sequência arbitrária e metadata de paginação incompatível com a página retornada. Testes adversariais incluem HTTP 400/403. Mantidos 15 grupos de testes, com casos adicionais. Timestamp de fixture relativo ao relógio, sem introduzir HTTP ou rede. Rótulo desconhecido continua NO-GO para parser; nenhuma leitura jurídica ou validação de transporte ao vivo é reivindicada.
