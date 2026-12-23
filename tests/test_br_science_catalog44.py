@@ -9,7 +9,7 @@ def success(**kw):
 
 
 # Provider-observed field projections; not complete raw responses or receipts.
-PACKAGE = success(id=m.DATASET_ID, name=m.DATASET_SLUG,
+PACKAGE = success(id=m.DATASET_ID, name=m.DATASET_SLUG, private=False,
                   resources=[{"id": m.RESOURCE_ID}])
 RESOURCE = success(id=m.RESOURCE_ID, name="BR-CAPES-BTD-2024-2025-12-01",
                    url=m.DOWNLOAD, format="CSV", datastore_active=True,
@@ -65,6 +65,23 @@ class CatalogueTest(unittest.TestCase):
                 with self.assertRaises(m.CatalogError):
                     f(v)
 
+    def test_ckan_contradictory_error(self):
+        for f, fixture in ((m.parse_capes_package, PACKAGE), (m.parse_capes_resource, RESOURCE),
+                           (m.parse_capes_datastore_schema, SCHEMA)):
+            for err in (None, {}, {"message": "contradictory"}):
+                v = deepcopy(fixture); v["error"] = err
+                with self.assertRaises(m.CatalogError):
+                    f(v)
+
+    def test_public_package_explicit(self):
+        for bad in (True, 0, 1, None, "false"):
+            v = deepcopy(PACKAGE); v["result"]["private"] = bad
+            with self.assertRaises(m.CatalogError):
+                m.parse_capes_package(v)
+        v = deepcopy(PACKAGE); del v["result"]["private"]
+        with self.assertRaises(m.CatalogError):
+            m.parse_capes_package(v)
+
     def test_package_identity(self):
         for key, value in (("name", "elsewhere"), ("id", m.RESOURCE_ID)):
             v = deepcopy(PACKAGE); v["result"][key] = value
@@ -105,6 +122,17 @@ class CatalogueTest(unittest.TestCase):
             with self.assertRaises(m.CatalogError):
                 m.parse_capes_datastore_schema(v)
 
+    def test_preview_count_bounded_and_serializable(self):
+        v = deepcopy(SCHEMA); v["result"]["total"] = 10**12
+        p = m.parse_capes_datastore_schema(v)
+        self.assertEqual(dict(p.fields)["reported_preview_count_not_population"], 10**12)
+        import json
+        json.dumps(asdict(p))
+        for bad in (10**12 + 1, 10**10000):
+            v["result"]["total"] = bad
+            with self.assertRaises(m.CatalogError):
+                m.parse_capes_datastore_schema(v)
+
     def test_scielo_reference_fixture_only(self):
         p = m.parse_scielo_identifiers_fixture(SCIELO)
         self.assertEqual(dict(p.fields)["availability"], "blocked_timeout")
@@ -131,6 +159,22 @@ class CatalogueTest(unittest.TestCase):
             v = deepcopy(SCIELO); v["meta"][key] = value
             with self.assertRaises(m.CatalogError):
                 m.parse_scielo_identifiers_fixture(v)
+
+    def test_scielo_filter_scope(self):
+        v = deepcopy(SCIELO)
+        v["meta"]["filter"].update(collection="scl", issn=m.SCIELO_ISSN)
+        m.parse_scielo_identifiers_fixture(v)
+        for key, bad in (("collection", "spa"), ("issn", "0000-0000"),
+                         ("collection", None), ("issn", [])):
+            w = deepcopy(v); w["meta"]["filter"][key] = bad
+            with self.assertRaises(m.CatalogError):
+                m.parse_scielo_identifiers_fixture(w)
+
+    def test_scielo_extra_period_operator(self):
+        v = deepcopy(SCIELO)
+        v["meta"]["filter"]["processing_date"]["$gt"] = "2025-12-31"
+        with self.assertRaises(m.CatalogError):
+            m.parse_scielo_identifiers_fixture(v)
 
     def test_unrecognized_content_not_returned(self):
         v = deepcopy(SCIELO)

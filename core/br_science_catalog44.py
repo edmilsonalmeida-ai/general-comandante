@@ -73,7 +73,7 @@ class CatalogProjection:
 
 def ckan(value):
     v = dictionary(value)
-    require(v.get("success") is True, "CKAN_UNSUCCESSFUL")
+    require(v.get("success") is True and "error" not in v, "CKAN_UNSUCCESSFUL")
     return dictionary(v.get("result"))
 
 
@@ -81,6 +81,7 @@ def parse_capes_package(value):
     v = ckan(value)
     require(v.get("id") == DATASET_ID and v.get("name") == DATASET_SLUG,
             "DATASET_IDENTITY_MISMATCH")
+    require(v.get("private") is False, "PACKAGE_PUBLIC_STATUS_NOT_VERIFIED")
     resources = v.get("resources")
     require(type(resources) is list and 0 < len(resources) <= 1000,
             "RESOURCE_LIST_INVALID")
@@ -119,7 +120,7 @@ def parse_capes_datastore_schema(value):
     require(v.get("resource_id") == RESOURCE_ID, "DATASTORE_IDENTITY_MISMATCH")
     require(type(v.get("records")) is list and not v["records"], "ROWS_NOT_PERMITTED")
     total, fields = v.get("total"), v.get("fields")
-    require(type(total) is int and total >= 0, "PREVIEW_COUNT_INVALID")
+    require(type(total) is int and 0 <= total <= 10**12, "PREVIEW_COUNT_INVALID")
     require(type(fields) is list and len(FIELDS) <= len(fields) <= 512, "SCHEMA_INVALID")
     names = []
     for item in fields:
@@ -143,8 +144,12 @@ def parse_scielo_identifiers_fixture(value):
     require(type(meta.get("limit")) is int and meta["limit"] == 1
             and type(meta.get("offset")) is int and meta["offset"] == 0,
             "SCIELO_UNEXPECTED_PAGE")
-    period = dictionary(dictionary(meta.get("filter")).get("processing_date"))
-    require(period.get("$gte") == "2025-01-01" and period.get("$lte") == "2025-12-31",
+    filters = dictionary(meta.get("filter"))
+    require(("collection" not in filters or filters["collection"] == "scl")
+            and ("issn" not in filters or filters["issn"] == SCIELO_ISSN),
+            "SCIELO_FILTER_SCOPE_MISMATCH")
+    period = dictionary(filters.get("processing_date"))
+    require(period == {"$gte": "2025-01-01", "$lte": "2025-12-31"},
             "SCIELO_PERIOD_MISMATCH")
     rows = v.get("objects")
     require(type(rows) is list and len(rows) <= 1, "SCIELO_OBJECTS_INVALID")

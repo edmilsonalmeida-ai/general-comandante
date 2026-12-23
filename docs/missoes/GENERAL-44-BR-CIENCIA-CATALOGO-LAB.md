@@ -40,16 +40,16 @@ alternativa HTTP insegura. A documentação da ArticleMeta sustenta o contrato
 de identificadores, não a disponibilidade atual. O parser usa uma única página
 restrita e permanece bloqueado para uso live; um PID cujo ISSN diverge é rejeitado
 conservadoramente. A data de processamento não é data de publicação. DOI literal
-opcional não é DOI resolvido/normalizado; deduplicação bibliográfica depende de
+opcional não é DOI resolvido/normalizado; nunca concatenar o DOI bruto em caminho\nde URL ou filesystem: uma futura resolução exigirá validação e codificação próprias.\nA deduplicação bibliográfica depende de
 #49. Licença e texto integral não verificados. Não extrair título de periódico
 como se fosse título de artigo.
 
 ## Teste e decisão
 `python -B -m unittest discover -s tests -p test_br_science_catalog44.py -v`:
-17 testes executados, OK. Dados CAPES nos testes são projeções parciais de campos
+22 testes executados em memória, sem rede, OK (incluindo cinco regressões de auditoria). Dados CAPES nos testes são projeções parciais de campos
 observados; o fixture SciELO é sintético e segue a forma documental. O contador
 de recursos 1 no fixture não representa o catálogo real (10).
-Critérios: identidade dos recursos, URL fixa, zero linhas, controle de metadados,
+Critérios: identidade dos recursos, pacote explicitamente público, rejeição de\nrespostas CKAN contraditórias, contagem de preview limitada a 10^12, filtros SciELO\ncoerentes e operadores de período exatos, URL fixa, zero linhas, controle de metadados,
 limites de página, datas, tipos estritos, isolamento de conteúdo não projetado,
 negativa de cobertura, licença e fulltext. Não há ativação, merge, deploy,
 efeito financeiro ou homologação L4 real. Próxima etapa: integração somente
