@@ -5,6 +5,7 @@ from io import StringIO
 from contextlib import redirect_stdout
 
 from general_executor.executor_auth_preflight import (
+    check_host_pg_plane,
     check_lab_authority_offline,
     check_provider_keys,
     check_runner,
@@ -12,6 +13,7 @@ from general_executor.executor_auth_preflight import (
     main,
     run_preflight,
 )
+from general_executor.__main__ import main as package_main
 
 
 class ExecutorAuthPreflightTests(unittest.TestCase):
@@ -23,6 +25,8 @@ class ExecutorAuthPreflightTests(unittest.TestCase):
         self.assertIn("openai_api_key", report["missing"])
         self.assertIn("deepseek_api_key", report["missing"])
         self.assertIn("tunnel_control_plane", report["missing"])
+        self.assertIn("postgres_host_auth", report["missing"])
+        self.assertIn("tunnel_workflow", report["matrix"])
 
     def test_tunnel_shape_ready(self):
         env = {
@@ -39,6 +43,14 @@ class ExecutorAuthPreflightTests(unittest.TestCase):
         }
         st = check_tunnel_plane(env)
         self.assertEqual(st.status, "BLOCKED")
+
+    def test_host_pg_shape_ready(self):
+        env = {
+            "GENERAL_LAB_PGHOST": "ep-test-123.region.aws.neon.tech",
+            "GENERAL_LAB_HOST_PASSWORD": "x" * 32,
+        }
+        st = check_host_pg_plane(env)
+        self.assertEqual(st.status, "READY")
 
     def test_provider_key_shapes(self):
         env = {
@@ -73,6 +85,13 @@ class ExecutorAuthPreflightTests(unittest.TestCase):
         data = json.loads(out)
         self.assertEqual(data["event"], "GENERAL_EXECUTOR_AUTH_PREFLIGHT")
         self.assertNotIn("sk-", out)
+
+    def test_package_main_auth(self):
+        buf = StringIO()
+        with redirect_stdout(buf):
+            code = package_main(["auth"])
+        self.assertEqual(code, 0)
+        self.assertIn("GENERAL_EXECUTOR_AUTH_PREFLIGHT", buf.getvalue())
 
 
 if __name__ == "__main__":

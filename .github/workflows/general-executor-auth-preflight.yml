@@ -2,10 +2,18 @@ name: GENERAL executor auth preflight (offline)
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "general_executor/executor_auth_preflight.py"
+      - "general_executor/__main__.py"
+      - "general_executor/lab_dispatch_authority.py"
+      - "tests/test_executor_auth_preflight.py"
+      - ".github/workflows/general-executor-auth-preflight.yml"
   push:
     branches: [lab/executor-auth-preflight-20261224]
     paths:
-      - "general_executor/executor_auth_preflight.py"
+      - "general_executor/**"
       - "tests/test_executor_auth_preflight.py"
       - ".github/workflows/general-executor-auth-preflight.yml"
 
@@ -13,8 +21,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: general-executor-auth-preflight
-  cancel-in-progress: false
+  group: general-executor-auth-preflight-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   offline:
@@ -32,10 +40,10 @@ jobs:
         run: |
           set -e
           env -u OPENAI_API_KEY -u DEEPSEEK_API_KEY -u GENERAL_DEEPSEEK_API_KEY \
-            -u CONTROL_PLANE_API_KEY -u GENERAL_PGPASSWORD \
+            -u CONTROL_PLANE_API_KEY -u GENERAL_PGPASSWORD -u GENERAL_LAB_HOST_PASSWORD \
             python -m unittest tests.test_executor_auth_preflight -v
-      - name: Preflight diagnostic JSON
+      - name: Package CLI auth diagnostic
         run: |
           set -e
           env -u OPENAI_API_KEY -u DEEPSEEK_API_KEY -u CONTROL_PLANE_API_KEY \
-            python -m general_executor.executor_auth_preflight
+            python -m general_executor auth
