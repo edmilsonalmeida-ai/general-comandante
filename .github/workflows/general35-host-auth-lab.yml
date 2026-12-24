@@ -1,0 +1,54 @@
+name: GENERAL restricted host authentication LAB
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: general35-host-auth-lab
+  cancel-in-progress: false
+jobs:
+  verify-restricted-host:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.ref == 'refs/heads/main'
+    environment: lab
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify existing restricted PostgreSQL role over TLS (read only)
+        shell: bash
+        env:
+          PGHOST: ${{ secrets.GENERAL_LAB_PGHOST }}
+          PGPASSWORD: ${{ secrets.GENERAL_LAB_HOST_PASSWORD }}
+          PGUSER: general35_host
+          PGDATABASE: general_lab
+          PGPORT: '5432'
+          PGSSLMODE: verify-full
+          PGSSLROOTCERT: /etc/ssl/certs/ca-certificates.crt
+          PGCONNECT_TIMEOUT: '10'
+          PGOPTIONS: '-c default_transaction_read_only=on'
+        run: |
+          set -eu
+          if [[ ! "$PGHOST" =~ ^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*\.neon\.tech$ ]] || [[ -z "$PGPASSWORD" ]]; then
+            echo 'GENERAL35_HOST_AUTH: missing or invalid protected configuration'
+            exit 1
+          fi
+          test -x /usr/bin/psql && test -r "$PGSSLROOTCERT"
+          if ! result=$(/usr/bin/psql -X -w -qAt -v ON_ERROR_STOP=1 2>/dev/null <<'SQL'
+          SELECT CASE WHEN current_user = 'general35_host'
+            AND session_user = 'general35_host'
+            AND current_database() = 'general_lab'
+            AND current_setting('transaction_read_only') = 'on'
+            AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user
+              AND rolcanlogin AND NOT rolsuper AND NOT rolbypassrls
+              AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolreplication AND NOT rolinherit)
+            AND EXISTS (SELECT 1 FROM pg_stat_ssl WHERE pid = pg_backend_pid() AND ssl)
+            THEN 'PASS' ELSE 'FAIL' END;
+          SQL
+          ); then
+            echo 'GENERAL35_HOST_AUTH: connection or query failed (details suppressed)'
+            exit 1
+          fi
+          if [[ "$result" != PASS ]]; then
+            echo 'GENERAL35_HOST_AUTH: role or transport gate failed'
+            exit 1
+          fi
+          echo 'GENERAL35_HOST_AUTH: PASS role=general35_host read_only=true tls=verify-full provider_calls=0 binding_proven=false'
