@@ -7,6 +7,7 @@ staging after interruption is recoverable by safe reexecution.
 """
 from contextlib import closing
 from pathlib import Path
+import os
 from core.b1_checkpoint import Checkpoint
 from core.colony_private_content35 import PrivateContentStore
 from core.micelio_fontes_receipt_verify import PINS, PREFIX, verify_receipt
@@ -19,7 +20,8 @@ def _require(condition):
 def _stores(store, checkpoint):
     if type(store) is not PrivateContentStore or type(checkpoint) is not Checkpoint:
         raise TypeError("Trusted host stores required")
-    _require(Path(store.path).resolve() != Path(checkpoint.path).resolve())
+    _require(Path(store.path).resolve() != Path(checkpoint.path).resolve()
+             and not os.path.samefile(store.path, checkpoint.path))
 
 def _doc(cycle):
     return "micelio-fontes-public-observations-20261224-c" + str(cycle)
