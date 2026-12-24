@@ -51,6 +51,16 @@ class DurablePublicTests(unittest.TestCase):
             with self.assertRaisesRegex(AutonomyRefused,"pending_no_redispatch"):PublicResultJournal(self.db).recover_for_host("a")
             with self.assertRaisesRegex(AutonomyRefused,"no_redispatch"):DurablePublicTools(self.host,PublicResultJournal(self.db)).run(self.packet(),"a",NAME,ARGS,expected_actor="general")
             self.assertEqual(admit.call_count,1);self.assertEqual(call.call_count,1)
+    def test_known_error_receipt_is_not_success_and_blocks_retry(self):
+        packet=self.packet()
+        with patch.object(self.b,"execute",return_value=self.result_for(packet,"a")) as admit,patch("core.colony_fontes44.safe_call",return_value={"ok":False,"error":"transport_failed"}) as call:
+            out=self.d.run(packet,"a",NAME,ARGS,expected_actor="general")
+            self.assertIs(out["receipt"]["operation_succeeded"],False)
+            self.assertEqual(out["receipt"]["state"],"COMPLETE")
+            self.assertIs(self.j.recover_for_host("a")["operation_succeeded"],False)
+            with self.assertRaisesRegex(AutonomyRefused,"no_redispatch"):
+                self.d.run(self.packet(),"a",NAME,ARGS,expected_actor="general")
+            self.assertEqual(admit.call_count,1);self.assertEqual(call.call_count,1)
     def test_corrupt_envelope_refused(self):
         packet=self.packet()
         with patch.object(self.b,"execute",return_value=self.result_for(packet,"a")),patch("core.colony_fontes44.safe_call",return_value=OUTPUT):self.d.run(packet,"a",NAME,ARGS,expected_actor="general")
