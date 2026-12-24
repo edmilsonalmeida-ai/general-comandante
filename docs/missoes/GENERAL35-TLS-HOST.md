@@ -1,22 +1,19 @@
 # GENERAL LAB — autenticação do host e TLS no Neon
 
-**Escopo:** missões #26/#35; host restrito, não identidade permanente. Revisão 24/12/2026.
+Escopo: missões #26/#35, host restrito, não identidade permanente. Revisão 24/12/2026.
 
 ## Contrato atualizado
 
-Fonte primária: [Neon, Connect to Neon securely — Check that a connection is encrypted](https://neon.com/docs/connect/connect-securely#check-that-a-connection-is-encrypted), atualização 18/12/2026. O proxy termina TLS nas conexões diretas e pooled. Por isso, a sessão PostgreSQL no compute pode reportar `pg_stat_ssl.ssl=false`; esse valor não mede a proteção da conexão externa. [Documentação libpq](https://www.postgresql.org/docs/current/libpq-connect.html) explica a precedência de GSS em relação a TLS quando habilitado.
+Fontes primárias: [Neon — Check that a connection is encrypted](https://neon.com/docs/connect/connect-securely#check-that-a-connection-is-encrypted), atualizada 18/12/2026; [PostgreSQL libpq connection status](https://www.postgresql.org/docs/current/libpq-status.html) e [connection parameters](https://www.postgresql.org/docs/current/libpq-connect.html). O proxy Neon termina TLS nas conexões diretas e pooled. Portanto o PostgreSQL no compute pode reportar pg_stat_ssl.ssl=false; isso não mede o TLS do cliente.
 
-O workflow canônico `general35-host-auth-lab.yml` usa o segredo protegido existente do ambiente lab, hostname Neon validado, conta dedicada, `PGSSLMODE=verify-full`, CA do sistema, GSS desabilitado e mesma sessão `psql` para `\\conninfo` e SELECT somente leitura. Exige uma linha de TLSv1.2/1.3 válida, JSON único com booleanos de role/sessão/database, transação e default read-only, login restrito e existência da linha em pg_stat_ssl. O campo backend_ssl é diagnóstico, não substitui a prova TLS do cliente. Saída bruta, nome do host e credenciais não vão aos logs. Nenhuma mudança de permissão, escopo, revisão nativa, runner ou custo.
+O workflow canônico general35-host-auth-lab.yml roda somente na main, após despacho manual e revisão do ambiente lab. A versão atual usa a biblioteca libpq do sistema, diretamente, em core/general35_client_tls.py. PQconnectdbParams recebe parâmetros explícitos e separados (sem concatenação da senha), hostname Neon validado, usuário/database fixos, password protegido, sslmode=verify-full, CA do sistema, GSS desativado, conexão com timeout e default_transaction_read_only. Na mesma PGconn, confirma role/host/porta/db, uso de senha, PQsslInUse e versão TLS1.2 ou TLS1.3/cipher; executa SELECT somente leitura e valida JSON booleano único. Nenhuma saída de PQerrorMessage ou credenciais; o resultado só contém booleanos, contador zero e estado binding_proven=false. A linha pg_stat_ssl deve existir; backend_ssl é diagnóstico.
 
 ## Evidência anterior preservada
 
-[Diagnóstico #73](https://github.com/edmilsonalmeida-ai/general-comandante/actions/runs/51584978935/job/159436060084): login e consulta com verify-full, role restrita e read-only passaram; backend_ssl=false, backend_ssl_row=true. Exit 1, inalterado. A documentação oficial confirma a causa do predicado falso. O workflow de detalhe #73 permanece preservado como diagnóstico histórico; use o workflow canônico corrigido para validações futuras.
+- [Diagnóstico #73](https://github.com/edmilsonalmeida-ai/general-comandante/actions/runs/51584978935/job/159436060084): conexão e SELECT verify-full sucederam, role/sessão/base/read-only/login restrito passaram, backend_ssl=false, exit 1 pelo critério incompatível (documentado pelo Neon).
+- [Validação #74](https://github.com/edmilsonalmeida-ai/general-comandante/actions/runs/51642401939/job/159628045403): conexão/SELECT executados; parser de conninfo não reconheceu a evidência textual, exit 1. Resultados anteriores não promovidos a PASS. O formato de conninfo varia conforme versão; a função libpq elimina dependência da apresentação de psql.
+- Testes: fixture PostgreSQL descartável sem dados externos, TLS com CA/certificado local e verificação de hostname; rejeição de hostname, CA e senha incorretos. A CI deve executar todos os quatro testes reais antes de nova aprovação.
 
-A autenticação do host não comprova TLS até o compute nem posse, identidade, sessão, memória, entrega ou execução BOUND de GENERAL/Micélio. O contador provider_calls permanece zero. Não habilitar novos gastos, production ou gatilhos.
+## Aceitação operacional
 
-## Operação e aceitação
-
-1. Executar somente no branch main, por despacho manual e aprovação do ambiente lab.
-2. O recibo sanitizado deve indicar client_tls_confirmed=true, libpq_verify_full_connection_succeeded=true e todos os demais predicados exigidos, provider_calls=0 e binding_proven=false.
-3. Qualquer evidência ausente, duplicada, inválida ou role/escrita incompatível falha sem expor detalhes.
-4. A homologação dos agentes depende de credenciais individuais protegidas e atestado de posse, não deste recibo.
+Todos os predicados SQL exceto backend_ssl devem ser true, client_tls_confirmed, libpq_verify_full_connection_succeeded e password_authentication_confirmed devem ser true; provider_calls=0; binding_proven=false. Preservar revisão nativa e não ampliar grants. A prova é da conexão cliente ao proxy Neon e da autenticação host, não TLS até o compute, não prova de posse do agente, entrega, memória, aprendizagem ou homologação BOUND. Nenhuma chamada paga, nenhum dado privado, nenhuma alteração de produção.
