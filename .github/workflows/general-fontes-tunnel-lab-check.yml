@@ -11,17 +11,20 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'edmilsonalmeida-ai/general-comandante'
     runs-on: [self-hosted, Windows, X64, general-lab]
     environment: general-fontes-tunnel-lab
-    timeout-minutes: 8
+    timeout-minutes: 6
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Prepare isolated pinned runtime (no credential)
+      - name: Fetch immutable reviewed proof to unique runner temp (no checkout, no secret)
         shell: cmd
-        run: python.exe -I -S scripts\general_fontes_tunnel_check.py prepare
+        run: >-
+          python.exe -I -S -c "from pathlib import Path; import os,sys,hashlib; r=os.environ['GITHUB_RUN_ID']; a=os.environ['GITHUB_RUN_ATTEMPT']; assert r.isdecimal() and a.isdecimal(); p=Path(os.environ['RUNNER_TEMP'])/('general-fontes-tunnel-script-'+r+'-'+a+'.py'); import urllib.request; u='https://raw.githubusercontent.com/edmilsonalmeida-ai/general-comandante/35ae10e05c47ad5d27b41b98c1cbd75bbe85e9ba/scripts/general_fontes_tunnel_check.py'; h=urllib.request.build_opener(urllib.request.ProxyHandler({})).open(u,timeout=30); assert h.geturl()==u; d=h.read(10000); h.close(); assert len(d)==4926 and hashlib.sha256(d).hexdigest()=='c36118611be8556395165a5d129c4c3840aaffad80cd52c8be5468f565b2b6ec'; p.open('xb').write(d); print('PROOF_SOURCE_SHA256_PASS')"
+      - name: Prepare pinned official binary (no secret)
+        shell: cmd
+        run: >-
+          python.exe -I -S -c "from pathlib import Path; import os,sys,hashlib; r=os.environ['GITHUB_RUN_ID']; a=os.environ['GITHUB_RUN_ATTEMPT']; assert r.isdecimal() and a.isdecimal(); p=Path(os.environ['RUNNER_TEMP'])/('general-fontes-tunnel-script-'+r+'-'+a+'.py'); d=p.read_bytes(); assert len(d)==4926 and hashlib.sha256(d).hexdigest()=='c36118611be8556395165a5d129c4c3840aaffad80cd52c8be5468f565b2b6ec'; sys.argv=[str(p),'prepare']; exec(compile(d,str(p),'exec'),{'__name__':'__main__','__file__':str(p)})"
       - name: Read exact tunnel metadata using restricted credential
         shell: cmd
         env:
           CONTROL_PLANE_API_KEY: ${{ secrets.CONTROL_PLANE_API_KEY }}
           CONTROL_PLANE_TUNNEL_ID: ${{ vars.CONTROL_PLANE_TUNNEL_ID }}
-        run: python.exe -I -S scripts\general_fontes_tunnel_check.py probe
+        run: >-
+          python.exe -I -S -c "from pathlib import Path; import os,sys,hashlib; r=os.environ['GITHUB_RUN_ID']; a=os.environ['GITHUB_RUN_ATTEMPT']; assert r.isdecimal() and a.isdecimal(); p=Path(os.environ['RUNNER_TEMP'])/('general-fontes-tunnel-script-'+r+'-'+a+'.py'); d=p.read_bytes(); assert len(d)==4926 and hashlib.sha256(d).hexdigest()=='c36118611be8556395165a5d129c4c3840aaffad80cd52c8be5468f565b2b6ec'; sys.argv=[str(p),'probe']; exec(compile(d,str(p),'exec'),{'__name__':'__main__','__file__':str(p)})"
