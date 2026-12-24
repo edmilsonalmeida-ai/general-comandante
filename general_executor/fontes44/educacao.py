@@ -57,6 +57,11 @@ def _download_school(fd):
         digest.update(block)
         fd.write(block)
     require(fd.tell() == LENGTH and crc == CRC, "csv_inep_incompleto")
+    require(
+        digest.hexdigest()
+        == "f737d25dc5e80879e08f868d06d55f2bc1178cbb893dc14589a2123151f5b523",
+        "edicao_inep_alterada",
+    )
     fd.seek(0)
     return digest.hexdigest()
 
@@ -117,7 +122,7 @@ def _count(rows, codigo):
 
 
 @tool("inep_escolas")
-def escolas(codigo: str) -> dict:
+def escolas(codigo: str) -> dict[str, object]:
     """Conta escolas ativas e sete indicadores por rede em 2025. Lê 141 MB do INEP."""
     code_ibge(codigo)
     with tempfile.TemporaryFile() as fd:
@@ -138,7 +143,7 @@ def _brl(value):
 
 
 @tool("fnde_fundeb")
-def fundeb(codigo: str) -> dict:
+def fundeb(codigo: str) -> dict[str, object]:
     """Consulta a previsão de receita por ente na 3ª publicação do Fundeb 2026."""
     code_ibge(codigo)
     raw = get(FNDE)

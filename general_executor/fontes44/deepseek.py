@@ -70,7 +70,7 @@ def score(raw, challenge=None):
     }
 
 
-def preparar(desafio: str = "") -> dict:
+def preparar(desafio: str = "") -> dict[str, object]:
     """Produz a solicitação L4 sintética. Não envia nem consome créditos."""
     if desafio != "" and desafio not in DESAFIOS:
         raise ValueError("desafio_invalido")
@@ -84,7 +84,7 @@ def preparar(desafio: str = "") -> dict:
     }
 
 
-def conferir(resposta: str, desafio: str = "") -> dict:
+def conferir(resposta: str, desafio: str = "") -> dict[str, object]:
     """Confere o JSON de uma avaliação. Nunca autentica autoria ou cobrança."""
     return score(resposta, desafio or None)
 

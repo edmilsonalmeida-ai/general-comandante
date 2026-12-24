@@ -1,0 +1,1445 @@
+{
+  "versao": 1,
+  "coleta_utc": "2026-12-22",
+  "escopo": "Evidências locais de execução em LAB. Sem conteúdo integral, sem chaves. SHA-256 para integridade, sem atestado de identidade.",
+  "consultas": {
+    "ibge_municipio": {
+      "argumentos": {
+        "codigo": "5107040"
+      },
+      "recibo": {
+        "missao": "GENERAL-DADOS-PESQUISA-001",
+        "versao": "0.1.0",
+        "operacao": "ibge_municipio",
+        "utc": "2026-12-22T23:02:10.389193+00:00",
+        "fontes": [
+          {
+            "origem": "https://servicodados.ibge.gov.br/api/v1/localidades/municipios/5107040",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:02:10.389593+00:00",
+            "http": 200,
+            "bytes": 478,
+            "sha256": "20ac60bdf74600dc6a07f1f3f4e714f4fdae3bf0882423b4b2591d41d99eaf45"
+          }
+        ],
+        "custo_usd": null,
+        "entrada_sha256": "d412e253c909a9c04c0d5a401da6d031299547eba8703c694349f837ebf8dae8",
+        "resultado_sha256": "710a708ffd789e39943414fd1a6a4927b9fb0b794f68aa5641eddc78285c05a5",
+        "status": "OK",
+        "fim_utc": "2026-12-22T23:02:12.896035+00:00",
+        "recibo_sha256": "de95d264eb588a8b8967946bb0484d6f6a133839a774539bf27745fde1253e1f"
+      }
+    },
+    "sidra_censo": {
+      "argumentos": {
+        "codigo": "5107040",
+        "variavel": "93"
+      },
+      "recibo": {
+        "missao": "GENERAL-DADOS-PESQUISA-001",
+        "versao": "0.1.0",
+        "operacao": "sidra_censo",
+        "utc": "2026-12-22T23:02:10.390453+00:00",
+        "fontes": [
+          {
+            "origem": "https://servicodados.ibge.gov.br/api/v3/agregados/4714/periodos/2022/variaveis/93",
+            "metodo": "GET",
+            "consulta_sha256": "3eea04691f86484146e59bf45316e791fef16c416a76dedc6551aabe46c1a8be",
+            "utc": "2026-12-22T23:02:10.390642+00:00",
+            "http": 200,
+            "bytes": 246,
+            "sha256": "57a20cfbab3451955c6c1b10434ad65f3074b668d7694841c84f6245eae693d8"
+          }
+        ],
+        "custo_usd": null,
+        "entrada_sha256": "1f014e54a85c6bb6ded141305706214556ce01e4b6c4944297b02cc98a952fbe",
+        "resultado_sha256": "97963de396c579b7247a598eab9dd55f972d02c189d02cee089e6bf7dbde727c",
+        "status": "OK",
+        "fim_utc": "2026-12-22T23:02:13.057894+00:00",
+        "recibo_sha256": "6c53ba94fa8515e969500e9a0fefd63166bd89964c5bed4111067e07a301e6e0"
+      }
+    },
+    "fnde_fundeb": {
+      "argumentos": {
+        "codigo": "5107040"
+      },
+      "recibo": {
+        "missao": "GENERAL-DADOS-PESQUISA-001",
+        "versao": "0.1.0",
+        "operacao": "fnde_fundeb",
+        "utc": "2026-12-22T23:02:10.391297+00:00",
+        "fontes": [
+          {
+            "origem": "https://www.gov.br/fnde/pt-br/acesso-a-informacao/acoes-e-programas/financiamento/fundeb/2026-1/publicacoes-2026/3-publicacoes/1-receita-total-do-fundeb-por-ente-federado-p-11.csv/@@download/file",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:02:10.391395+00:00",
+            "http": 200,
+            "bytes": 546556,
+            "sha256": "2ca9810f73f567eae472b7027c58f8ae22f20c5b9a415d27c35f881ab58ce6c0"
+          }
+        ],
+        "custo_usd": null,
+        "entrada_sha256": "d412e253c909a9c04c0d5a401da6d031299547eba8703c694349f837ebf8dae8",
+        "resultado_sha256": "fbda9b7a09bf02c406f4f1535bdd0774324fa119caa70b12c8e6ba1233c61a06",
+        "status": "OK",
+        "fim_utc": "2026-12-22T23:02:16.042690+00:00",
+        "recibo_sha256": "ea997fd4a5854a9ab0b77a0723774aa3a50014cc7fbfbf55c9a6f2c2bcd9e397"
+      }
+    },
+    "scielo_periodico": {
+      "argumentos": {
+        "issn": "1982-4513",
+        "limite": 2,
+        "inicio": 0
+      },
+      "recibo": {
+        "missao": "GENERAL-DADOS-PESQUISA-001",
+        "versao": "0.1.0",
+        "operacao": "scielo_periodico",
+        "utc": "2026-12-22T23:02:10.392009+00:00",
+        "fontes": [
+          {
+            "origem": "https://articlemeta.scielo.org/api/v1/article/identifiers/",
+            "metodo": "GET",
+            "consulta_sha256": "4b9925ecdfe974cfaca319d033fd949e9732fe5f1c6688092ae6b3870c46f311",
+            "utc": "2026-12-22T23:02:10.392249+00:00",
+            "http": 200,
+            "bytes": 624,
+            "sha256": "d3392727d365d2f5bc591f70802ccc66809035b8833fd0e9c9fdccd3ad33b906"
+          }
+        ],
+        "custo_usd": null,
+        "entrada_sha256": "2f45d777af8f45d0bccb1b46182a627db5a8c669e4e12aac90159dda1f90d7d8",
+        "resultado_sha256": "89c78ca386a3ca35da39c6d6ddbef2ef7ec2d4a5c28c9e20a48bf442420a26f3",
+        "status": "OK",
+        "fim_utc": "2026-12-22T23:02:12.850113+00:00",
+        "recibo_sha256": "23b2e59c3f1bb0a8d6550413212b5f64fb81dac5b502d1ece0a4c28d8b4d1eb1"
+      }
+    },
+    "scielo_documento": {
+      "argumentos": {
+        "pid": "S1982-45132008000100002"
+      },
+      "recibo": {
+        "missao": "GENERAL-DADOS-PESQUISA-001",
+        "versao": "0.1.0",
+        "operacao": "scielo_documento",
+        "utc": "2026-12-22T23:02:12.850819+00:00",
+        "fontes": [
+          {
+            "origem": "https://articlemeta.scielo.org/api/v1/article/",
+            "metodo": "GET",
+            "consulta_sha256": "5e52effcdfc2ae4b1116f8ce88bc0a4011ab9e7135ea1cdc9383cc0ac5860fbb",
+            "utc": "2026-12-22T23:02:12.851125+00:00",
+            "http": 200,
+            "bytes": 85494,
+            "sha256": "caca5bb31a4ce70576292f94c062a14554d7a16c7639969c74e9428e261a9d83"
+          }
+        ],
+        "custo_usd": null,
+        "entrada_sha256": "9de1e026fdeb6678e29fa4e7130b5e7a37d7bb135c65aa4395964565413b5c36",
+        "resultado_sha256": "7fad90cc0d161a5a6869d6ba4c4bd64574ca4b01fc97eabcd6b4c71ef9dc1d05",
+        "status": "OK",
+        "fim_utc": "2026-12-22T23:02:14.802470+00:00",
+        "recibo_sha256": "a4ee4738204301064bdb89809ef01b0e60096eb4a69cea50c2bd0f19d3646299"
+      }
+    },
+    "capes_teses": {
+      "argumentos": {
+        "tema": "geografia",
+        "limite": 2,
+        "inicio": 0
+      },
+      "recibo": {
+        "missao": "GENERAL-DADOS-PESQUISA-001",
+        "versao": "0.1.0",
+        "operacao": "capes_teses",
+        "utc": "2026-12-22T23:02:12.896591+00:00",
+        "fontes": [
+          {
+            "origem": "https://dadosabertos.capes.gov.br/api/3/action/datastore_search",
+            "metodo": "GET",
+            "consulta_sha256": "9f22d90a848452303f47b19dbfa31041609afb9c91e70b2da6fe679919772300",
+            "utc": "2026-12-22T23:02:12.897014+00:00",
+            "http": 200,
+            "bytes": 1798,
+            "sha256": "a9c556f04d7ac02d0bcace62999e4426bcf97cc192d4d5624d70cd046d2c872f"
+          }
+        ],
+        "custo_usd": null,
+        "entrada_sha256": "f37961ee5706f40b4712a4647a47e86a0360d5d8fd58572a1b23aa9244241d78",
+        "resultado_sha256": "544dde55b0eff2ac9d577f3bb5600927c055268d2702e9f36a668afaa0d13aa7",
+        "status": "OK",
+        "fim_utc": "2026-12-22T23:02:15.464773+00:00",
+        "recibo_sha256": "e6915bea77ff63632911b083bb688c74f1971902bb2ec9f50a3ddb769104263b"
+      }
+    },
+    "openalex_obras": {
+      "argumentos": {
+        "tema": "geografia",
+        "limite": 2,
+        "pagina": 1
+      },
+      "recibo": {
+        "missao": "GENERAL-DADOS-PESQUISA-001",
+        "versao": "0.1.0",
+        "operacao": "openalex_obras",
+        "utc": "2026-12-22T23:02:13.058704+00:00",
+        "fontes": [
+          {
+            "origem": "https://api.openalex.org/works",
+            "metodo": "GET",
+            "consulta_sha256": "1591ae8c50263196122c2527f94c47f194d82c33b10625f12efdfefa62c50b32",
+            "utc": "2026-12-22T23:02:13.058876+00:00",
+            "http": 200,
+            "bytes": 1525,
+            "sha256": "d912557ab1c665a3dad8cfc1ce41d084a9810be0f2187fe5197e9a96578bf947"
+          }
+        ],
+        "custo_usd": null,
+        "entrada_sha256": "55f8a74c826352eea0c22601dfe22b3966a669d86be48b6ab4e43d607aba4e8a",
+        "resultado_sha256": "5bbddf38cc42cc1fe9fd2a9a85911b4c3fafab12734ee1d5fa08099fcd8e66dd",
+        "status": "OK",
+        "fim_utc": "2026-12-22T23:02:15.452416+00:00",
+        "recibo_sha256": "bfeeef5fbce26767216b2c5570994d4a08ce100217338e6fb92e48794134adf4"
+      }
+    },
+    "crossref_obras": {
+      "argumentos": {
+        "tema": "geografia",
+        "limite": 2,
+        "pagina": 1,
+        "prefixo_scielo": false
+      },
+      "recibo": {
+        "missao": "GENERAL-DADOS-PESQUISA-001",
+        "versao": "0.1.0",
+        "operacao": "crossref_obras",
+        "utc": "2026-12-22T23:02:14.803207+00:00",
+        "fontes": [
+          {
+            "origem": "https://api.crossref.org/works",
+            "metodo": "GET",
+            "consulta_sha256": "31ae2000cb1c808fc5c55283277932f64102e5bd7e18e34b3aad2ea32aab1d35",
+            "utc": "2026-12-22T23:02:14.803386+00:00",
+            "http": 200,
+            "bytes": 3288,
+            "sha256": "ad3efda13f1133293edf383d65b5f21126e696415f987f5cb8ff6ab9c0c6a94a"
+          }
+        ],
+        "custo_usd": null,
+        "entrada_sha256": "745403fa5ec112fad86b68a6247c2c679f7f7b672689ffb84924a48255e3e090",
+        "resultado_sha256": "df21aa514656bd8fe1c04af0d98e87b76b25eee9f5b739e5f7e3ff2c376c84a9",
+        "status": "OK",
+        "fim_utc": "2026-12-22T23:02:21.504777+00:00",
+        "recibo_sha256": "def10996b6e132d94155d942e98496a50e5244f8217a832915dbfef19a0fd311"
+      }
+    },
+    "bibliometria_comparar": {
+      "argumentos": {
+        "tema": "educação ambiental",
+        "limite": 2
+      },
+      "recibo": {
+        "missao": "GENERAL-DADOS-PESQUISA-001",
+        "versao": "0.1.0",
+        "operacao": "bibliometria_comparar",
+        "utc": "2026-12-22T23:02:15.453042+00:00",
+        "fontes": [
+          {
+            "origem": "https://api.openalex.org/works",
+            "metodo": "GET",
+            "consulta_sha256": "c20de83af2281ea710dd3eabf52b1a9b0c96296ba1bdad2d3cd9cf69d42a3ad4",
+            "utc": "2026-12-22T23:02:15.453409+00:00",
+            "http": 200,
+            "bytes": 1613,
+            "sha256": "ae4767b77ee68e4e3b0b25405065513ba1c3856721b84892907a11f725cc9ff0"
+          },
+          {
+            "origem": "https://api.crossref.org/works",
+            "metodo": "GET",
+            "consulta_sha256": "4b6a064a06d4d6112af3e1b449d07d41f84d4189a79d85f30750b97cfdbedaa3",
+            "utc": "2026-12-22T23:02:19.456443+00:00",
+            "http": 200,
+            "bytes": 5886,
+            "sha256": "a1a457d368e63f0a573172756860da4b47dc612f363ac9ecfedb5f50fa805144"
+          }
+        ],
+        "custo_usd": null,
+        "entrada_sha256": "715e9aa87fcaa13f844a0ab657877605f1df521eaa66a6883a624c3589cba59c",
+        "resultado_sha256": "0cf21ca7f10350d0f235b89d0a2b47d4f9cf80eaf7ca5ea87ef143de34ed7038",
+        "status": "OK",
+        "fim_utc": "2026-12-22T23:02:25.992096+00:00",
+        "recibo_sha256": "c0960a5c88384c14171eea2370913d0ddc24f8bd1fe2869c032126d0a886ddb2"
+      }
+    },
+    "mapbiomas_ponto": {
+      "argumentos": {
+        "latitude": -15.56,
+        "longitude": -54.3,
+        "desde": 2020
+      },
+      "recibo": {
+        "missao": "GENERAL-DADOS-PESQUISA-001",
+        "versao": "0.1.0",
+        "operacao": "mapbiomas_ponto",
+        "utc": "2026-12-22T23:02:15.465122+00:00",
+        "fontes": [
+          {
+            "origem": "https://data.inpe.br/bdc/wlts/v1/list_collections",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:02:15.465303+00:00",
+            "http": 200,
+            "bytes": 355,
+            "sha256": "229e3543716ae12a6cd45ebb490be6194bbf3e137bec3b1e0803088eed328859"
+          },
+          {
+            "origem": "https://data.inpe.br/bdc/wlts/v1/trajectory",
+            "metodo": "GET",
+            "consulta_sha256": "9b004dc90528da6eca004540bcb7bc63be08f08eb6d16f755539f2caa4f518c0",
+            "utc": "2026-12-22T23:02:20.059188+00:00",
+            "http": 200,
+            "bytes": 973,
+            "sha256": "4c34ac07ba049b8bb458e35573ec3f355f4b0694207c96d2fdb42cc2c020f4f9"
+          }
+        ],
+        "custo_usd": null,
+        "entrada_sha256": "feb7a3e5cd4af31327d80e12b0dcd5e7f16fc43003da03dd77cf0d4eaf862593",
+        "resultado_sha256": "fa803334a818cd85f6b811380e079dae205e70f234fc2ea06a0667413e8cb2ee",
+        "status": "OK",
+        "fim_utc": "2026-12-22T23:02:24.006127+00:00",
+        "recibo_sha256": "c37460bba8410ebf05b7b90b2d31634b254c5fafa0e66775879a8f263b460f72"
+      }
+    },
+    "inpe_cenas": {
+      "argumentos": {
+        "oeste": -54.35,
+        "sul": -15.65,
+        "leste": -54.25,
+        "norte": -15.55,
+        "ano": 2020,
+        "limite": 3
+      },
+      "recibo": {
+        "missao": "GENERAL-DADOS-PESQUISA-001",
+        "versao": "0.1.0",
+        "operacao": "inpe_cenas",
+        "utc": "2026-12-22T23:02:16.043456+00:00",
+        "fontes": [
+          {
+            "origem": "https://data.inpe.br/bdc/stac/v1/search",
+            "metodo": "GET",
+            "consulta_sha256": "65d43a047496750d945dd53c1706e4e6e35d8a5bc7ad4309218417d9e4746e10",
+            "utc": "2026-12-22T23:02:16.043813+00:00",
+            "http": 200,
+            "bytes": 45515,
+            "sha256": "3412dd0d3eaf44792cdb90573aa76efc3ddcef30e2d408523df2334b1824a1f5"
+          }
+        ],
+        "custo_usd": null,
+        "entrada_sha256": "7253e01d58504a7c9cab883e08cff38e8eddb7407015a390fec2bad8f0cf91b9",
+        "resultado_sha256": "f87cc5a5d8aa2983e766368e9a6254befe5a48c9481597df5d215df11ea11907",
+        "status": "OK",
+        "fim_utc": "2026-12-22T23:02:19.998097+00:00",
+        "recibo_sha256": "4f97e0a27c0544b580ff28c2c5818db1441deb1938b7750102dcef0ee7eddf50"
+      }
+    },
+    "diario_mt_paginas": {
+      "argumentos": {
+        "edicao_id": 19488,
+        "termo": "geografia"
+      },
+      "recibo": {
+        "missao": "GENERAL-DADOS-PESQUISA-001",
+        "versao": "0.1.0",
+        "operacao": "diario_mt_paginas",
+        "utc": "2026-12-22T23:02:19.998495+00:00",
+        "fontes": [
+          {
+            "origem": "https://www.iomat.mt.gov.br/portal/edicoes/download/19488",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:02:19.998938+00:00",
+            "http": 200,
+            "bytes": 3886542,
+            "sha256": "c75c05b447323612859360b0e50dbc77ebb657f192e1fd696228e8cb6a0ad31c"
+          }
+        ],
+        "custo_usd": null,
+        "entrada_sha256": "6bc0035890c81a7a278e587a17db8320c2d0c8c8ee0ba50b940595a42f9b535a",
+        "resultado_sha256": "4175774450396d1835acaaca56ad116cdf2f688d775315b16a0ee721c2c77724",
+        "status": "OK",
+        "fim_utc": "2026-12-22T23:02:25.759337+00:00",
+        "recibo_sha256": "5073a0e295c5ab11fc0547a877e1cd960060b74e1f188470b19da4271825000b"
+      }
+    },
+    "inep_escolas": {
+      "argumentos": {
+        "codigo": "5107040"
+      },
+      "recibo": {
+        "missao": "GENERAL-DADOS-PESQUISA-001",
+        "versao": "0.1.0",
+        "operacao": "inep_escolas",
+        "utc": "2026-12-22T22:59:53.915164+00:00",
+        "fontes": [
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T22:59:53.915992+00:00",
+            "http": 206,
+            "bytes": 94,
+            "sha256": "4ec69d38a9d1db776229f8be692e8dbee5c3b00339caa1012180e42de51dc4b8",
+            "intervalo": [
+              97271187,
+              97271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T22:59:59.230241+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "2ad964d115f78c6f81a6a007839e9d2f3865811600fbca18b43a428767e1697d",
+            "intervalo": [
+              97271281,
+              99271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:00:01.825765+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "b9c3dcf5b77b272923919d1048061279e16a5876ac26497f6b4df24df15b7270",
+            "intervalo": [
+              99271281,
+              101271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:00:05.477546+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "3161db59472129c22248ff40f637558077cd2f1660703a3aa167af28a51cc945",
+            "intervalo": [
+              101271281,
+              103271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:00:08.201797+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "bc6dc6e5a4fcee7cb50f7c69aaa879bf4c25222eea613dc51bb55bb8e23d6080",
+            "intervalo": [
+              103271281,
+              105271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:00:11.642079+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "d9516b05e60edb9af868ef0e51c1c6deff418f5e6ceca329257a1a0ba74544e5",
+            "intervalo": [
+              105271281,
+              107271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:00:14.170454+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "d6ddcbbb010d55559ed8d1c9d298fd09a69569fde50fddf27de94df601343457",
+            "intervalo": [
+              107271281,
+              109271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:00:17.159206+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "00b7ff4eb2de174c2b8618ce2aa1eebf981ea8a25b45da6f274bde611e3282a0",
+            "intervalo": [
+              109271281,
+              111271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:00:19.709406+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "c3de4f2f07bf21d2ac65afbd414b00b1a7476b2238a8bcdf665a0ea922db6de8",
+            "intervalo": [
+              111271281,
+              113271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:00:22.520777+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "6d79b69fb61f154ee4dd4bf06c37054ac5a86c212c0f4db67c4792174c45a613",
+            "intervalo": [
+              113271281,
+              115271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:00:26.086871+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "5996ac0224d25059dd8b89095cc3ccfd1b02889383ab201666a121585e32ce59",
+            "intervalo": [
+              115271281,
+              117271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:00:28.166433+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "3bae12129c90d7ade944010901b320045c1a5713a4a1deada0651323c2e9eefe",
+            "intervalo": [
+              117271281,
+              119271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:00:30.428340+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "8ee9a4896427d7e245e3a3da72895e1b224b2ae5bcded7fd9f3427982f9c2668",
+            "intervalo": [
+              119271281,
+              121271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:00:32.422598+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "bdc24b41adeabaefe29be3721e2cc2f6a7ccb6f20c19b0b940316f1e49fb068c",
+            "intervalo": [
+              121271281,
+              123271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:00:34.570539+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "fd703f6608d3e0a78fd6d1a1397918812737dee1df929793d829b0777ea795db",
+            "intervalo": [
+              123271281,
+              125271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:00:36.759387+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "daee2b9a95231fff3ac2865506bb560c7ad051bac3f7fa675f580ebd8f9d16c5",
+            "intervalo": [
+              125271281,
+              127271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:00:39.180610+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "01f49d55a3901f67baa14c7e959bbdab0b9c7543da4bd0eb4e798201d35a73b8",
+            "intervalo": [
+              127271281,
+              129271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:00:43.573413+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "1c8c6d00ec69cae4e6a1f7c3d65eec4c7146dbb9bc20ef6c9c4bb50d896292ef",
+            "intervalo": [
+              129271281,
+              131271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:00:45.622661+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "fed527b6e4528a117f30c4041b3c2f57a33e55a520dbc1985d9261ed0c417d7a",
+            "intervalo": [
+              131271281,
+              133271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:00:47.879768+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "762fabe7269684c5ba1111d47eb447b4e0d0e3524619454b66f96f4175ec0fdc",
+            "intervalo": [
+              133271281,
+              135271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:00:50.208499+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "0c27c8aa0001f12445bbba3383245352f5d45af949a569ef3a27bfb7b38425d0",
+            "intervalo": [
+              135271281,
+              137271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:00:52.527295+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "d5c08659cb33ec3a496a9593a0556ebb81f61ae775c91c1a549b4e0ddebc3547",
+            "intervalo": [
+              137271281,
+              139271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:00:54.747438+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "7cc43a9c352a7b587207e4e31bda3fabe8d10a695b7983eff332f086dc63072a",
+            "intervalo": [
+              139271281,
+              141271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:00:57.131537+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "6b8949ec4e9a4403377fc2ceba973184d9f32b6838418c9399c5cddd5ea8f592",
+            "intervalo": [
+              141271281,
+              143271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:01:02.449159+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "7d76670681e35de1a937484f910b60e7761901b47e25e8c9145b0ef392493713",
+            "intervalo": [
+              143271281,
+              145271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:01:07.018724+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "fa2cf973f672726c643c676414856e8cef2d1bf3ef3ebddfababb5caa293dd1f",
+            "intervalo": [
+              145271281,
+              147271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:01:09.374533+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "c815cfd597f35e078c27eb435e8573d0ebc48d12af67c033713d1a89c6c035d6",
+            "intervalo": [
+              147271281,
+              149271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:01:14.585516+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "c10c065b137f73be4f13614a42d8747176f8348e3cef42782e36a87e7fbf5a76",
+            "intervalo": [
+              149271281,
+              151271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:01:17.802481+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "f4cdb6bc7303306763eaab35c6984710b0d61378b83ac65257ad702615595002",
+            "intervalo": [
+              151271281,
+              153271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:01:20.212713+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "0b0fcaf4671a67c236f5a11950fdc2055ff9d8dde3d23e27cf66abf096f701b1",
+            "intervalo": [
+              153271281,
+              155271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:01:22.522586+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "0de3542ec4f1c65f04650ad6b58224ba430f5b0e6c447e1709789ab8c8243ee3",
+            "intervalo": [
+              155271281,
+              157271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:01:27.197204+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "c0038bba06396a9a4976333336b40588f3bf9c27504bf53fadcfc3cd74f27d38",
+            "intervalo": [
+              157271281,
+              159271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:01:29.458195+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "cfb65214dd6c012655a2039ac31dfeffd570772be948428751f0e37c04f31cef",
+            "intervalo": [
+              159271281,
+              161271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:01:32.341702+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "dcf2549ba33110a57d46c3ebb86296ca96b5e1bf44aeecaf47de142c50a0adea",
+            "intervalo": [
+              161271281,
+              163271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:01:34.460522+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "820cbbcdf964d69cf34691963adf16e550bb6f7077aaa52d4e9570af590b0f4c",
+            "intervalo": [
+              163271281,
+              165271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:01:37.714156+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "27402e7d660bf9fb1c0d9ae8f98e6efd762bc84b9f2adcfe5ee946bc87076fcd",
+            "intervalo": [
+              165271281,
+              167271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:01:42.483710+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "b0b98d1dcb930b3a02c0dd8ed8fa9d90b1545b6202a5337c1a0183213c13c137",
+            "intervalo": [
+              167271281,
+              169271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:01:45.408175+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "087e8b23809693db85fe43265974678c1e1564a44d247788842b757f953ec19b",
+            "intervalo": [
+              169271281,
+              171271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:01:47.545885+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "c408404f12126d1d29fed0497f04d199e5af1386c8b972441a502c6d238b04fb",
+            "intervalo": [
+              171271281,
+              173271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:01:49.908940+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "a9eeac672889fd99ccbcaa86a30ff38c84d769e1f933618a5440f9373a6d4abe",
+            "intervalo": [
+              173271281,
+              175271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:01:52.549689+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "d5cced36c812b9c93f26eba7c24bb89c6dab5a5d40c7630fa2a172b41291d540",
+            "intervalo": [
+              175271281,
+              177271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:01:54.768552+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "462f32ae91401a2e91a73bcfaf0d3b1f0c500f434e7c683182fbc52f2f6f4b85",
+            "intervalo": [
+              177271281,
+              179271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:01:58.472147+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "7f0c0b72bc54cc416ddfe4f3ead28eeb9313f5f9b721de4bec98f5c9bd108bc0",
+            "intervalo": [
+              179271281,
+              181271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:02:02.381372+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "4de12858e9b0ae9fdee1d37a644ba88d93784d31c5146667e387ddb27df23371",
+            "intervalo": [
+              181271281,
+              183271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:02:05.708343+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "1b836197b794f66e072a2332f7bf45190c4321738f2a46751124ce50ca08ddb5",
+            "intervalo": [
+              183271281,
+              185271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:02:08.700955+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "38e31f65981ffab9c9af419c37e5e84aa2f372506cadde4d93ad025c2e3ea125",
+            "intervalo": [
+              185271281,
+              187271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:02:11.484937+00:00",
+            "http": 503
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:02:17.511288+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "979607528e18ea57a7732626d0172a79729f90c408b504772729833e51030c98",
+            "intervalo": [
+              187271281,
+              189271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:02:22.445623+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "4e0957e8249357129e970a605f400fa92e732a01d79015ac1411421e86e7b4db",
+            "intervalo": [
+              189271281,
+              191271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:02:25.729231+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "2d0db8aee4e4794cd39c9d34d645d092183fcb759e9b09f52b00f6d0109d7910",
+            "intervalo": [
+              191271281,
+              193271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:02:28.873749+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "54d3534637881832c0b6b9afeed264a3117c5df99292613f2bd5ed372722e583",
+            "intervalo": [
+              193271281,
+              195271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:02:34.683693+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "e2092d8beada6859284b9401e4461796a0752464a6ff7deee213b56f4ffe142b",
+            "intervalo": [
+              195271281,
+              197271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:02:37.201893+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "1c29f49d32417df49f1d3fc02a34e8877a512667b1bcbd189efd9d390ca5da18",
+            "intervalo": [
+              197271281,
+              199271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:02:39.857242+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "03ec655105c8f4cd16e6d0050e1d214977e871a311015c3a64bee37db4cb24cf",
+            "intervalo": [
+              199271281,
+              201271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:02:42.796573+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "360f5ceefd8bf044efe32ec18bc024b84133538a5e301621e05139960c95edb2",
+            "intervalo": [
+              201271281,
+              203271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:02:45.536840+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "02441eb2fffc612d37b30ecf784a419ca42c5db83af7b15314e09e514856b6bf",
+            "intervalo": [
+              203271281,
+              205271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:02:48.197598+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "fa6baabb57abf1d3a000ddad44328abeafe82b6841470752f4537bf8a4a83c61",
+            "intervalo": [
+              205271281,
+              207271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:02:50.943026+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "5a4ef087b79047ce506217a72a4191fa6b8d8127fcfbdda89b12e1413582b513",
+            "intervalo": [
+              207271281,
+              209271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:02:53.374807+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "af2191c1270072d1a5972147848f6c40f369b909d15766afaa39fb0eaff4667c",
+            "intervalo": [
+              209271281,
+              211271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:02:55.829665+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "c69e99f13224caecd4c5b59fa97d4ee89bba2d8b098fc9de1bc51a576f7a754b",
+            "intervalo": [
+              211271281,
+              213271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:03:00.877440+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "8ce11e28b6739b7134a1adc391cf5a98b05f527b2eff6db8bbdb8247359883bb",
+            "intervalo": [
+              213271281,
+              215271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:03:03.709746+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "e9aa9ed282f76b861792dcb5d8ffce1618bc1ae796f5e7844ed9df9037c9f70a",
+            "intervalo": [
+              215271281,
+              217271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:03:07.245599+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "cfcc1be3b03a09257599ab2f9f97ca616a709224f6dab401b6f7c62c048b9a2b",
+            "intervalo": [
+              217271281,
+              219271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:03:12.120428+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "9d7df6b0c527469b378befbdeea8f86005bfa7de182a77bf2981ddfeb953ef60",
+            "intervalo": [
+              219271281,
+              221271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:03:14.487526+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "f4405e46c56bb8e49f5d4f7964fff90450a7136e1b7507de5c4a46b70cdd2b35",
+            "intervalo": [
+              221271281,
+              223271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:03:18.352495+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "cdb6e12c6d2568afa800cb8a1d6c6626247060b879c1d3211abc4b64fcde5fb2",
+            "intervalo": [
+              223271281,
+              225271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:03:20.631817+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "d379aaef0223a654c986f78acb7a8868d2b313faceec45c1d845836d01d953f0",
+            "intervalo": [
+              225271281,
+              227271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:03:22.937379+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "d871169ea4d9d7206f902c38324d06d294f8f4ea127c8bfd1cd18f6fafd2352a",
+            "intervalo": [
+              227271281,
+              229271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:03:26.901405+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "57b8290e6182ef292d55228e17641b3b3ae742501173e41fdafa8ae96695cf35",
+            "intervalo": [
+              229271281,
+              231271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:03:29.543003+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "fbefe7c8ffdd19b5ccaa265ffc9d4f6c10f1ef483fecd5a0d3f00608610d7670",
+            "intervalo": [
+              231271281,
+              233271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:03:32.972493+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "e76858df80e7ecef54719a495da3884928a33898670bfd444d01f773a0dd0d0f",
+            "intervalo": [
+              233271281,
+              235271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:03:36.650501+00:00",
+            "http": 206,
+            "bytes": 2000000,
+            "sha256": "60977fbf5bd6388f4c56ed341763988b186cd2efd525c33e350018a8226994e3",
+            "intervalo": [
+              235271281,
+              237271280
+            ],
+            "tamanho_arquivo": 537217189
+          },
+          {
+            "origem": "https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2025_.zip",
+            "metodo": "GET",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:03:42.262263+00:00",
+            "http": 206,
+            "bytes": 1425160,
+            "sha256": "ee9c3641323abf0972c28abaf2f748f5995d8306c76942cb11739958f5122128",
+            "intervalo": [
+              237271281,
+              238696440
+            ],
+            "tamanho_arquivo": 537217189
+          }
+        ],
+        "custo_usd": null,
+        "entrada_sha256": "d412e253c909a9c04c0d5a401da6d031299547eba8703c694349f837ebf8dae8",
+        "resultado_sha256": "1b96434addbd18d310b4e0b53e4e8982ca4e07c605b79c62441f8b95f0c0dfb4",
+        "status": "OK",
+        "fim_utc": "2026-12-22T23:03:46.742903+00:00",
+        "recibo_sha256": "025582e388001a96103bbc17ef0088d175d9043b6bb054b54bbf01102eb20b72"
+      }
+    },
+    "datajud_tjmt": {
+      "argumentos": {
+        "classe": 7,
+        "ano": 2025,
+        "mes": 1
+      },
+      "recibo": {
+        "missao": "GENERAL-DADOS-PESQUISA-001",
+        "versao": "0.1.0",
+        "operacao": "datajud_tjmt",
+        "utc": "2026-12-22T23:04:00.770730+00:00",
+        "fontes": [
+          {
+            "origem": "https://api-publica.datajud.cnj.jus.br/api_publica_tjmt/_search",
+            "metodo": "POST",
+            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "utc": "2026-12-22T23:04:00.771276+00:00",
+            "http": 200,
+            "corpo_sha256": "851684440537c0ed25cca758ecf85edbc1cde3428db0ddc14b51fa418a061755",
+            "bytes": 192,
+            "sha256": "92119df91b9d39d37d3c724c9ea00492067904445258b3d082fb15a8db9298cb"
+          }
+        ],
+        "custo_usd": null,
+        "entrada_sha256": "e9100083dfaa9f7d42b2e74fdc4ba1ed44bed3fd580ace7e6b2d44766f6da1a3",
+        "resultado_sha256": "9f4e0329324c23de626d063ac3cd6ed2300e2df126bad8e2546d9d7725da4ef4",
+        "status": "OK",
+        "fim_utc": "2026-12-22T23:04:30.231384+00:00",
+        "recibo_sha256": "b6c399935b896b502214a4d4c0f60ae7654f70702f75179414dc2e80742ad0da"
+      }
+    }
+  }
+}

@@ -19,7 +19,7 @@ def _normalize(value):
 
 
 @tool("diario_mt_paginas")
-def diario(edicao_id: int, termo: str) -> dict:
+def diario(edicao_id: int, termo: str) -> dict[str, object]:
     """Localiza termo literal no PDF do DOE-MT pelo ID interno da IOMAT. Retorna páginas."""
     needle = _normalize(topic(termo))
     require(len(needle) >= 2, "termo_invalido")
@@ -45,7 +45,7 @@ def diario(edicao_id: int, termo: str) -> dict:
     except (OSError, subprocess.TimeoutExpired):
         raise Failure("falha_extracao_pdf") from None
     require(run.returncode == 0 and len(run.stdout) < 40_000_000, "falha_extracao_pdf")
-    pages = run.stdout.decode().rstrip("\f").split("\f")
+    pages = run.stdout.decode().removesuffix("\f").split("\f")
     empty = [i for i, page in enumerate(pages, 1) if not page.strip()]
     require(len(empty) < len(pages), "pdf_sem_texto_pesquisavel")
     hits = [i for i, page in enumerate(pages, 1) if needle in _normalize(page)]
@@ -60,7 +60,7 @@ def diario(edicao_id: int, termo: str) -> dict:
 
 
 @tool("datajud_tjmt")
-def datajud(classe: int, ano: int, mes: int) -> dict:
+def datajud(classe: int, ano: int, mes: int) -> dict[str, object]:
     """Total de registros públicos no TJMT por classe processual e mês. Não consulta partes."""
     integer(classe, 1, 999999)
     integer(ano, 1990, 2026)

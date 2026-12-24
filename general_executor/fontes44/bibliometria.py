@@ -17,6 +17,11 @@ def doi(value):
     return key if re.fullmatch(r"10\.[0-9]{4,9}/[^\s]{1,500}", key) else None
 
 
+def _count(value):
+    require(value is None or (type(value) is int and value >= 0), "citacoes_invalidas")
+    return value
+
+
 def _alex(tema, limite, pagina):
     data = api(
         "https://api.openalex.org/works",
@@ -34,6 +39,8 @@ def _alex(tema, limite, pagina):
     result = []
     for x in rows:
         require(re.fullmatch(r"https://openalex.org/W[0-9]+", x["id"]))
+        require(x["title"] is None or isinstance(x["title"], str), "titulo_invalido")
+        require(type(x["is_retracted"]) is bool, "retracao_invalida")
         result.append(
             {
                 "fonte": "OpenAlex",
@@ -41,7 +48,7 @@ def _alex(tema, limite, pagina):
                 "doi": doi(x["doi"]),
                 "titulo": x["title"],
                 "ano": x["publication_year"],
-                "citacoes": x["cited_by_count"],
+                "citacoes": _count(x["cited_by_count"]),
                 "retratado": x["is_retracted"],
             }
         )
@@ -69,6 +76,12 @@ def _cross(tema, limite, pagina, scielo):
     require(type(rows) is list and len(rows) <= limite)
     result = []
     for x in rows:
+        titles = x.get("title")
+        require(
+            titles is None
+            or (isinstance(titles, list) and all(isinstance(t, str) for t in titles)),
+            "titulo_invalido",
+        )
         key = doi(x["DOI"])
         require(key and (not scielo or key.startswith("10.1590/")), "doi_divergente")
         date = x.get("issued", {}).get("date-parts") or []
@@ -80,7 +93,7 @@ def _cross(tema, limite, pagina, scielo):
                 "titulo": (x.get("title") or [None])[0],
                 "tipo": x.get("type"),
                 "ano": date[0][0] if date and date[0] else None,
-                "citacoes": x.get("is-referenced-by-count"),
+                "citacoes": _count(x.get("is-referenced-by-count")),
             }
         )
     return {
@@ -93,7 +106,7 @@ def _cross(tema, limite, pagina, scielo):
 
 
 @tool("openalex_obras")
-def openalex(tema: str, limite: int = 5, pagina: int = 1) -> dict:
+def openalex(tema: str, limite: int = 5, pagina: int = 1) -> dict[str, object]:
     """Pesquisa obras por tema público no OpenAlex, com sinalização de retratação."""
     return _alex(tema, limite, pagina)
 
@@ -101,7 +114,7 @@ def openalex(tema: str, limite: int = 5, pagina: int = 1) -> dict:
 @tool("crossref_obras")
 def crossref(
     tema: str, limite: int = 5, pagina: int = 1, prefixo_scielo: bool = False
-) -> dict:
+) -> dict[str, object]:
     """Busca bibliográfica no Crossref. O filtro SciELO seleciona o prefixo 10.1590."""
     return _cross(tema, limite, pagina, prefixo_scielo)
 
@@ -116,7 +129,7 @@ def _merge(rows):
 
 
 @tool("bibliometria_comparar")
-def comparar(tema: str, limite: int = 5) -> dict:
+def comparar(tema: str, limite: int = 5) -> dict[str, object]:
     """Agrupa a primeira página de cada índice por DOI e mantém contagens separadas."""
     a = _alex(tema, limite, 1)
     b = _cross(tema, limite, 1, False)

@@ -11,7 +11,7 @@ BTD2024 = "87133ba7-ac99-4d87-966e-8f580bc96231"
 
 
 @tool("scielo_periodico")
-def periodico(issn: str, limite: int = 5, inicio: int = 0) -> dict:
+def periodico(issn: str, limite: int = 5, inicio: int = 0) -> dict[str, object]:
     """Lista identificadores na SciELO Brasil por ISSN, com paginação por deslocamento."""
     require(
         isinstance(issn, str) and re.fullmatch(r"[0-9]{4}-[0-9]{3}[0-9X]", issn),
@@ -44,7 +44,7 @@ def periodico(issn: str, limite: int = 5, inicio: int = 0) -> dict:
 
 
 @tool("scielo_documento")
-def documento(pid: str) -> dict:
+def documento(pid: str) -> dict[str, object]:
     """Obtém título, ano, tipo e DOI quando disponível pelo PID SciELO Brasil."""
     require(
         isinstance(pid, str)
@@ -77,7 +77,7 @@ def documento(pid: str) -> dict:
 
 
 @tool("capes_teses")
-def teses(tema: str, limite: int = 5, inicio: int = 0) -> dict:
+def teses(tema: str, limite: int = 5, inicio: int = 0) -> dict[str, object]:
     """Busca tema público no catálogo de teses e dissertações CAPES, ano-base 2024."""
     fields = (
         "AN_BASE",

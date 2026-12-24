@@ -1,6 +1,7 @@
 """Pontos em WGS84 e metadados de cenas. Não estimar área por classe."""
 
 import math
+from datetime import datetime
 
 from .base import api, integer, require, tool
 
@@ -20,7 +21,7 @@ def _point(lat, lon):
 
 
 @tool("mapbiomas_ponto")
-def ponto(latitude: float, longitude: float, desde: int = 2020) -> dict:
+def ponto(latitude: float, longitude: float, desde: int = 2020) -> dict[str, object]:
     """Consulta a classe MapBiomas 11 em um ponto público WGS84 via INPE WLTS."""
     _point(latitude, longitude)
     integer(desde, 1985, 2025)
@@ -75,7 +76,7 @@ def ponto(latitude: float, longitude: float, desde: int = 2020) -> dict:
 @tool("inpe_cenas")
 def cenas(
     oeste: float, sul: float, leste: float, norte: float, ano: int, limite: int = 5
-) -> dict:
+) -> dict[str, object]:
     """Lista uma página de cenas do cubo INPE Sentinel-2 16 dias. Janela de até 2°."""
     _point(sul, oeste)
     _point(norte, leste)
@@ -101,6 +102,22 @@ def cenas(
     for feature in data["features"]:
         props = feature["properties"]
         w, s, e, n = feature["bbox"]
+        require(
+            all(type(x) in (float, int) and math.isfinite(x) for x in (w, s, e, n))
+            and -180 <= w < e <= 180
+            and -90 <= s < n <= 90,
+            "bbox_invalida",
+        )
+        stamp = datetime.fromisoformat(props["datetime"])
+        require(stamp.tzinfo is not None and stamp.year == ano, "data_invalida")
+        if props.get("end_datetime") is not None:
+            end = datetime.fromisoformat(props["end_datetime"])
+            require(end.tzinfo is not None and end >= stamp, "periodo_invalido")
+        clouds = props.get("eo:cloud_cover")
+        require(
+            clouds is None or (type(clouds) in (float, int) and 0 <= clouds <= 100),
+            "nuvens_invalidas",
+        )
         require(
             feature["collection"] == CUBE
             and props["datetime"].startswith(f"{ano}-")

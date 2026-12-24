@@ -8,7 +8,7 @@ ROOT = "https://servicodados.ibge.gov.br/api/"
 
 
 @tool("ibge_municipio")
-def municipio(codigo: str) -> dict:
+def municipio(codigo: str) -> dict[str, object]:
     """Identifica um município brasileiro pelo código IBGE de sete dígitos."""
     item = api(ROOT + "v1/localidades/municipios/" + code_ibge(codigo))
     require(str(item["id"]) == codigo and item["nome"], "municipio_divergente")
@@ -23,7 +23,7 @@ def municipio(codigo: str) -> dict:
 
 
 @tool("sidra_censo")
-def censo(codigo: str, variavel: str = "93") -> dict:
+def censo(codigo: str, variavel: str = "93") -> dict[str, object]:
     """SIDRA 4714, Censo 2022. 93 população, 6318 área, 614 densidade."""
     code_ibge(codigo)
     require(variavel in ("93", "6318", "614"), "variavel_invalida")
@@ -48,6 +48,12 @@ def censo(codigo: str, variavel: str = "93") -> dict:
     )
     value = series[0]["serie"]["2022"]
     require(re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", value), "dado_ausente_ou_suprimido")
+    units = {
+        "93": "pessoas",
+        "6318": "quilômetros quadrados",
+        "614": "habitante por quilômetro quadrado",
+    }
+    require(item["unidade"].strip().casefold() == units[variavel], "unidade_invalida")
     if variavel == "93":
         require(
             value.isdigit() and item["unidade"].lower() == "pessoas", "unidade_invalida"

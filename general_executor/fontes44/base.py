@@ -1,5 +1,6 @@
 """Transporte e recibos. Nunca enviar mensagens ou anexos recebidos às IAs."""
 
+import csv
 import hashlib
 import inspect
 import json
@@ -64,7 +65,10 @@ def topic(text):
         and len(text) <= 100
         and len(text.strip()) >= 2
         and re.fullmatch(r"[\w ,().\-á-úÁ-Ú]+", text)
-        and not re.search(r"[0-9]{7}|(?:sk|ghp)[-_]", text, re.IGNORECASE),
+        and sum(c.isdigit() for c in text) < 7
+        and not re.search(
+            r"(?:sk|gh[pousr]|github_pat|Bearer)[ _-]", text, re.IGNORECASE
+        ),
         "use_apenas_tema_publico",
     )
     return text.strip()
@@ -197,6 +201,7 @@ def tool(name):
                 UnicodeError,
                 OverflowError,
                 RecursionError,
+                csv.Error,
             ):
                 result = {"status": "INCONCLUSIVO", "motivo": "formato_invalido"}
             finally:

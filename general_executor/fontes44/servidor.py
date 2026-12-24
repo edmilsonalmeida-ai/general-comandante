@@ -99,6 +99,7 @@ def make_server(groups=None, allow_large=False):
             app.add_tool(
                 fn,
                 name=fn.name44,
+                structured_output=True,
                 description=fn.__doc__,
                 annotations=ToolAnnotations(
                     readOnlyHint=True,
