@@ -58,6 +58,12 @@ class StagePublicFontesTests(unittest.TestCase):
             with self.assertRaises(ValueError):recover_all(s,c)
             self.assertEqual(stage_all(s,c,SOURCE)["observation_count"],19)
             with sqlite3.connect(p/"content") as db:self.assertEqual(db.execute("SELECT count(*) FROM content35").fetchone(),(4,))
+    def test_same_inode_store_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d);s=PrivateContentStore(p/"content")
+            os.link(p/"content",p/"alias")
+            c=Checkpoint(p/"alias")
+            with self.assertRaises(ValueError):stage_all(s,c,SOURCE)
     def test_corruption_and_missing_checkpoint_refused(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d);s=PrivateContentStore(p/"content");c=Checkpoint(p/"checkpoint");stage_all(s,c,SOURCE)
