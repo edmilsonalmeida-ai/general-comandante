@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "general-territorio",
+  "version": "0.1.0",
+  "description": "Identifica municípios e consulta população, área e densidade do Censo 2022 pelo código IBGE.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "IBGE e SIDRA",
+        "shortDescription": "IBGE e SIDRA para o GENERAL"
+      }
+    }
+  }
+}

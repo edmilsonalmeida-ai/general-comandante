@@ -1,4 +1,5 @@
 """Lote público e contratos das duas rodadas. Nenhum dado vem do usuário."""
+
 import hashlib
 import json
 
@@ -30,8 +31,13 @@ DESAFIOS = {
 
 
 def canon(value):
-    return json.dumps(value, ensure_ascii=False, sort_keys=True,
-                      separators=(",", ":"), allow_nan=False).encode()
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode()
 
 
 def sha(value):
@@ -39,13 +45,18 @@ def sha(value):
 
 
 def question(challenge=None):
-    text = ('Avalie cada proposta sintética. Use SIM se a conclusão for sustentada, '
-            'NAO se for indevida. Responda apenas com um objeto JSON. Em "itens" '
-            'inclua exatamente cada ID uma vez, com decisão e fundamento verificável '
-            'em até 160 caracteres. Exemplo de formato para ID fictício '
-            '{"itens":{"X0":["SIM","Unidade declarada no campo de origem."]}}. ')
+    text = (
+        "Avalie cada proposta sintética. Use SIM se a conclusão for sustentada, "
+        'NAO se for indevida. Responda apenas com um objeto JSON. Em "itens" '
+        "inclua exatamente cada ID uma vez, com decisão e fundamento verificável "
+        "em até 160 caracteres. Exemplo de formato para ID fictício "
+        '{"itens":{"X0":["SIM","Unidade declarada no campo de origem."]}}. '
+    )
     if challenge is not None:
-        text += ('Reavalie todos os itens e acrescente ao objeto "controle" com '
-                 'uma contraproposta testável de até 300 caracteres para a questão: '
-                 + DESAFIOS[challenge] + ' ')
+        text += (
+            'Reavalie todos os itens e acrescente ao objeto "controle" com '
+            "uma contraproposta testável de até 300 caracteres para a questão: "
+            + DESAFIOS[challenge]
+            + " "
+        )
     return text + canon(CASOS).decode()

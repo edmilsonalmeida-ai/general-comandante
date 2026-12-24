@@ -1,0 +1,92 @@
+{
+  "name": "general-fontes-lab",
+  "interface": {
+    "displayName": "GENERAL · Fontes de pesquisa"
+  },
+  "plugins": [
+    {
+      "name": "general-territorio",
+      "source": {
+        "source": "local",
+        "path": "./plugins/general-territorio"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    },
+    {
+      "name": "general-educacao",
+      "source": {
+        "source": "local",
+        "path": "./plugins/general-educacao"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    },
+    {
+      "name": "general-ciencia",
+      "source": {
+        "source": "local",
+        "path": "./plugins/general-ciencia"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    },
+    {
+      "name": "general-bibliometria",
+      "source": {
+        "source": "local",
+        "path": "./plugins/general-bibliometria"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    },
+    {
+      "name": "general-ambiente",
+      "source": {
+        "source": "local",
+        "path": "./plugins/general-ambiente"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    },
+    {
+      "name": "general-juridico",
+      "source": {
+        "source": "local",
+        "path": "./plugins/general-juridico"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    },
+    {
+      "name": "general-deepseek",
+      "source": {
+        "source": "local",
+        "path": "./plugins/general-deepseek"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

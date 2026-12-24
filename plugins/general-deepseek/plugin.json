@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "general-deepseek",
+  "version": "0.1.0",
+  "description": "Prepara os dois desafios sintéticos e confere respostas JSON. Não dispara chamadas pagas.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "DeepSeek L4",
+        "shortDescription": "DeepSeek L4 para o GENERAL"
+      }
+    }
+  }
+}

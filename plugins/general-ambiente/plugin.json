@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "general-ambiente",
+  "version": "0.1.0",
+  "description": "Consulta cobertura da terra no ponto e metadados de cenas de satélite no recorte.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "MapBiomas e INPE",
+        "shortDescription": "MapBiomas e INPE para o GENERAL"
+      }
+    }
+  }
+}

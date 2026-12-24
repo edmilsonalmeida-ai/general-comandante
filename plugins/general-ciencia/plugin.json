@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "general-ciencia",
+  "version": "0.1.0",
+  "description": "Consulta documentos por ISSN e PID na SciELO Brasil e teses ou dissertações por tema no catálogo CAPES de 2024.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "SciELO e CAPES",
+        "shortDescription": "SciELO e CAPES para o GENERAL"
+      }
+    }
+  }
+}

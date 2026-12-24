@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "general-educacao",
+  "version": "0.1.0",
+  "description": "Consulta sete indicadores de infraestrutura por rede no Censo Escolar 2025 e receita prevista no Fundeb 2026. O INEP transfere 141 MB.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "INEP e FNDE",
+        "shortDescription": "INEP e FNDE para o GENERAL"
+      }
+    }
+  }
+}

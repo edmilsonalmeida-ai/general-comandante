@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=70"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "general-fontes44"
+version = "0.1.0"
+requires-python = ">=3.12"
+description = "Sete conectores de pesquisa do GENERAL LAB"
+dependencies = ["mcp==1.29.0"]
+
+[project.scripts]
+general-fontes44 = "fontes44.__main__:main"
+
+[tool.setuptools]
+packages = ["fontes44"]
+package-dir = {fontes44 = "."}
