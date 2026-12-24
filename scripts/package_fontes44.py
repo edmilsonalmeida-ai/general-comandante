@@ -19,6 +19,7 @@ FILES = (
     "general_executor/fontes44/deepseek.py",
     "general_executor/fontes44/lote.py",
     "general_executor/fontes44/servidor.py",
+    "general_executor/fontes44/bundle.py",
 )
 CONFIG = """[build-system]
 requires = ["setuptools>=70"]
@@ -26,7 +27,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "general-fontes44"
-version = "0.2.0"
+version = "0.2.1"
 requires-python = ">=3.12"
 dependencies = ["mcp==1.29.0"]
 
