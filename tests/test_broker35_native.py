@@ -1,5 +1,6 @@
 """Opt-in, disposable native PostgreSQL. No caller-supplied URL or cloud credentials."""
 from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
 import os
 from pathlib import Path
 import subprocess
@@ -101,7 +102,10 @@ class PostgreSQLTests(unittest.TestCase):
         enroll(2)
         archived = admin.execute("SELECT receipt_count,receipt_digest FROM general_colony35.rotation_receipt_seal WHERE generation=1 AND next_generation=2").fetchone()
         self.assertEqual(archived[0], admin.execute("SELECT count(*) FROM general_colony35.broker_receipt WHERE generation=1").fetchone()[0])
-        self.assertRegex(archived[1], r"^[0-9a-f]{64}$")
+        old_rows = admin.execute("SELECT to_jsonb(r)::text FROM general_colony35.broker_receipt r WHERE generation=1 ORDER BY receipt_id").fetchall()
+        independent_digest = sha256("".join(sha256(row[0].encode("utf-8")).hexdigest() for row in old_rows).encode("ascii")).hexdigest()
+        self.assertEqual(archived[1], independent_digest)
+        self.assertFalse(admin.execute("SELECT has_table_privilege(\'general35_host\', \'general_colony35.rotation_receipt_seal\', \'SELECT\')").fetchone()[0])
         with self.assertRaisesRegex(psycopg.Error, "Inactive manifest"):
             previous.execute(old)
         for actor in keys:
@@ -235,3 +239,22 @@ class PostgreSQLTests(unittest.TestCase):
         with self.assertRaisesRegex(psycopg.Error,
                                     "Ordinary rotation must advance the LAB generation"):
             enroll(2, candidate)
+
+
+        # Committed quarantine survives the revocation transaction and does not
+        # manufacture an ACK, restore a member or authorize rotation.
+        sessions[g] = str(uuid4())
+        run(g, "open")
+        last_pending = str(uuid4())
+        run("vigia", "send", peer=g, message_id=last_pending, value="quarantine-fixture")
+        admin.execute("UPDATE general_colony35.broker_member SET revoked_at=clock_timestamp() "
+                      "WHERE generation=3 AND agent_id=%s", (g,))
+        self.assertEqual(admin.execute("SELECT count(*) FROM general_colony35.revocation_quarantine "
+                         "WHERE generation=3 AND agent_id=%s AND message_id=%s", (g, last_pending)).fetchone()[0], 1)
+        self.assertEqual(admin.execute("SELECT count(*) FROM general_colony35.ack WHERE message_id=%s", (last_pending,)).fetchone()[0], 0)
+        with self.assertRaisesRegex(psycopg.Error, "Inactive identity"):
+            run(g, "read_messages")
+        successor, _ = fixture(connect, keys=keys, generation=4)
+        with self.assertRaisesRegex(psycopg.Error, "Ordinary rotation blocked by pending acknowledgements"):
+            enroll(4, successor, omit=(g,m))
+        self.assertEqual(admin.execute("SELECT count(*) FROM general_colony35.rotation_receipt_seal WHERE generation=3").fetchone()[0], 0)
