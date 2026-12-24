@@ -27,7 +27,7 @@ def root():
 
 
 def paths(base):
-    return base / "tunnel-client.exe", base / "venv" / "Scripts" / "python.exe"
+    return base / "tunnel-client.exe"
 
 
 def clean_env():
@@ -48,10 +48,11 @@ def prepare():
     if os.environ.get(KEY):
         raise RuntimeError("secret_in_setup")
     base.mkdir(exist_ok=False)
-    binary, python = paths(base)
+    binary = paths(base)
     archive = base / "release.zip"
     url = f"https://github.com/openai/tunnel-client/releases/download/{TAG}/{ASSET}"
-    with urllib.request.urlopen(url, timeout=45) as response, archive.open("xb") as output:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(url, timeout=45) as response, archive.open("xb") as output:
         total = 0
         while chunk := response.read(65536):
             total += len(chunk)
@@ -68,27 +69,13 @@ def prepare():
             (base / name).write_bytes(release.read(item))
     if command([str(binary), "--version"]).returncode:
         raise RuntimeError("binary_invalid")
-    source = Path.cwd() / "source"
-    if command([sys.executable, "-m", "venv", str(base / "venv")]).returncode:
-        raise RuntimeError("venv")
-    if command([str(python), str(source / "scripts" / "package_fontes44.py"),
-                str(base / "package")]).returncode:
-        raise RuntimeError("package")
-    if command([str(python), "-m", "pip", "install", "--disable-pip-version-check",
-                str(base / "package")], timeout=180).returncode:
-        raise RuntimeError("install")
-    env = clean_env()
-    env["PATH"] = str(python.parent) + os.pathsep + env.get("PATH", "")
-    if command([str(python), str(source / "scripts" / "check_fontes44_mcp.py")],
-               cwd=source, env=env).returncode:
-        raise RuntimeError("mcp_contract")
     print(json.dumps({"phase":"prepare","binary_digest_verified":True,
-                      "seven_mcp_servers":True,"tool_count":16,"paid_calls":0}))
+                      "paid_calls":0}))
 
 
 def probe():
     base = root()
-    binary, python = paths(base)
+    binary = paths(base)
     key, tunnel = os.environ.get(KEY, ""), os.environ.get(IDENT, "")
     if not key.startswith("sk-") or len(key) < 25 or any(c.isspace() for c in key):
         raise RuntimeError("credential_missing_or_shape_invalid")

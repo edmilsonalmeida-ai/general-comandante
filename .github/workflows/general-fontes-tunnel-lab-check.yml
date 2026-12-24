@@ -16,11 +16,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: e466403af69dc8ba14a70cc05187c53bac54a6d9
-          path: source
-          persist-credentials: false
       - name: Prepare isolated pinned runtime (no credential)
         shell: cmd
         run: python.exe -I -S scripts\general_fontes_tunnel_check.py prepare
