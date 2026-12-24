@@ -1,0 +1,81 @@
+{
+  "schema": "general.fontes.observation.v1",
+  "mission": "GENERAL-FONTES-MICELIO-20261224-C2",
+  "scope": "GENERAL_LAB_ONLY",
+  "executor": "CHATGPT_PLUGIN_TEMPORARIO",
+  "classification": "OBSERVATION_UNVERIFIED_BY_HOST",
+  "bound": false,
+  "independent_review": false,
+  "paid_model_calls": 0,
+  "previous_receipt": "https://github.com/edmilsonalmeida-ai/general-comandante/issues/35#issuecomment-8032516146",
+  "observations": [
+    {
+      "tool": "ibge_municipio",
+      "source": "https://servicodados.ibge.gov.br/api/v1/localidades/municipios/5107602",
+      "observed_at": "2026-12-24T12:15:02.409Z",
+      "http_status": 200,
+      "reported_sha256": "223c81ce829ff30fd04bba5989c27649c599ea5f0a1451b60a0a6054852e56fb",
+      "result": {
+        "code": "5107602",
+        "name": "Rondonópolis",
+        "uf": "MT"
+      }
+    },
+    {
+      "tool": "sidra_populacao_2022",
+      "source": "https://apisidra.ibge.gov.br/values/t/4714/n6/5107602/v/93/p/2022",
+      "observed_at": "2026-12-24T12:15:02.493Z",
+      "http_status": 200,
+      "reported_sha256": "90bd8aa2ca3e3f0e2c5b10dbd53ff095ccc61bce20fa8bb9e4024ef93ec075e8",
+      "result": {
+        "code": "5107602",
+        "year": 2022,
+        "population": 244911
+      }
+    },
+    {
+      "tool": "crossref_doi",
+      "source": "https://api.crossref.org/works/10.1038%2Fnature16961",
+      "observed_at": "2026-12-24T12:15:02.796Z",
+      "http_status": 200,
+      "reported_sha256": "ac61373d896f1128e3500a9c30aa5c5421bf5709fa6212e7efc6b73cf6b4955f",
+      "result": {
+        "doi": "10.1038/nature16961",
+        "title": "Mastering the game of Go with deep neural networks and tree search",
+        "year": 2016,
+        "fulltext_verified": false
+      }
+    },
+    {
+      "tool": "sidra_populacao_2022",
+      "source": "https://apisidra.ibge.gov.br/values/t/4714/n6/5107040/v/93/p/2022",
+      "observed_at": "2026-12-24T12:15:44.616Z",
+      "http_status": 200,
+      "reported_sha256": "0939d44ae5e2338322aaa72b7f686939494302eae85a8924b809fc97cb76657e",
+      "result": {
+        "code": "5107040",
+        "year": 2022,
+        "population": 85146
+      }
+    },
+    {
+      "tool": "sidra_populacao_2022",
+      "source": "https://apisidra.ibge.gov.br/values/t/4714/n6/5103403/v/93/p/2022",
+      "observed_at": "2026-12-24T12:15:44.837Z",
+      "http_status": 200,
+      "reported_sha256": "934cfae0f256a860e59d7e0b772e322499b21148b645fcda34af50cc36b6e2aa",
+      "result": {
+        "code": "5103403",
+        "year": 2022,
+        "population": 650877
+      }
+    }
+  ],
+  "limitations": [
+    "Provider body hashes reported by plugin, not independently recomputed",
+    "No agent or session binding",
+    "No fulltext",
+    "Population is census 2022, not current estimate",
+    "No verified learning stages; candidate only"
+  ]
+}
