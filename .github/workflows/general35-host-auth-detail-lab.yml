@@ -1,0 +1,61 @@
+name: GENERAL restricted host TLS gate detail LAB
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: general35-host-auth-lab
+  cancel-in-progress: false
+jobs:
+  diagnose:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'edmilsonalmeida-ai/general-comandante' && github.ref == 'refs/heads/main'
+    environment: lab
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Diagnose exact host predicates with existing protected secret (read only)
+        shell: bash
+        env:
+          PGHOST: ${{ secrets.GENERAL_LAB_PGHOST }}
+          PGPASSWORD: ${{ secrets.GENERAL_LAB_HOST_PASSWORD }}
+          PGUSER: general35_host
+          PGDATABASE: general_lab
+          PGPORT: '5432'
+          PGSSLMODE: verify-full
+          PGSSLROOTCERT: /etc/ssl/certs/ca-certificates.crt
+          PGCONNECT_TIMEOUT: '10'
+          PGOPTIONS: '-c default_transaction_read_only=on'
+        run: |
+          set -eu
+          if [[ ! "$PGHOST" =~ ^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*\.neon\.tech$ ]] || [[ -z "$PGPASSWORD" ]]; then
+            echo 'HOST_GATE: configuration unavailable'; exit 1
+          fi
+          test -x /usr/bin/psql && test -r "$PGSSLROOTCERT"
+          if ! report=$(/usr/bin/psql -X -w -qAt -v ON_ERROR_STOP=1 2>/dev/null <<'SQL'
+          SELECT json_build_object(
+            'role_matches',current_user='general35_host',
+            'session_matches',session_user='general35_host',
+            'database_matches',current_database()='general_lab',
+            'transaction_read_only',current_setting('transaction_read_only')='on',
+            'default_read_only',current_setting('default_transaction_read_only')='on',
+            'login_restricted',EXISTS(SELECT 1 FROM pg_roles WHERE rolname=current_user AND rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolreplication AND NOT rolinherit),
+            'backend_ssl_row',EXISTS(SELECT 1 FROM pg_stat_ssl WHERE pid=pg_backend_pid()),
+            'backend_ssl',EXISTS(SELECT 1 FROM pg_stat_ssl WHERE pid=pg_backend_pid() AND ssl)
+          );
+          SQL
+          ); then
+            echo 'HOST_GATE: connection or query failed (details suppressed)'; exit 1
+          fi
+          if [[ "$PGHOST" == *-pooler.* ]]; then export LAB_POOLER_FLAG=true; else export LAB_POOLER_FLAG=false; fi
+          export LAB_SAFE_REPORT="$report"
+          python3 - <<'PY'
+          import os,json,sys
+          keys={'role_matches','session_matches','database_matches','transaction_read_only','default_read_only','login_restricted','backend_ssl_row','backend_ssl'}
+          result=json.loads(os.environ['LAB_SAFE_REPORT'])
+          if type(result) is not dict or set(result)!=keys or any(type(x) is not bool for x in result.values()):
+              print('HOST_GATE: unexpected diagnostic shape');sys.exit(1)
+          result.update({'libpq_verify_full_connection_succeeded':True,'endpoint_pooler_name':os.environ['LAB_POOLER_FLAG']=='true','provider_calls':0,'binding_proven':False})
+          print(json.dumps(result,sort_keys=True))
+          # Keep the original acceptance criteria; diagnostic success does not change them.
+          sys.exit(0 if all(result[k] for k in ('role_matches','session_matches','database_matches','transaction_read_only','login_restricted','backend_ssl')) else 1)
+          PY
