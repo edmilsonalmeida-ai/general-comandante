@@ -32,8 +32,15 @@ def clean():
     return env
 
 
-def run(args, timeout=180):
-    proc = subprocess.run(args, env=clean(), stdout=subprocess.PIPE,
+def system32():
+    p = Path(os.environ["SYSTEMROOT"]) / "System32"
+    if not p.is_absolute() or not p.is_dir():
+        raise RuntimeError("system32_unverified")
+    return p.resolve()
+
+
+def run(args, timeout=180, cwd=None):
+    proc = subprocess.run(args, env=clean(), cwd=str(cwd or system32()), stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, timeout=timeout, check=False)
     if proc.returncode:
         raise RuntimeError("subprocess_failed")
@@ -71,14 +78,14 @@ def init_folder():
         raise RuntimeError("general_parent_unverified")
     base=parent/"fontes44-lab-0.2.1-80568c8"
     base.mkdir(exist_ok=False)
-    raw=run(["whoami.exe","/user","/fo","csv","/nh"],timeout=20).decode(errors="replace")
+    raw=run([str(system32()/"whoami.exe"),"/user","/fo","csv","/nh"],timeout=20).decode(errors="replace")
     sid=next((value for row in csv.reader(raw.splitlines()) for value in row
               if re.fullmatch(r"S-1-5-(?:[0-9]+-)*[0-9]+",value)),None)
     if not sid:
         raise RuntimeError("sid_unknown")
-    run(["icacls.exe",str(base),"/inheritance:r","/grant:r",
+    run([str(system32()/"icacls.exe"),str(base),"/inheritance:r","/grant:r",
          f"*{sid}:(OI)(CI)F","*S-1-5-18:(OI)(CI)F"],timeout=30)
-    run(["icacls.exe",str(base),"/verify"],timeout=30)
+    run([str(system32()/"icacls.exe"),str(base),"/verify"],timeout=30)
     return base
 
 
@@ -132,7 +139,7 @@ def install(manifest_path):
         with target.open("xb") as f: f.write(data)
     print("STAGE_MCP_SMOKE",flush=True)
     smoke=base/"smoke.py"; smoke.write_text(SMOKE,encoding="utf-8")
-    output=run([str(python),"-I",str(smoke),str(base)],timeout=60)
+    output=run([str(python),"-I",str(smoke),str(base)],timeout=60,cwd=base)
     if b"MCP_BUNDLE_WIN_16_PASS" not in output:
         raise RuntimeError("smoke_contract")
     receipt={"installed":True,"runner":"GENERAL-LAB-WINDOWS","code_pin":PIN,
