@@ -1,0 +1,111 @@
+{
+  "schema": "general.fontes.observation.v1",
+  "mission": "GENERAL-FONTES-MICELIO-20261224-C3",
+  "scope": "GENERAL_LAB_ONLY",
+  "executor": "CHATGPT_PLUGIN_TEMPORARIO",
+  "classification": "OBSERVATION_UNVERIFIED_BY_HOST",
+  "bound": false,
+  "independent_review": false,
+  "paid_model_calls": 0,
+  "observations": [
+    {
+      "tool": "iomat_edicoes",
+      "source": "https://api.iomat.mt.gov.br/transparencia/v1/diarios/1/edicoes?data=2026-12-14&limite=3",
+      "observed_at": "2026-12-24T12:22:09.788Z",
+      "http_status": 200,
+      "reported_sha256": "b0974e5a3f61f07b041d4d71b73c7da0086760553e44f40e6b2f335af353a0e3",
+      "result": {
+        "edition_ids": [
+          19484,
+          19486,
+          19488
+        ],
+        "edition_number": 29376,
+        "pages": [
+          4,
+          8,
+          36
+        ],
+        "fulltext": false,
+        "coverage_complete": false
+      }
+    },
+    {
+      "tool": "capes_recurso",
+      "source": "https://dadosabertos.capes.gov.br/api/3/action/resource_show?id=87133ba7-ac99-4d87-966e-8f580bc96231",
+      "observed_at": "2026-12-24T12:22:09.787Z",
+      "http_status": 200,
+      "reported_sha256": "073164f357a82b5cb9e00e59788884b12dd751df9b02f3dac80b55527947693e",
+      "result": {
+        "declared_csv_bytes": 506649988,
+        "downloaded": false
+      }
+    },
+    {
+      "tool": "capes_esquema",
+      "source": "https://dadosabertos.capes.gov.br/api/3/action/datastore_search?resource_id=87133ba7-ac99-4d87-966e-8f580bc96231&limit=0",
+      "observed_at": "2026-12-24T12:22:09.897Z",
+      "http_status": 200,
+      "reported_sha256": "e462b6ed4e1ef029edeeb8acb014944dd3057a47ec1a5c850b68da2704bd462d",
+      "result": {
+        "preview_total_not_population": 2000,
+        "recognized_fields": [
+          "_id",
+          "AN_BASE",
+          "CD_PROGRAMA",
+          "NM_PROGRAMA",
+          "CD_ENTIDADE_CAPES",
+          "SG_ENTIDADE_ENSINO",
+          "NM_ENTIDADE_ENSINO",
+          "ID_ADD_PRODUCAO_INTELECTUAL"
+        ],
+        "rows_ingested": 0
+      }
+    },
+    {
+      "tool": "ibge_censo_escolar_catalogo",
+      "source": "https://servicodados.ibge.gov.br/api/v1/pesquisas/13/indicadores",
+      "observed_at": "2026-12-24T12:22:09.515Z",
+      "http_status": 200,
+      "reported_sha256": "ddd4417d85bc292896981e2bfe79cb8694c6f722a3c4f996b95079ee8323ba55",
+      "result": {
+        "survey": 13,
+        "municipal_indicators": {
+          "first_grade_enrollment": 77941,
+          "third_grade_enrollment": 77949,
+          "early_years_teachers": 77997,
+          "early_years_schools": 78053
+        },
+        "unrecognized": 21,
+        "values_retrieved": false,
+        "coverage_complete": false
+      }
+    },
+    {
+      "tool": "mapbiomas_fogo_anos",
+      "source": "https://plataforma.monitorfogo.mapbiomas.org/api/statistics/years",
+      "observed_at": "2026-12-24T12:22:11.049Z",
+      "http_status": 200,
+      "reported_sha256": "711a251c8b96fd0bcb0ecf817b19492d47eab8c953f692b469bd8f7b45180514",
+      "result": {
+        "years": [
+          2019,
+          2020,
+          2021,
+          2022,
+          2023,
+          2024,
+          2025,
+          2026
+        ],
+        "area_values_retrieved": false
+      }
+    }
+  ],
+  "limitations": [
+    "Raw provider body hashes not independently recomputed",
+    "No BOUND or agent-memory write",
+    "No complete dataset ingestion",
+    "Attempt to obtain IBGE municipal indicator values via separate web retrieval unavailable"
+  ]
+}

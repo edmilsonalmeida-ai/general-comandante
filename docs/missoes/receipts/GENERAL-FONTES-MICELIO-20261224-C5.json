@@ -1,0 +1,125 @@
+{
+  "schema": "general.fontes.observation.v1",
+  "mission": "GENERAL-FONTES-MICELIO-20261224-C5",
+  "scope": "GENERAL_LAB_ONLY",
+  "executor": "CHATGPT_PLUGIN_TEMPORARIO",
+  "classification": "OBSERVATION_UNVERIFIED_BY_HOST",
+  "bound": false,
+  "independent_review": false,
+  "paid_model_calls": 0,
+  "previous_receipt": "https://github.com/edmilsonalmeida-ai/general-comandante/issues/44#issuecomment-8042016275",
+  "plugin_source_commit": "041dea476f7ceb81b794700175b2381747601623",
+  "observations": [
+    {
+      "tool": "mapbiomas_fogo_area_anual",
+      "source": "https://plataforma.monitorfogo.mapbiomas.org/api/statistics/area/city/5107040/city?year=2025&monthStart=1&monthEnd=12",
+      "observed_at": "2026-12-24T18:05:48.901Z",
+      "http_status": 200,
+      "reported_sha256": "4b7cc0fddda8e83b821f9c85d5bbea19367b5b772ae872cd6cce9ef769b5405c",
+      "result": {
+        "municipality": "Primavera do Leste",
+        "code": "5107040",
+        "territory_receipt": {
+          "source": "https://plataforma.monitorfogo.mapbiomas.org/api/territories/search/5107040",
+          "sha256": "1ab62faa47b2f9178a8b422b577e1bb23a3529cc421ae3d3569747877d52b087",
+          "observed_at": "2026-12-24T18:05:48.870Z",
+          "match": {
+            "codigo": "5107040",
+            "type": "city",
+            "name": "Primavera do Leste"
+          }
+        },
+        "year": 2025,
+        "month_start": 1,
+        "month_end": 12,
+        "burned_area_ha": 1771.34,
+        "unit": "ha",
+        "previous_year_variation": {
+          "year": 2024,
+          "area_delta_ha": -1466.28,
+          "percent_delta": -45.29,
+          "month_start": 1,
+          "month_end": 12
+        },
+        "coverage_complete": false,
+        "product": "MapBiomas Monitor do Fogo"
+      }
+    },
+    {
+      "tool": "mapbiomas_fogo_area_anual",
+      "source": "https://plataforma.monitorfogo.mapbiomas.org/api/statistics/area/city/5102678/city?year=2025&monthStart=1&monthEnd=12",
+      "observed_at": "2026-12-24T18:05:53.876Z",
+      "http_status": 200,
+      "reported_sha256": "3b3fa8099ec2c8ea8bdfd8e3a0f0ef00be5e63a53aad08190f45591bb3c5b9b5",
+      "result": {
+        "municipality": "Campo Verde",
+        "code": "5102678",
+        "territory_receipt": {
+          "source": "https://plataforma.monitorfogo.mapbiomas.org/api/territories/search/5102678",
+          "sha256": "fe14a85797c68b772e3d69f133637c99bd28b00c85cbc6b8e20c80572f7435ce",
+          "observed_at": "2026-12-24T18:05:53.750Z",
+          "match": {
+            "codigo": "5102678",
+            "type": "city",
+            "name": "Campo Verde"
+          }
+        },
+        "year": 2025,
+        "month_start": 1,
+        "month_end": 12,
+        "burned_area_ha": 1602.39,
+        "unit": "ha",
+        "previous_year_variation": {
+          "year": 2024,
+          "area_delta_ha": -7042.32,
+          "percent_delta": -81.46,
+          "month_start": 1,
+          "month_end": 12
+        },
+        "coverage_complete": false,
+        "product": "MapBiomas Monitor do Fogo"
+      }
+    },
+    {
+      "tool": "mapbiomas_fogo_area_anual",
+      "source": "https://plataforma.monitorfogo.mapbiomas.org/api/statistics/area/city/5107008/city?year=2025&monthStart=1&monthEnd=12",
+      "observed_at": "2026-12-24T18:05:53.907Z",
+      "http_status": 200,
+      "reported_sha256": "f680131bd1338dfde0559d13a851d957e383d1c0ad0f10fc1cd49c9acf4bfa7b",
+      "result": {
+        "municipality": "Poxoréu",
+        "code": "5107008",
+        "territory_receipt": {
+          "source": "https://plataforma.monitorfogo.mapbiomas.org/api/territories/search/5107008",
+          "sha256": "7ec065e74b267f5a3879f90274d1a5b65a141d5cbd3b9005cff70f26706c0686",
+          "observed_at": "2026-12-24T18:05:53.872Z",
+          "match": {
+            "codigo": "5107008",
+            "type": "city",
+            "name": "Poxoréu"
+          }
+        },
+        "year": 2025,
+        "month_start": 1,
+        "month_end": 12,
+        "burned_area_ha": 11263.85,
+        "unit": "ha",
+        "previous_year_variation": {
+          "year": 2024,
+          "area_delta_ha": -50473.76,
+          "percent_delta": -81.76,
+          "month_start": 1,
+          "month_end": 12
+        },
+        "coverage_complete": false,
+        "product": "MapBiomas Monitor do Fogo"
+      }
+    }
+  ],
+  "limitations": [
+    "Área queimada estimada pelo Monitor do Fogo; não focos de calor nem desmatamento",
+    "Período solicitado janeiro–dezembro, cobertura mensal não certificada nesta consulta",
+    "Hash upstream reportado pelo plugin",
+    "Não prova identidade permanente nem aprendizagem"
+  ]
+}

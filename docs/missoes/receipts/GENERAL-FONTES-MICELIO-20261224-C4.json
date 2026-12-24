@@ -1,0 +1,175 @@
+{
+  "schema": "general.fontes.observation.v1",
+  "mission": "GENERAL-FONTES-MICELIO-20261224-C4",
+  "scope": "GENERAL_LAB_ONLY",
+  "executor": "CHATGPT_PLUGIN_TEMPORARIO",
+  "classification": "OBSERVATION_UNVERIFIED_BY_HOST",
+  "bound": false,
+  "independent_review": false,
+  "paid_model_calls": 0,
+  "previous_receipt": "https://github.com/edmilsonalmeida-ai/general-comandante/issues/44#issuecomment-8034434356",
+  "observations": [
+    {
+      "tool": "ibge_inep_serie_municipal",
+      "source": "https://servicodados.ibge.gov.br/api/v1/pesquisas/indicadores/5908/resultados/5102678",
+      "observed_at": "2026-12-24T13:26:46.092Z",
+      "http_status": 200,
+      "reported_sha256": "f8793d46ef8c8a7f7bde702794244abf538b0536dfd101fdd66d4d709ee0ea52",
+      "result": {
+        "municipality": "Campo Verde",
+        "code": "5102678",
+        "indicator": "matriculas_ef",
+        "indicator_id": 5908,
+        "unit": "matrículas",
+        "years": [
+          {
+            "year": 2022,
+            "value": 6652
+          },
+          {
+            "year": 2025,
+            "value": 6838
+          }
+        ],
+        "source_scope": "Censo Escolar agregado via IBGE; sem recorte exclusivo da rede municipal",
+        "coverage_complete": false
+      }
+    },
+    {
+      "tool": "ibge_inep_serie_municipal",
+      "source": "https://servicodados.ibge.gov.br/api/v1/pesquisas/indicadores/5929/resultados/5102678",
+      "observed_at": "2026-12-24T13:26:46.051Z",
+      "http_status": 200,
+      "reported_sha256": "7b9fc1d57dc2d740dba2e70dfa47913337c106df9adc87be9f4366d034de4f49",
+      "result": {
+        "municipality": "Campo Verde",
+        "code": "5102678",
+        "indicator": "docentes_ef",
+        "indicator_id": 5929,
+        "unit": "docentes",
+        "years": [
+          {
+            "year": 2022,
+            "value": 312
+          },
+          {
+            "year": 2025,
+            "value": 317
+          }
+        ],
+        "source_scope": "Censo Escolar agregado via IBGE; sem recorte exclusivo da rede municipal",
+        "coverage_complete": false
+      }
+    },
+    {
+      "tool": "ibge_inep_serie_municipal",
+      "source": "https://servicodados.ibge.gov.br/api/v1/pesquisas/indicadores/5950/resultados/5102678",
+      "observed_at": "2026-12-24T13:26:46.030Z",
+      "http_status": 200,
+      "reported_sha256": "5a17db47e0a60e165be584402178f975f5c2cdd3eba78f14aff064fdffbf6fb6",
+      "result": {
+        "municipality": "Campo Verde",
+        "code": "5102678",
+        "indicator": "escolas_ef",
+        "indicator_id": 5950,
+        "unit": "escolas",
+        "years": [
+          {
+            "year": 2022,
+            "value": 19
+          },
+          {
+            "year": 2025,
+            "value": 22
+          }
+        ],
+        "source_scope": "Censo Escolar agregado via IBGE; sem recorte exclusivo da rede municipal",
+        "coverage_complete": false
+      }
+    },
+    {
+      "tool": "ibge_inep_serie_municipal",
+      "source": "https://servicodados.ibge.gov.br/api/v1/pesquisas/indicadores/5908/resultados/5107008",
+      "observed_at": "2026-12-24T13:26:46.182Z",
+      "http_status": 200,
+      "reported_sha256": "6fe176f0eddbe7ed8fcd60b787ec7ee2a9aec5024e0bc07c7c26a3a79c6bc7fc",
+      "result": {
+        "municipality": "Poxoréu",
+        "code": "5107008",
+        "indicator": "matriculas_ef",
+        "indicator_id": 5908,
+        "unit": "matrículas",
+        "years": [
+          {
+            "year": 2022,
+            "value": 2444
+          },
+          {
+            "year": 2025,
+            "value": 2646
+          }
+        ],
+        "source_scope": "Censo Escolar agregado via IBGE; sem recorte exclusivo da rede municipal",
+        "coverage_complete": false
+      }
+    },
+    {
+      "tool": "ibge_inep_serie_municipal",
+      "source": "https://servicodados.ibge.gov.br/api/v1/pesquisas/indicadores/5929/resultados/5107008",
+      "observed_at": "2026-12-24T13:26:46.058Z",
+      "http_status": 200,
+      "reported_sha256": "a3c9ef939e92c58df6345ee119ecfbd6bf1bed9da3dc6e9b65e01e404fb2d6cc",
+      "result": {
+        "municipality": "Poxoréu",
+        "code": "5107008",
+        "indicator": "docentes_ef",
+        "indicator_id": 5929,
+        "unit": "docentes",
+        "years": [
+          {
+            "year": 2022,
+            "value": 161
+          },
+          {
+            "year": 2025,
+            "value": 169
+          }
+        ],
+        "source_scope": "Censo Escolar agregado via IBGE; sem recorte exclusivo da rede municipal",
+        "coverage_complete": false
+      }
+    },
+    {
+      "tool": "ibge_inep_serie_municipal",
+      "source": "https://servicodados.ibge.gov.br/api/v1/pesquisas/indicadores/5950/resultados/5107008",
+      "observed_at": "2026-12-24T13:26:46.056Z",
+      "http_status": 200,
+      "reported_sha256": "0126af85901ca2142bbc0cb9ae6be5aaf35864e456b9e0714db4d237461695e1",
+      "result": {
+        "municipality": "Poxoréu",
+        "code": "5107008",
+        "indicator": "escolas_ef",
+        "indicator_id": 5950,
+        "unit": "escolas",
+        "years": [
+          {
+            "year": 2022,
+            "value": 17
+          },
+          {
+            "year": 2025,
+            "value": 16
+          }
+        ],
+        "source_scope": "Censo Escolar agregado via IBGE; sem recorte exclusivo da rede municipal",
+        "coverage_complete": false
+      }
+    }
+  ],
+  "limitations": [
+    "Recorte 2022 e 2025 de série 2008–2025; não é série integral",
+    "Hashes upstream reportados pela ferramenta, não recalculados",
+    "Não prova autoria permanente, entrega nem aprendizagem de Micélio",
+    "Sem inferência de tamanho de turma, causalidade ou cobertura de infraestrutura"
+  ]
+}
