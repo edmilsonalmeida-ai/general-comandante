@@ -13,6 +13,8 @@ from core.colony_postgres_broker import Broker
 
 REF = re.compile(r"sha256:([0-9a-f]{64})", re.ASCII)
 MAX_BYTES = 1024 * 1024
+MAX_ROWS = 64
+MAX_TOTAL_BYTES = 4 * MAX_BYTES
 
 
 @dataclass(frozen=True)
@@ -52,7 +54,11 @@ def read_content(broker, signed_request, authorize, lookup):
     if action not in ("read_messages", "read_memory"):
         raise PermissionError("Read action required")
     result = broker._execute(parameter)
+    if len(result["data"]) > MAX_ROWS:
+        raise PermissionError("Content batch too large")
     resolved = []
+    scopes = []
+    total = 0
     for row in result["data"]:
         if action == "read_messages":
             subject, ref = row["message_id"], row["payload"]["ref"]
@@ -60,5 +66,12 @@ def read_content(broker, signed_request, authorize, lookup):
             subject, ref = row[0], row[2]["ref"]
         scope = ContentScope(parameter["actor"], parameter["session"],
                              parameter["generation"], action, subject, ref)
-        resolved.append((row, resolve_content(scope, authorize, lookup)))
+        value = resolve_content(scope, authorize, lookup)
+        total += len(value)
+        if total > MAX_TOTAL_BYTES:
+            raise PermissionError("Content batch too large")
+        scopes.append(scope)
+        resolved.append((row, value))
+    if any(authorize(scope) is not True for scope in scopes):
+        raise PermissionError("Content resolution denied")
     return {"reference_receipt": result["receipt"], "resolved": resolved}
