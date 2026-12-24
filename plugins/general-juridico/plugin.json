@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "general-juridico",
-  "version": "0.1.0",
-  "description": "Conta registros por classe e mês no TJMT e localiza páginas de um PDF da IOMAT. Exige chave pública do CNJ e Poppler, respectivamente.",
+  "version": "0.2.0",
+  "description": "Localiza e confere catálogos da IOMAT e edições por dia. DataJud desabilitado.",
   "extensions": {
     "com.openai": {
       "interface": {

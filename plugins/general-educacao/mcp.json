@@ -7,8 +7,7 @@
       "args": [
         "mcp",
         "--grupo",
-        "educacao",
-        "--incluir-inep"
+        "educacao"
       ]
     }
   }

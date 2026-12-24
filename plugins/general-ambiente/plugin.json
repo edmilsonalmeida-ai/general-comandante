@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "general-ambiente",
-  "version": "0.1.0",
-  "description": "Consulta cobertura da terra no ponto e metadados de cenas de satélite no recorte.",
+  "version": "0.2.0",
+  "description": "Localiza e valida catálogos locais da Coleção 11 do MapBiomas e de PRODES e DETER do INPE.",
   "extensions": {
     "com.openai": {
       "interface": {

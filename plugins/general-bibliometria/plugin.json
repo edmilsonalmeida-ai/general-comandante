@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "general-bibliometria",
-  "version": "0.1.0",
-  "description": "Busca obras por tema, agrupa por DOI e preserva as citações de cada índice.",
+  "version": "0.2.0",
+  "description": "Normaliza um DOI e compara metadados locais de Crossref e OpenAlex, sem consumir cotas.",
   "extensions": {
     "com.openai": {
       "interface": {

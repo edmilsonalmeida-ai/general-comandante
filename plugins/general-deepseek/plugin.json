@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "general-deepseek",
-  "version": "0.1.0",
-  "description": "Prepara os dois desafios sintéticos e confere respostas JSON. Não dispara chamadas pagas.",
+  "version": "0.2.0",
+  "description": "Prepara e pontua o piloto sintético de 14 itens do DeepSeek. Sem envio ou faturamento.",
   "extensions": {
     "com.openai": {
       "interface": {

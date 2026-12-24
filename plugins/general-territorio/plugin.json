@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "general-territorio",
-  "version": "0.1.0",
-  "description": "Identifica municípios e consulta população, área e densidade do Censo 2022 pelo código IBGE.",
+  "version": "0.2.0",
+  "description": "IBGE Localidades e população do Censo 2022 na tabela 4714 do SIDRA. Rede desativada até permissão específica do host.",
   "extensions": {
     "com.openai": {
       "interface": {

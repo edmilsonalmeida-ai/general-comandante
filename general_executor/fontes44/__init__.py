@@ -1,3 +1,3 @@
-"""Sete conectores de leitura para uso local no GENERAL LAB."""
+"""Ferramentas locais de pesquisa para o GENERAL."""
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"

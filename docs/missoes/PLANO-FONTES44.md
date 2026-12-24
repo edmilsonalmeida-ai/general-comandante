@@ -6,7 +6,7 @@ Missão [#44](https://github.com/edmilsonalmeida-ai/general-comandante/issues/44
 
 | Ordem | Responsável pela função | Entrega verificável |
 | --- | --- | --- |
-| 1 | Micélio | Identificar trabalho anterior, fontes e exercício reproduzível. Conservar o adaptador Firecrawl do PR #46 e os requisitos de identidade da #35. |
+| 1 | Micélio | Identificar trabalho anterior, fontes e exercício reproduzível. Consultar a experiência da #46 e os requisitos de identidade da #35. O experimento da #46 foi encerrado sem integração. |
 | 2 | Ciências e Engenharia | Conferir endpoints, cobertura, termos e formatos diretamente nas fontes. Uma falha em uma fonte deve permitir usar as demais. |
 | 3 | Cérebro | Preparar um lote sintético para GPT e DeepSeek com controle e contraprova em cada grupo. Validar o avaliador antes de definir a arquitetura. |
 | 4 | Engenharia | Implementar operações com argumentos restritos e registrar origem, data, recorte, versão, digest e limites. Testar falhas, respostas vazias e reinício. |

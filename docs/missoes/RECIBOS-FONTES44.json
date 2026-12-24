@@ -1,7 +1,7 @@
 {
   "versao": 1,
   "coleta_utc": "2026-12-22",
-  "escopo": "Evidências locais de execução em LAB. Sem conteúdo integral, sem chaves. SHA-256 para integridade, sem atestado de identidade.",
+  "escopo": "Piloto histórico 0.1.0. Excluído DataJud. Estes recibos locais não descrevem as ferramentas ou autorizações da versão 0.2.0.",
   "consultas": {
     "ibge_municipio": {
       "argumentos": {
@@ -1408,37 +1408,6 @@
         "status": "OK",
         "fim_utc": "2026-12-22T23:03:46.742903+00:00",
         "recibo_sha256": "025582e388001a96103bbc17ef0088d175d9043b6bb054b54bbf01102eb20b72"
-      }
-    },
-    "datajud_tjmt": {
-      "argumentos": {
-        "classe": 7,
-        "ano": 2025,
-        "mes": 1
-      },
-      "recibo": {
-        "missao": "GENERAL-DADOS-PESQUISA-001",
-        "versao": "0.1.0",
-        "operacao": "datajud_tjmt",
-        "utc": "2026-12-22T23:04:00.770730+00:00",
-        "fontes": [
-          {
-            "origem": "https://api-publica.datajud.cnj.jus.br/api_publica_tjmt/_search",
-            "metodo": "POST",
-            "consulta_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
-            "utc": "2026-12-22T23:04:00.771276+00:00",
-            "http": 200,
-            "corpo_sha256": "851684440537c0ed25cca758ecf85edbc1cde3428db0ddc14b51fa418a061755",
-            "bytes": 192,
-            "sha256": "92119df91b9d39d37d3c724c9ea00492067904445258b3d082fb15a8db9298cb"
-          }
-        ],
-        "custo_usd": null,
-        "entrada_sha256": "e9100083dfaa9f7d42b2e74fdc4ba1ed44bed3fd580ace7e6b2d44766f6da1a3",
-        "resultado_sha256": "9f4e0329324c23de626d063ac3cd6ed2300e2df126bad8e2546d9d7725da4ef4",
-        "status": "OK",
-        "fim_utc": "2026-12-22T23:04:30.231384+00:00",
-        "recibo_sha256": "b6c399935b896b502214a4d4c0f60ae7654f70702f75179414dc2e80742ad0da"
       }
     }
   }

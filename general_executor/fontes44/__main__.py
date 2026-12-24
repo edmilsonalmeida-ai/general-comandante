@@ -1,71 +1,53 @@
-"""python -m general_executor.fontes44 listar"""
+"""Personal local CLI, separated from the authenticated broker entry point."""
 
-import argparse
-import inspect
-import json
+import asyncio
 import sys
 
-from .base import Failure
-from .deepseek import strict
-from .servidor import GROUPS, TOOLS, catalogue, checkpoint, make_server
+from general_executor.public_get44 import Capability
+from general_executor.tools_registry44 import SafeParser
+
+from .lote import canon
+from .servidor import GROUPS, LIMIT, NAMES, catalog, load_json, safe_call, serve
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Conectores GENERAL 44. Use somente argumentos públicos."
+    parser = SafeParser(allow_abbrev=False)
+    parser.add_argument(
+        "--enable-public-get",
+        action="append",
+        choices=[c.value for c in Capability],
+        default=[],
     )
-    cmds = parser.add_subparsers(dest="acao", required=True)
-    cmds.add_parser("listar")
-    call = cmds.add_parser("consultar")
-    call.add_argument("operacao", choices=TOOLS)
-    call.add_argument(
-        "argumentos", nargs="?", default="-", help="Objeto JSON ou - para stdin"
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("listar").add_argument("--grupo", choices=GROUPS)
+    call = commands.add_parser("consultar")
+    call.add_argument("tool", choices=NAMES)
+    call.add_argument("args", nargs="?")
+    commands.add_parser("mcp", allow_abbrev=False).add_argument(
+        "--grupo", choices=GROUPS, required=True
     )
-    call.add_argument("--registro", help="Arquivo SQLite privado por projeto")
-    call.add_argument("--tarefa", help="ID único para não repetir a consulta")
-    server = cmds.add_parser("mcp")
-    server.add_argument("--grupo", action="append", choices=GROUPS)
-    server.add_argument(
-        "--incluir-inep",
-        action="store_true",
-        help="Permitir leitura de 141 MB por chamada",
-    )
-    options = parser.parse_args()
-    try:
-        if options.acao == "mcp":
-            make_server(options.grupo, options.incluir_inep).run(transport="stdio")
-            return 0
-        if options.acao == "listar":
-            result = catalogue()
-        else:
-            args = strict(
-                sys.stdin.buffer.read(128001)
-                if options.argumentos == "-"
-                else options.argumentos
+    a = parser.parse_args()
+    approved = frozenset(Capability(c) for c in a.enable_public_get)
+    if a.command == "mcp":
+        if approved and a.grupo != "territorio":
+            parser.error("invalid_policy")
+        asyncio.run(serve(a.grupo, approved))
+        return 0
+    if a.command == "listar":
+        result = {"ok": True, "tools": catalog(a.grupo)}
+    else:
+        try:
+            args = load_json(
+                a.args
+                if a.args is not None
+                else sys.stdin.buffer.read(LIMIT + 1).decode("utf-8")
             )
-            if not isinstance(args, dict):
-                raise ValueError
-            fn = TOOLS[options.operacao]
-            inspect.signature(fn).bind(**args)
-            if bool(options.registro) != bool(options.tarefa):
-                parser.error("Use --registro e --tarefa juntos.")
-            result = (
-                checkpoint(options.registro, options.tarefa, options.operacao, args)
-                if options.registro
-                else fn(**args)
-            )
-    except ModuleNotFoundError:
-        parser.error("Para MCP instale requirements-fontes44.txt.")
-    except Failure as exc:
-        result = {"status": "INCONCLUSIVO", "motivo": str(exc)}
-    except (ValueError, TypeError, RecursionError):
-        result = {
-            "status": "INCONCLUSIVO",
-            "motivo": "argumentos_ou_registro_invalidos",
-        }
-    print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
-    return 0 if result.get("status", "OK") == "OK" else 2
+            result = safe_call(a.tool, args, approved=approved)
+        except (ValueError, TypeError, RecursionError, OverflowError):
+            result = {"ok": False, "error": "invalid_arguments"}
+    sys.stdout.buffer.write(canon(result) + b"\n")
+    return 0 if result["ok"] else 2
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main())
