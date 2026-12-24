@@ -45,29 +45,63 @@ def classify(row,stage=None):
     if not okstr(ident,IDENT): raise ValueError("identity")
     return ("deepseek",ident)
 
+STAGE_NAMES=("norma","questionamento","calculo","contestacao","sintese")
+STAGE_DECISIONS=("delimita","questiona","calcula_sem_valor","contesta","nao_demonstrado")
+
+def validate_stage(stage):
+    if type(stage)!=tuple or len(stage)!=6:
+        raise ValueError("stage_shape")
+    mission,n,digest,transport,state,raw=stage
+    if mission!=L or type(n)!=int or not 0<=n<=4 or not okstr(digest,HEX) or state!="complete":
+        raise ValueError("stage_identity")
+    expected="deepseek" if n in (1,3) else "codex"
+    if transport!=expected: raise ValueError("stage_transport")
+    d=read(raw)
+    if type(d)!=dict or set(d)!=L4_FIELDS or d["transport"]!=expected or d["etapa"]!=STAGE_NAMES[n] or d["prompt_sha256"]!=digest or not okstr(d["id"],IDENT):
+        raise ValueError("stage_receipt")
+    i,o=d["input_tokens"],d["output_tokens"]
+    if type(i)!=int or type(o)!=int or not 1<=i<=1048576 or not 1<=o<=1048576:
+        raise ValueError("stage_tokens")
+    if expected=="codex":
+        if d["model"]!="codex_chatgpt_login" or type(d["cost_micro_usd"])!=int or d["cost_micro_usd"]!=0:
+            raise ValueError("stage_codex")
+    elif type(d["model"])!=str or d["model"] not in MODELS or o>384 or type(d["cost_micro_usd"])!=int or d["cost_micro_usd"]!=(3*i+12*o+9)//10:
+        raise ValueError("stage_deepseek")
+    a=d["answer"]
+    if type(a)!=dict or set(a)!={"etapa","referencia_anterior","decisao","argumento","pergunta"} or any(type(v)!=str for v in a.values()) or (a["etapa"],a["referencia_anterior"],a["decisao"])!=(STAGE_NAMES[n],STAGE_NAMES[n-1] if n else "inicio",STAGE_DECISIONS[n]):
+        raise ValueError("stage_answer")
+    arg,q=a["argumento"].strip(),a["pergunta"].strip()
+    if not 20<=len(arg)<=640 or (not 8<=len(q)<=240 or not q.endswith("?") if n<4 else q.lower()!="nenhuma") or re.search(r"https?://|sk-[A-Za-z0-9_-]{10,}",arg+" "+q):
+        raise ValueError("stage_content")
+    if n==2 and not all(k in arg for k in ("01/05/2025","10/06/2025")):
+        raise ValueError("stage_calculo")
+    return d["id"]
+
 def audit_snapshot(rows, stages):
     """Aggregate bounded in-memory rows from one external read-only snapshot.
 
     Unknown schemas, money inconsistencies, duplicate ids, or missing legacy
     records deny structural consistency; no output contains raw receipt data.
-    No claim is made that supplied rows are complete or authentic.
+    Requires the five historic L4 stages, and exact links for the two paid\n    stages. No claim is made that supplied rows are complete or authentic.
     """
     report=dict(valid_settled=0,valid_holds=0,settled_micro_usd=0,
                 reserved_micro_usd=0,invalid_rows=0,unclassified_receipts=0,
-                duplicate_local_ids=0,duplicate_provider_ids=0,duplicate_stages=0,
+                duplicate_local_ids=0,duplicate_provider_ids=0,duplicate_stages=0,invalid_stages=0,duplicate_stage_receipt_ids=0,
                 live_authorized=False,provider_billing_reconciled=False,
                 provider_calls=0,source_authenticated=False)
     if type(rows) not in (list,tuple) or type(stages) not in (list,tuple) or len(rows)>10000 or len(stages)>10000:
         return {**report,"status":"invalid_input","internal_snapshot_consistent":False,
                 "arithmetic_remaining_micro_usd":None}
-    stage_index={}
+    stage_index={}; stage_receipts=set()
     for stage in stages:
-        if type(stage)!=tuple or len(stage)!=6 or type(stage[0])!=str or type(stage[1])!=int:
-            report["invalid_rows"]+=1
+        try: ident=validate_stage(stage)
+        except (ValueError,TypeError,RecursionError):
+            report["invalid_stages"]+=1
             continue
         key=stage[:2]
         if key in stage_index: report["duplicate_stages"]+=1
-        stage_index[key]=stage
+        if ident in stage_receipts: report["duplicate_stage_receipt_ids"]+=1
+        stage_receipts.add(ident); stage_index[key]=stage
     local_ids=set(); classified_ids=set(); provider_ids=set()
     for row in rows:
         if type(row)!=tuple or len(row)!=4:
@@ -98,7 +132,10 @@ def audit_snapshot(rows, stages):
         provider_ids.add(provider); classified_ids.add(local)
     exposure=report["settled_micro_usd"]+report["reserved_micro_usd"]
     missing={M,L+":1",L+":3"}-classified_ids
-    consistent=(not missing and not any(report[k] for k in ("invalid_rows","unclassified_receipts","duplicate_local_ids","duplicate_provider_ids","duplicate_stages")) and exposure<=2000000)
+    missing_stages={(L,n) for n in range(5)}-stage_index.keys()
+    orphan_paid_stages=sum((L,n) in stage_index and L+":"+str(n) not in classified_ids for n in (1,3))
+    report.update(missing_stages=len(missing_stages),orphan_paid_stages=orphan_paid_stages)
+    consistent=(not missing and not missing_stages and not any(report[k] for k in ("invalid_rows","unclassified_receipts","duplicate_local_ids","duplicate_provider_ids","duplicate_stages","invalid_stages","duplicate_stage_receipt_ids","orphan_paid_stages")) and exposure<=2000000)
     return {**report, "status":"supplied_snapshot_only","total_rows":len(rows),
             "missing_legacy_rows":len(missing),"known_exposure_micro_usd":exposure,
             "cap_exceeded":exposure>2000000,"internal_snapshot_consistent":consistent,
