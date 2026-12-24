@@ -13,72 +13,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Verify client TLS and exact restricted host predicates (read only)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify client TLS using native libpq and restricted host predicates (read only)
         shell: bash
         env:
           PGHOST: ${{ secrets.GENERAL_LAB_PGHOST }}
           PGPASSWORD: ${{ secrets.GENERAL_LAB_HOST_PASSWORD }}
-          PGUSER: general35_host
-          PGDATABASE: general_lab
-          PGPORT: '5432'
-          PGSSLMODE: verify-full
-          PGSSLROOTCERT: /etc/ssl/certs/ca-certificates.crt
-          PGCONNECT_TIMEOUT: '10'
-          PGGSSENCMODE: disable
-          LC_ALL: C
-          PGOPTIONS: '-c default_transaction_read_only=on'
         run: |
           set -eu
-          unset PGSERVICE PGSERVICEFILE PGHOSTADDR
-          if [[ ! "$PGHOST" =~ ^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*\.neon\.tech$ ]] || [[ -z "$PGPASSWORD" ]]; then
-            echo 'HOST_GATE: configuration unavailable'; exit 1
-          fi
-          test -x /usr/bin/psql && test -r "$PGSSLROOTCERT"
-          if ! report=$(/usr/bin/psql -X -w -qAt -v ON_ERROR_STOP=1 2>/dev/null <<'SQL'
-          \conninfo
-          SELECT json_build_object(
-            'role_matches',current_user='general35_host',
-            'session_matches',session_user='general35_host',
-            'database_matches',current_database()='general_lab',
-            'transaction_read_only',current_setting('transaction_read_only')='on',
-            'default_read_only',current_setting('default_transaction_read_only')='on',
-            'login_restricted',EXISTS(SELECT 1 FROM pg_roles WHERE rolname=current_user AND rolcanlogin AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolreplication AND NOT rolinherit),
-            'backend_ssl_row',EXISTS(SELECT 1 FROM pg_stat_ssl WHERE pid=pg_backend_pid()),
-            'backend_ssl',EXISTS(SELECT 1 FROM pg_stat_ssl WHERE pid=pg_backend_pid() AND ssl)
-          );
-          SQL
-          ); then
-            echo 'HOST_GATE: connection or query failed (details suppressed)'; exit 1
-          fi
-          if [[ "$PGHOST" == *-pooler.* ]]; then export LAB_POOLER_FLAG=true; else export LAB_POOLER_FLAG=false; fi
-          export LAB_SAFE_REPORT="$report"
-          python3 - <<'PY'
-          import os,json,re,sys
-          keys={'role_matches','session_matches','database_matches','transaction_read_only','default_read_only','login_restricted','backend_ssl_row','backend_ssl'}
-          # psql's \conninfo and SQL SELECT are from the same client invocation.
-          # Never print raw stdout: \conninfo contains connection identifiers.
-          lines=os.environ['LAB_SAFE_REPORT'].splitlines()
-          tls=re.compile(r'^SSL connection \(protocol: TLSv1\.[23], cipher: [A-Za-z0-9_-]+(?:, [A-Za-z0-9 _-]+: [^()\r\n]+)*\)$')
-          tls_lines=[x for x in lines if x.startswith('SSL connection')]
-          json_lines=[x for x in lines if x.startswith('{')]
-          if len(tls_lines)!=1 or not tls.fullmatch(tls_lines[0]) or len(json_lines)!=1:
-              print('HOST_GATE: missing or ambiguous client TLS evidence');sys.exit(1)
-          def unique_pairs(pairs):
-              answer={}
-              for key,value in pairs:
-                  if key in answer: raise ValueError('duplicate key')
-                  answer[key]=value
-              return answer
-          try:
-              result=json.loads(json_lines[0],object_pairs_hook=unique_pairs)
-          except (ValueError,TypeError):
-              print('HOST_GATE: unexpected diagnostic shape');sys.exit(1)
-          if type(result) is not dict or set(result)!=keys or any(type(x) is not bool for x in result.values()):
-              print('HOST_GATE: unexpected diagnostic shape');sys.exit(1)
-          result.update({'client_tls_confirmed':True,'libpq_verify_full_connection_succeeded':True,'endpoint_pooler_name':os.environ['LAB_POOLER_FLAG']=='true','provider_calls':0,'binding_proven':False})
-          print(json.dumps(result,sort_keys=True))
-          # Neon terminates external TLS at the proxy, even for direct endpoints:
-          # https://neon.com/docs/connect/connect-securely#check-that-a-connection-is-encrypted
-          # Preserve backend_ssl for diagnostics, not as the client TLS predicate.
-          sys.exit(0 if all(result[k] for k in ('role_matches','session_matches','database_matches','transaction_read_only','default_read_only','login_restricted','backend_ssl_row','client_tls_confirmed','libpq_verify_full_connection_succeeded')) else 1)
-          PY
+          # Explicit verify-full and all connection parameters are in the audited module.
+          # Suppress library notices; emit only fixed failure reasons or sanitized booleans.
+          python3 -I core/general35_client_tls.py 2>/dev/null
