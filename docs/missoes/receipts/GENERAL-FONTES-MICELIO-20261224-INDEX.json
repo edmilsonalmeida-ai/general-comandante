@@ -1,0 +1,48 @@
+{
+  "schema": "general.fontes.recovery.index.v1",
+  "scope": "GENERAL_LAB_ONLY",
+  "source_commit": "f880e3820a65d76f9c495e6caa6b2337e22c2cd7",
+  "classification": "HOST_RECONCILIATION_PENDING",
+  "historical_identity_bound": false,
+  "delivery_verified": false,
+  "learning_verified": false,
+  "independent_review": false,
+  "entries": [
+    {
+      "mission_id": "GENERAL-FONTES-MICELIO-20261224-C2",
+      "path": "docs/missoes/receipts/GENERAL-FONTES-MICELIO-20261224-C2.json",
+      "git_blob": "808bd8c4f6eb05a2d6497fb851b2e766f921b34f",
+      "sha256": "ba3b6e190c4716b8f1950792451959f9f37f37db08000835ff8a793cb5ede174",
+      "observation_count": 5,
+      "postgres_state": "NEEDS_RECONCILIATION",
+      "content_match_observed": true
+    },
+    {
+      "mission_id": "GENERAL-FONTES-MICELIO-20261224-C3",
+      "path": "docs/missoes/receipts/GENERAL-FONTES-MICELIO-20261224-C3.json",
+      "git_blob": "06a2edbebe8664ee128b7a47f0812b0a12c60871",
+      "sha256": "4454a59124da6fd2369c4a986fec70636c640995062fc3032eac6e03b56bfec9",
+      "observation_count": 5,
+      "postgres_state": "NEEDS_RECONCILIATION",
+      "content_match_observed": true
+    },
+    {
+      "mission_id": "GENERAL-FONTES-MICELIO-20261224-C4",
+      "path": "docs/missoes/receipts/GENERAL-FONTES-MICELIO-20261224-C4.json",
+      "git_blob": "1f75a703b4fccd8337ec10e24a5b2fdd7f43f7f1",
+      "sha256": "28a8f176eb91402825869dcd12f838c16afd191d7e15a89ac61ca8aa38720236",
+      "observation_count": 6,
+      "postgres_state": "NEEDS_RECONCILIATION",
+      "content_match_observed": true
+    },
+    {
+      "mission_id": "GENERAL-FONTES-MICELIO-20261224-C5",
+      "path": "docs/missoes/receipts/GENERAL-FONTES-MICELIO-20261224-C5.json",
+      "git_blob": "d055a943f905da44b7168592eb42c01e3bc13fa1",
+      "sha256": "10b7f99dce58151e896f2d98ccf5b2827553d19b7e77994054b8e363d2070d2a",
+      "observation_count": 3,
+      "postgres_state": "NEEDS_RECONCILIATION",
+      "content_match_observed": true
+    }
+  ]
+}
