@@ -1,0 +1,155 @@
+name: GENERAL LAB provision WSL pair once
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: general35-local-readiness
+  cancel-in-progress: false
+jobs:
+  provision:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner && github.run_attempt == '1'
+    environment: lab
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 9
+    steps:
+      - name: Create isolated candidates once and verify separate signers locally
+        shell: python.exe -I -B -S {0}
+        run: |
+          import ast
+          import concurrent.futures
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import subprocess
+          import urllib.request
+
+          RELEASE = "728e50133983d2a290a8a63b92f62214a6fbaef9"
+          REPO = "edmilsonalmeida-ai/general-comandante"
+          SOURCE_PIN = "11f48b365af0c70f1ab0310da57435b9c70e12204774a9a91876a09bf3279fdd"
+          INSTALL_PIN = "7a52d7746e02f09424c7e113887ed4c34ca0fbe3c7dd0ded84d65a130b19a915"
+          BUNDLE_PIN = "346746b1216e63ba629cc68dba0e987bf4bcea961587aa678ca33d579a28c637"
+
+          def check(value):
+              if not value:
+                  raise RuntimeError("precondition")
+
+          class Direct(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  raise ValueError("redirect")
+
+          def read_public(path):
+              url = "https://raw.githubusercontent.com/" + REPO + "/" + RELEASE + "/" + path
+              client = urllib.request.build_opener(urllib.request.ProxyHandler({}), Direct())
+              with client.open(url, timeout=20) as response:
+                  check(response.status == 200 and response.geturl() == url)
+                  raw = response.read(65537)
+              check(0 < len(raw) <= 65536)
+              return raw
+
+          def package():
+              code = read_public("scripts/general35_pair_local.py")
+              index = read_public("scripts/general35_pair_source.py")
+              check(hashlib.sha256(code).hexdigest() == INSTALL_PIN)
+              check(hashlib.sha256(index).hexdigest() == SOURCE_PIN)
+              paths, = [ast.literal_eval(s.value) for s in ast.parse(index).body
+                        if isinstance(s, ast.Assign) and isinstance(s.targets[0], ast.Name)
+                        and s.targets[0].id == "PATHS"]
+              check(len(paths) == len(set(paths)) == 26)
+              with concurrent.futures.ThreadPoolExecutor(4) as pool:
+                  files = {p: data.replace(b"\r\n",b"\n").decode("utf-8")
+                           for p, data in zip(paths, pool.map(read_public,paths))}
+              data = json.dumps(files, sort_keys=True, separators=(",",":")).encode("ascii")
+              check(hashlib.sha256(data).hexdigest() == BUNDLE_PIN)
+              return code, data
+
+          VERIFY = r'''
+          def confirm_from_disk():
+              import pwd
+              require(os.geteuid() == 0 and "microsoft" in os.uname().release.lower())
+              private = BASE / "operator"
+              registry = private / "candidates.json"
+              def check(path, mode, uid, gid, folder):
+                  s = path.lstat()
+                  require(stat.S_ISDIR(s.st_mode) if folder else (stat.S_ISREG(s.st_mode) and s.st_nlink == 1))
+                  require(stat.S_IMODE(s.st_mode) == mode and s.st_uid == uid and s.st_gid == gid)
+
+              check(BASE, 0o711, 0, 0, True)
+              check(private, 0o700, 0, 0, True)
+              check(registry, 0o600, 0, 0, False)
+              require(registry.stat().st_size < 2048)
+              record = json.loads(registry.read_bytes())
+              require(record["status"] == "PENDING_HOST_REVIEW" and record["bundle"] == PIN)
+              accounts = {}
+              for role, name in ACCOUNTS.items():
+                  user = pwd.getpwnam(name)
+                  home = BASE / role
+                  uid, gid = user.pw_uid, user.pw_gid
+                  require(uid > 0 and gid > 0 and user.pw_dir == str(home))
+                  require(user.pw_shell == "/usr/sbin/nologin" and os.getgrouplist(name, gid) == [gid])
+                  check(home, 0o700, uid, gid, True)
+                  check(home / "worker35.key", 0o600, uid, gid, False)
+                  accounts[role] = (uid, gid)
+              require(len({v[0] for v in accounts.values()}) == len({v[1] for v in accounts.values()}) == 2)
+              app = BASE / "source"
+              check(app, 0o755, 0, 0, True)
+              sources = {}
+              for path in app.rglob("*"):
+                  if path.is_dir():
+                      check(path, 0o755, 0, 0, True)
+                  else:
+                      check(path, 0o444, 0, 0, False)
+                      require(path.stat().st_size < 65536)
+                      sources[path.relative_to(app).as_posix()] = path.read_bytes().decode("utf-8")
+              validated(json.dumps(sources, sort_keys=True, separators=(",", ":")).encode("ascii"))
+
+              def invoke(role, mode, nonce):
+                  require(mode == "prove")
+                  peer = "micelio" if role == "general" else "general"
+                  return command(app, BASE / role, BASE / peer, role, *accounts[role], mode, nonce)
+
+              prove(record["candidates"], invoke)
+              print("PAIR35_REOPEN_OK")
+
+          confirm_from_disk()
+          '''
+
+          def deploy():
+              expected = {"RUNNER_NAME": "GENERAL-LAB-WINDOWS", "GITHUB_ACTOR": "edmilsonalmeida-ai",
+                          "GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": REPO,
+                          "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_RUN_ATTEMPT": "1"}
+              check(all(os.environ.get(k) == v for k, v in expected.items()))
+              exe = pathlib.Path(os.environ["SystemRoot"]) / "System32" / "wsl.exe"
+              check(exe.is_file())
+              raw = subprocess.run([str(exe),"--list","--quiet"], input=b"", capture_output=True,
+                                   timeout=25, check=True).stdout
+              names = raw.decode("utf-16-le" if b"\x00" in raw else "utf-8").lstrip("\ufeff").splitlines()
+              distro = next((x for x in ("Ubuntu-24.04","Ubuntu") if x in names), None)
+              check(distro is not None)
+              code, data = package()
+              print("GENERAL35_PUBLIC_BUNDLE_VERIFIED", flush=True)
+              cmd = [str(exe), "--distribution", distro, "--cd", "/", "--user", "root",
+                     "--exec", "/usr/bin/env", "-i", "LANG=C.UTF-8", "PATH=/usr/bin:/bin",
+                     "/usr/bin/python3", "-I", "-B", "-"]
+
+              def run(body, marker):
+                  result = subprocess.run(cmd, input=code + b"\n" + body + b"\n", capture_output=True,
+                                          timeout=135, check=False)
+                  check(result.returncode == 0 and result.stdout.strip() == marker)
+
+              run(b"install(" + repr(data).encode("ascii") + b")", b"PAIR35_LOCAL_PROOF_OK")
+              print("GENERAL35_LOCAL_INSTALL_VERIFIED", flush=True)
+              run(VERIFY.encode("ascii"), b"PAIR35_REOPEN_OK")
+              print(json.dumps({"local_accounts": 2, "fresh_signers": 2, "separate_users": True,
+                                "reopened": True, "cross_signature_rejected": True, "provider_calls": 0,
+                                "registry":"PENDING_HOST_REVIEW", "binding_proven":False, "db_writes":0}))
+
+          if __name__ == "__main__":
+              try:
+                  deploy()
+              except Exception:
+                  raise SystemExit("GENERAL35_STOP_NO_RETRY") from None
