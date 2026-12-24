@@ -1,0 +1,80 @@
+name: GENERAL canonical legacy receipts - read only one shot
+on:
+  push:
+    branches: [lab/26-canonical-legacy-readback-20261224]
+    paths: ['.github/workflows/general-canonical-legacy-readback-20261224.yml']
+permissions: {}
+concurrency:
+  group: general-canonical-legacy-readback-20261224
+  cancel-in-progress: false
+jobs:
+  inventory:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante' && github.actor == 'edmilsonalmeida-ai' && github.triggering_actor == 'edmilsonalmeida-ai' && github.ref == 'refs/heads/lab/26-canonical-legacy-readback-20261224' && github.event.before == '272629e4939d2b18188cea818f352c00b0b3d721' && github.run_attempt == '1'
+    runs-on: [self-hosted, windows, x64, general-lab]
+    timeout-minutes: 3
+    steps:
+      - name: Read canonical historical receipts in one snapshot; no secrets or provider
+        shell: powershell
+        run: |
+          if ($env:RUNNER_NAME -ne 'GENERAL-LAB-WINDOWS') { exit 3 }
+          $script = @'
+          import hashlib,os,sqlite3,stat,sys,json
+          from pathlib import Path
+          from contextlib import closing
+          SOURCE="\"\"\"Pure LAB validation of supplied legacy GENERAL receipt snapshots. No I/O, provider or live gate.\"\"\"\nimport json, re\nM = \"GENERAL-ENG-001:manual-deepseek-codex25c1:v1\"\nL = \"GENERAL-ENG-001:l4-chatgpt-deepseek-v1\"\nHEX = re.compile(r\"[a-f0-9]{64}\\Z\")\nIDENT = re.compile(r\"[a-zA-Z0-9_.:-]{1,200}\\Z\")\nMODELS = {\"deepseek-flash\",\"DeepSeek-V4.1-Flash-1017\"}\nMANUAL_FIELDS = {\"mission\",\"request_sha256\",\"provider_id\",\"model\",\"input_tokens\",\"output_tokens\",\"cost_micro_usd\",\"synthetic_reply_verified\",\"followup_question\"}\nL4_FIELDS = {\"id\",\"model\",\"answer\",\"input_tokens\",\"output_tokens\",\"cost_micro_usd\",\"etapa\",\"transport\",\"prompt_sha256\"}\ndef unique(pairs):\n    result={}\n    for k,v in pairs:\n        if k in result: raise ValueError(\"duplicate\")\n        result[k]=v\n    return result\ndef read(raw):\n    if type(raw) != str or len(raw)>1048576: raise ValueError(\"size\")\n    return json.loads(raw, object_pairs_hook=unique,parse_constant=lambda _: (_ for _ in ()).throw(ValueError(\"constant\")))\ndef okstr(v,pat): return type(v) is str and bool(pat.fullmatch(v))\ndef classify(row,stage=None):\n    local_id,reserved,actual,raw=row\n    if type(local_id)!=str or type(actual)!=int or type(reserved)!=int or not 0<actual<=reserved<=2000000: raise ValueError(\"row\")\n    d=read(raw)\n    if type(d)!=dict or type(d.get(\"model\"))!=str or d[\"model\"] not in MODELS: raise ValueError(\"model\")\n    if type(d.get(\"cost_micro_usd\"))!=int or d[\"cost_micro_usd\"]!=actual: raise ValueError(\"cost\")\n    i,o=d.get(\"input_tokens\"),d.get(\"output_tokens\")\n    if type(i)!=int or type(o)!=int or not 1<=i<=1048576 or not 1<=o<=384 or actual!=(3*i+12*o+9)//10: raise ValueError(\"tariff\")\n    if local_id==M:\n        if set(d)!=MANUAL_FIELDS or d[\"mission\"]!=M or d[\"request_sha256\"]!=\"a4f5afc257d6b7cebd1207059d6b0b4805300159e4b8f81c1c3df5218854417d\" or o>128 or reserved!=(3*1048576+12*128+9)//10 or type(d[\"synthetic_reply_verified\"])!=bool: raise ValueError(\"manual\")\n        q=d[\"followup_question\"]\n        if d[\"synthetic_reply_verified\"]:\n            if type(q)!=str or not 5<=len(q)<=240 or not q.endswith(\"?\") or re.search(r\"https?://|sk-[A-Za-z0-9]{6,}\",q): raise ValueError(\"question\")\n        elif q is not None: raise ValueError(\"question\")\n        ident=d[\"provider_id\"]\n    elif local_id in (L+\":1\",L+\":3\"):\n        n=int(local_id[-1]); name={1:\"questionamento\",3:\"contestacao\"}[n]\n        if set(d)!=L4_FIELDS or d[\"etapa\"]!=name or d[\"transport\"]!=\"deepseek\" or not okstr(d[\"prompt_sha256\"],HEX) or reserved!=(3*1048576+12*384+9)//10: raise ValueError(\"l4\")\n        if type(stage)!=tuple or len(stage)!=6 or stage[:5]!=(L,n,d[\"prompt_sha256\"],\"deepseek\",\"complete\") or json.dumps(read(stage[5]),sort_keys=True,separators=(\",\",\":\"),ensure_ascii=True)!=json.dumps(d,sort_keys=True,separators=(\",\",\":\"),ensure_ascii=True): raise ValueError(\"cross-link\")\n        a=d[\"answer\"]\n        if type(a)!=dict or set(a)!={\"etapa\",\"referencia_anterior\",\"decisao\",\"argumento\",\"pergunta\"} or any(type(v)!=str for v in a.values()) or a[\"etapa\"]!=name or a[\"decisao\"]!={1:\"questiona\",3:\"contesta\"}[n] or a[\"referencia_anterior\"]!={1:\"norma\",3:\"calculo\"}[n]: raise ValueError(\"answer\")\n        arg,q=a[\"argumento\"].strip(),a[\"pergunta\"].strip()\n        if not 20<=len(arg)<=640 or not 8<=len(q)<=240 or not q.endswith(\"?\") or re.search(r\"https?://|sk-[A-Za-z0-9_-]{10,}\",arg+\" \"+q): raise ValueError(\"answer_content\")\n        ident=d[\"id\"]\n    else: raise ValueError(\"unknown\")\n    if not okstr(ident,IDENT): raise ValueError(\"identity\")\n    return (\"deepseek\",ident)\n\nSTAGE_NAMES=(\"norma\",\"questionamento\",\"calculo\",\"contestacao\",\"sintese\")\nSTAGE_DECISIONS=(\"delimita\",\"questiona\",\"calcula_sem_valor\",\"contesta\",\"nao_demonstrado\")\n\ndef validate_stage(stage):\n    if type(stage)!=tuple or len(stage)!=6:\n        raise ValueError(\"stage_shape\")\n    mission,n,digest,transport,state,raw=stage\n    if mission!=L or type(n)!=int or not 0<=n<=4 or not okstr(digest,HEX) or state!=\"complete\":\n        raise ValueError(\"stage_identity\")\n    expected=\"deepseek\" if n in (1,3) else \"codex\"\n    if transport!=expected: raise ValueError(\"stage_transport\")\n    d=read(raw)\n    if type(d)!=dict or set(d)!=L4_FIELDS or d[\"transport\"]!=expected or d[\"etapa\"]!=STAGE_NAMES[n] or d[\"prompt_sha256\"]!=digest or not okstr(d[\"id\"],IDENT):\n        raise ValueError(\"stage_receipt\")\n    i,o=d[\"input_tokens\"],d[\"output_tokens\"]\n    if type(i)!=int or type(o)!=int or not 1<=i<=1048576 or not 1<=o<=1048576:\n        raise ValueError(\"stage_tokens\")\n    if expected==\"codex\":\n        if d[\"model\"]!=\"codex_chatgpt_login\" or type(d[\"cost_micro_usd\"])!=int or d[\"cost_micro_usd\"]!=0:\n            raise ValueError(\"stage_codex\")\n    elif type(d[\"model\"])!=str or d[\"model\"] not in MODELS or o>384 or type(d[\"cost_micro_usd\"])!=int or d[\"cost_micro_usd\"]!=(3*i+12*o+9)//10:\n        raise ValueError(\"stage_deepseek\")\n    a=d[\"answer\"]\n    if type(a)!=dict or set(a)!={\"etapa\",\"referencia_anterior\",\"decisao\",\"argumento\",\"pergunta\"} or any(type(v)!=str for v in a.values()) or (a[\"etapa\"],a[\"referencia_anterior\"],a[\"decisao\"])!=(STAGE_NAMES[n],STAGE_NAMES[n-1] if n else \"inicio\",STAGE_DECISIONS[n]):\n        raise ValueError(\"stage_answer\")\n    arg,q=a[\"argumento\"].strip(),a[\"pergunta\"].strip()\n    if not 20<=len(arg)<=640 or (not 8<=len(q)<=240 or not q.endswith(\"?\") if n<4 else q.lower()!=\"nenhuma\") or re.search(r\"https?://|sk-[A-Za-z0-9_-]{10,}\",arg+\" \"+q):\n        raise ValueError(\"stage_content\")\n    if n==2 and not all(k in arg for k in (\"01/05/2025\",\"10/06/2025\")):\n        raise ValueError(\"stage_calculo\")\n    return d[\"id\"]\n\ndef audit_snapshot(rows, stages):\n    \"\"\"Aggregate bounded in-memory rows from one external read-only snapshot.\n\n    Unknown schemas, money inconsistencies, duplicate ids, or missing legacy\n    records deny structural consistency; no output contains raw receipt data.\n    Requires the five historic L4 stages, and exact links for the two paid\\n    stages. No claim is made that supplied rows are complete or authentic.\n    \"\"\"\n    report=dict(valid_settled=0,valid_holds=0,settled_micro_usd=0,\n                reserved_micro_usd=0,invalid_rows=0,unclassified_receipts=0,\n                duplicate_local_ids=0,duplicate_provider_ids=0,duplicate_stages=0,invalid_stages=0,duplicate_stage_receipt_ids=0,\n                live_authorized=False,provider_billing_reconciled=False,\n                provider_calls=0,source_authenticated=False)\n    if type(rows) not in (list,tuple) or type(stages) not in (list,tuple) or len(rows)>10000 or len(stages)>10000:\n        return {**report,\"status\":\"invalid_input\",\"internal_snapshot_consistent\":False,\n                \"arithmetic_remaining_micro_usd\":None}\n    stage_index={}; stage_receipts=set()\n    for stage in stages:\n        try: ident=validate_stage(stage)\n        except (ValueError,TypeError,RecursionError):\n            report[\"invalid_stages\"]+=1\n            continue\n        key=stage[:2]\n        if key in stage_index: report[\"duplicate_stages\"]+=1\n        if ident in stage_receipts: report[\"duplicate_stage_receipt_ids\"]+=1\n        stage_receipts.add(ident); stage_index[key]=stage\n    local_ids=set(); classified_ids=set(); provider_ids=set()\n    for row in rows:\n        if type(row)!=tuple or len(row)!=4:\n            report[\"invalid_rows\"]+=1\n            continue\n        local,reserved,actual,receipt=row\n        if not okstr(local,IDENT) or type(reserved)!=int or not 0<reserved<=2000000:\n            report[\"invalid_rows\"]+=1\n            continue\n        if local in local_ids: report[\"duplicate_local_ids\"]+=1\n        local_ids.add(local)\n        if actual is None:\n            report[\"valid_holds\"]+=1\n            report[\"reserved_micro_usd\"]+=reserved\n            if receipt is not None: report[\"invalid_rows\"]+=1\n            continue\n        if type(actual)!=int or not 0<=actual<=reserved:\n            report[\"invalid_rows\"]+=1\n            continue\n        report[\"settled_micro_usd\"]+=actual\n        report[\"valid_settled\"]+=1\n        try:\n            provider=classify(row,stage_index.get((L,int(local[-1]))) if local in (L+\":1\",L+\":3\") else None)\n        except (ValueError,TypeError,RecursionError):\n            report[\"unclassified_receipts\"]+=1\n            continue\n        if provider in provider_ids: report[\"duplicate_provider_ids\"]+=1\n        provider_ids.add(provider); classified_ids.add(local)\n    exposure=report[\"settled_micro_usd\"]+report[\"reserved_micro_usd\"]\n    missing={M,L+\":1\",L+\":3\"}-classified_ids\n    missing_stages={(L,n) for n in range(5)}-stage_index.keys()\n    orphan_paid_stages=sum((L,n) in stage_index and L+\":\"+str(n) not in classified_ids for n in (1,3))\n    report.update(missing_stages=len(missing_stages),orphan_paid_stages=orphan_paid_stages)\n    consistent=(not missing and not missing_stages and not any(report[k] for k in (\"invalid_rows\",\"unclassified_receipts\",\"duplicate_local_ids\",\"duplicate_provider_ids\",\"duplicate_stages\",\"invalid_stages\",\"duplicate_stage_receipt_ids\",\"orphan_paid_stages\")) and exposure<=2000000)\n    return {**report, \"status\":\"supplied_snapshot_only\",\"total_rows\":len(rows),\n            \"missing_legacy_rows\":len(missing),\"known_exposure_micro_usd\":exposure,\n            \"cap_exceeded\":exposure>2000000,\"internal_snapshot_consistent\":consistent,\n            \"arithmetic_remaining_micro_usd\":2000000-exposure if consistent else None}\n"
+          raw=SOURCE.encode("utf-8")
+          if hashlib.sha1(("blob "+str(len(raw))+"\0").encode()+raw).hexdigest()!="8dd7b34fd294eabe65e567bb743a8d5d0982f369":
+              raise SystemExit(3)
+          ns={}
+          exec(compile(SOURCE,"reviewed_legacy_receipts26","exec"),ns)
+          def snapshot(db):
+              db.execute("PRAGMA query_only=ON")
+              db.execute("PRAGMA trusted_schema=OFF")
+              db.execute("BEGIN")
+              rows=db.execute("SELECT name,type FROM sqlite_master WHERE name IN ('calls','config','l4_steps') ORDER BY name").fetchall()
+              if rows!=[("calls","table"),("config","table"),("l4_steps","table")]:
+                  raise ValueError("schema")
+              if db.execute("SELECT id,cap FROM config LIMIT 2").fetchall()!=[(1,2000000)]:
+                  raise ValueError("cap")
+              counts=db.execute("SELECT (SELECT COUNT(*) FROM calls),(SELECT COUNT(*) FROM l4_steps)").fetchone()
+              if any(type(n)!=int or not 0<=n<=100 for n in counts):
+                  raise ValueError("bounded")
+              if db.execute("SELECT COALESCE((SELECT SUM(length(receipt)) FROM calls),0)+COALESCE((SELECT SUM(length(receipt)) FROM l4_steps),0)").fetchone()[0]>2097152: raise ValueError("total_length")
+              if db.execute("SELECT EXISTS(SELECT 1 FROM calls WHERE length(receipt)>1048576),EXISTS(SELECT 1 FROM l4_steps WHERE length(receipt)>1048576)").fetchone()!=(0,0):
+                  raise ValueError("max_length")
+              calls=db.execute("SELECT id,reserved,actual,receipt FROM calls LIMIT 101").fetchall()
+              stages=db.execute("SELECT mission,step,digest,transport,state,receipt FROM l4_steps LIMIT 101").fetchall()
+              if (len(calls),len(stages))!=counts: raise ValueError("snapshot_counts")
+              result=ns["audit_snapshot"](calls,stages)
+              result.update(canonical_path_readonly=True,sqlite_read_transaction=True,stage_count=len(stages),config_cap_micro_usd=2000000,reviewed_module_blob="8dd7b34fd294eabe65e567bb743a8d5d0982f369")
+              return result
+          def run():
+              if os.name!="nt" or os.environ.get("RUNNER_NAME")!="GENERAL-LAB-WINDOWS":
+                  raise ValueError("runner")
+              root=Path(os.environ["LOCALAPPDATA"])
+              if not root.is_absolute(): raise ValueError("root")
+              path=root/"GENERAL"/"general-eng-001"/"shared.sqlite3"
+              for item in (root,path.parent.parent,path.parent,path):
+                  if item.is_symlink() or getattr(item.lstat(),"st_file_attributes",0)&getattr(stat,"FILE_ATTRIBUTE_REPARSE_POINT",1024):
+                      raise ValueError("unsafe")
+              if not path.is_file(): raise ValueError("not_file")
+              with closing(sqlite3.connect(path.resolve(strict=True).as_uri()+"?mode=ro",uri=True,timeout=5)) as db:
+                  return snapshot(db)
+          if __name__=="__main__":
+              try:
+                  result=run()
+                  print("GENERAL_LEGACY_RECONCILE "+json.dumps(result,sort_keys=True))
+                  raise SystemExit(0 if result["internal_snapshot_consistent"] else 2)
+              except Exception:
+                  print('GENERAL_LEGACY_RECONCILE {"status":"invalid_or_unavailable","live_authorized":false,"provider_billing_reconciled":false,"provider_calls":0}')
+                  raise SystemExit(2)
+          
+          '@
+          $output = $script | & python.exe -B -I - 2>$null
+          $status = $LASTEXITCODE
+          if ($output -is [string] -and $output -match '^GENERAL_LEGACY_RECONCILE \{[^\r\n]*\}$') {
+            Write-Output $output
+            exit $status
+          }
+          Write-Output 'GENERAL_LEGACY_RECONCILE unavailable'
+          exit 2
