@@ -38,6 +38,7 @@ class PostgreSQLTests(unittest.TestCase):
                     admin.execute((ROOT / "tests/fixtures/colony35_p0.sql").read_text())
                     admin.execute((ROOT / "sql/general35_send_message.sql").read_text())
                     admin.execute((ROOT / "sql/general35_rotation_guard.sql").read_text())
+                    admin.execute((ROOT / "sql/general35_rotation_audit.sql").read_text())
                     self.check_channel(admin, lambda: db("general35_host", application_name="test35"))
             finally:
                 pg("pg_ctl", "-D", data, "-m", "fast", "-w", "stop")
@@ -98,6 +99,9 @@ class PostgreSQLTests(unittest.TestCase):
         previous = broker
         broker, _ = fixture(connect, keys=keys, generation=2)
         enroll(2)
+        archived = admin.execute("SELECT receipt_count,receipt_digest FROM general_colony35.rotation_receipt_seal WHERE generation=1 AND next_generation=2").fetchone()
+        self.assertEqual(archived[0], admin.execute("SELECT count(*) FROM general_colony35.broker_receipt WHERE generation=1").fetchone()[0])
+        self.assertRegex(archived[1], r"^[0-9a-f]{64}$")
         with self.assertRaisesRegex(psycopg.Error, "Inactive manifest"):
             previous.execute(old)
         for actor in keys:
@@ -179,6 +183,18 @@ class PostgreSQLTests(unittest.TestCase):
                                     "Ordinary rotation blocked by pending acknowledgements"):
             enroll(3, candidate)
 
+        # Revoking the pending recipient records quarantine without ACK or replay.
+        with admin.transaction(force_rollback=True):
+            admin.execute("UPDATE general_colony35.broker_member SET revoked_at=clock_timestamp() "
+                          "WHERE generation=2 AND agent_id=%s", ("vigia",))
+            self.assertEqual(admin.execute("SELECT count(*) FROM general_colony35.revocation_quarantine "
+                         "WHERE generation=2 AND agent_id=%s AND message_id=%s", ("vigia", pending_id)).fetchone()[0], 1)
+            self.assertEqual(admin.execute("SELECT count(*) FROM general_colony35.ack WHERE message_id=%s", (pending_id,)).fetchone()[0], 0)
+        self.assertEqual(admin.execute("SELECT count(*) FROM general_colony35.revocation_quarantine").fetchone()[0], 0)
+        with self.assertRaisesRegex(psycopg.Error, "Ordinary rotation blocked by pending acknowledgements"):
+            enroll(3, candidate)
+        self.assertEqual(admin.execute("SELECT count(*) FROM general_colony35.rotation_receipt_seal WHERE generation=2").fetchone()[0], 0)
+
         # Emergency revocation must still be possible while an unrelated
         # message is awaiting acknowledgement.
         # Confirm a real waiter before releasing the revocation transaction.
@@ -202,6 +218,7 @@ class PostgreSQLTests(unittest.TestCase):
 
         run("vigia", "ack", message_id=pending_id)
         enroll(3, candidate, omit=(m,))
+        self.assertEqual(admin.execute("SELECT receipt_count FROM general_colony35.rotation_receipt_seal WHERE generation=2 AND next_generation=3").fetchone()[0], admin.execute("SELECT count(*) FROM general_colony35.broker_receipt WHERE generation=2").fetchone()[0])
         broker = candidate
         sessions["vigia"] = str(uuid4())
         run("vigia", "open")
