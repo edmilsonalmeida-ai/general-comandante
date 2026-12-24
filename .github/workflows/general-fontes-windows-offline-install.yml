@@ -1,0 +1,18 @@
+name: GENERAL Fontes Windows LAB offline installation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: general-fontes-windows-lab-install
+  cancel-in-progress: false
+jobs:
+  install:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'edmilsonalmeida-ai/general-comandante'
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 15
+    steps:
+      - name: Install pinned runtime in new user directory with no provider credential
+        shell: cmd
+        run: >-
+          python.exe -I -S -c "import os,sys,re,json,hashlib,urllib.request; from pathlib import Path; s=os.environ['GITHUB_SHA']; r=os.environ['GITHUB_RUN_ID']; a=os.environ['GITHUB_RUN_ATTEMPT']; assert re.fullmatch('[0-9a-f]{40}',s) and r.isdecimal() and a.isdecimal(); assert os.environ['GITHUB_REPOSITORY']=='edmilsonalmeida-ai/general-comandante'; base='https://raw.githubusercontent.com/edmilsonalmeida-ai/general-comandante/'+s+'/'; op=urllib.request.build_opener(urllib.request.ProxyHandler({})); m=op.open(base+'docs/missoes/FONTES44-WINDOWS-LOCK.json',timeout=30); mb=m.read(7501); m.close(); assert len(mb)==7500 and hashlib.sha256(mb).hexdigest()=='de48821f89e4cdd3c91c2b808f4e25dbfddd7b640d2cc172811468f8ad5cd4e7'; p=Path(os.environ['RUNNER_TEMP'])/('fontes44-install-lock-'+r+'-'+a+'.json'); p.open('xb').write(mb); f=op.open(base+'scripts/general_fontes_windows_install.py',timeout=30); b=f.read(8856); f.close(); assert len(b)==8855 and hashlib.sha256(b).hexdigest()=='f588b91cd6f2d8293e5e41a61fa653b9308a54ca82142d2a55e14a6ab27ed2ba'; sys.argv=['general_fontes_windows_install.py',str(p)]; exec(compile(b,sys.argv[0],'exec'),{'__name__':'__main__','__file__':sys.argv[0]})"
