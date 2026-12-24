@@ -1,0 +1,64 @@
+name: GENERAL LAB WSL pair readiness
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: general35-local-readiness
+  cancel-in-progress: false
+jobs:
+  readiness:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'edmilsonalmeida-ai/general-comandante'
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 2
+    steps:
+      - name: Check fixed Ubuntu runtime without provisioning
+        shell: python.exe -I -B -S {0}
+        run: |
+          import json, os, pathlib, subprocess
+          report = {"runner_matches": os.environ.get("RUNNER_NAME") == "GENERAL-LAB-WINDOWS",
+                    "wsl_available": False, "ubuntu_found": False, "python_ok": False,
+                    "binding_proven": False, "provider_calls": 0, "writes_requested": False}
+          probe = b"""
+          import importlib.util, json, os, pathlib, pwd, sys
+          def dedicated(name):
+              try:
+                  user = pwd.getpwnam(name)
+              except KeyError:
+                  return False
+              return user.pw_uid > 0 and user.pw_shell in ('/bin/false','/usr/sbin/nologin')
+          try:
+              from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+              crypto = hasattr(Ed25519PrivateKey, 'private_bytes_raw')
+          except Exception:
+              crypto = False
+          print(json.dumps(dict(
+              python_ok=sys.version_info >= (3,10), nonroot=os.geteuid()!=0,
+              ed25519_api=crypto, psycopg_available=importlib.util.find_spec('psycopg') is not None,
+              admin_tools=all(pathlib.Path(p).is_file() for p in ['/usr/sbin/useradd','/usr/sbin/runuser']),
+              general_account=dedicated('general35g'), micelio_account=dedicated('general35m'),
+              pair_path_present=pathlib.Path('/var/lib/general35-pair').exists()
+          )))
+          """
+          try:
+              exe = pathlib.Path(os.environ["SystemRoot"])/"System32"/"wsl.exe"
+              report["wsl_available"] = exe.is_file()
+              if report["runner_matches"] and report["wsl_available"]:
+                  def run(args, data=b""):
+                      return subprocess.run([str(exe), *args], input=data, capture_output=True,
+                                            timeout=30, check=True).stdout
+                  raw = run(["--list", "--quiet"])
+                  names = raw.decode("utf-16-le" if b"\x00" in raw else "utf-8").lstrip("\ufeff").splitlines()
+                  distro = next((n for n in ("Ubuntu-24.04", "Ubuntu") if n in names), None)
+                  report["ubuntu_found"] = distro is not None
+                  if distro:
+                      flags = json.loads(run(["--distribution", distro, "--cd", "/", "--exec",
+                                              "/usr/bin/python3", "-I", "-B", "-"], probe))
+                      allowed = {"python_ok","nonroot","ed25519_api","psycopg_available","admin_tools",
+                                 "general_account","micelio_account","pair_path_present"}
+                      if set(flags) == allowed and all(type(v) is bool for v in flags.values()):
+                          report.update(flags)
+          except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+              report["probe_failed"] = True
+          print(json.dumps(report, sort_keys=True))
+          if not report["python_ok"]:
+              raise SystemExit(1)
