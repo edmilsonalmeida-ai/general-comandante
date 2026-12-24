@@ -23,10 +23,10 @@ jobs:
           persist-credentials: false
       - name: Prepare isolated pinned runtime (no credential)
         shell: cmd
-        run: python.exe -I scripts\general_fontes_tunnel_check.py prepare
-      - name: Authenticate restricted tunnel and check readiness once
+        run: python.exe -I -S scripts\general_fontes_tunnel_check.py prepare
+      - name: Read exact tunnel metadata using restricted credential
         shell: cmd
         env:
           CONTROL_PLANE_API_KEY: ${{ secrets.CONTROL_PLANE_API_KEY }}
           CONTROL_PLANE_TUNNEL_ID: ${{ vars.CONTROL_PLANE_TUNNEL_ID }}
-        run: python.exe -I scripts\general_fontes_tunnel_check.py probe
+        run: python.exe -I -S scripts\general_fontes_tunnel_check.py probe

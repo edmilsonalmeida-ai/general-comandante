@@ -5,8 +5,6 @@ import os
 import re
 import subprocess
 import sys
-import time
-import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -32,10 +30,17 @@ def paths(base):
     return base / "tunnel-client.exe", base / "venv" / "Scripts" / "python.exe"
 
 
+def clean_env():
+    return {k:v for k,v in os.environ.items() if k.upper() in
+            {"SYSTEMROOT","WINDIR","SYSTEMDRIVE","COMSPEC","PATH","PATHEXT",
+             "TEMP","TMP","USERPROFILE","LOCALAPPDATA","APPDATA","PROGRAMDATA",
+             "HOMEDRIVE","HOMEPATH","USERNAME","NUMBER_OF_PROCESSORS"}}
+
+
 def command(args, **kwargs):
     # Never echo arguments, exceptions or subprocess output.
     return subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          timeout=kwargs.pop("timeout", 120), **kwargs)
+                          timeout=kwargs.pop("timeout", 120), env=kwargs.pop("env", clean_env()), **kwargs)
 
 
 def prepare():
@@ -72,20 +77,11 @@ def prepare():
     if command([str(python), "-m", "pip", "install", "--disable-pip-version-check",
                 str(base / "package")], timeout=180).returncode:
         raise RuntimeError("install")
-    env = dict(os.environ)
+    env = clean_env()
     env["PATH"] = str(python.parent) + os.pathsep + env.get("PATH", "")
     if command([str(python), str(source / "scripts" / "check_fontes44_mcp.py")],
                cwd=source, env=env).returncode:
         raise RuntimeError("mcp_contract")
-    # This child starts with no provider credentials and no network capabilities.
-    (base / "server.py").write_text(
-        "import os,sys\n"
-        "for k in tuple(os.environ):\n"
-        "    if k.startswith(('CONTROL_PLANE_', 'OPENAI_', 'DEEPSEEK_', 'GITHUB_TOKEN', 'GH_TOKEN')):\n"
-        "        os.environ.pop(k, None)\n"
-        "from general_executor.fontes44.__main__ import main\n"
-        "sys.argv = ['general-fontes44', 'mcp', '--grupo', 'territorio']\n"
-        "raise SystemExit(main())\n", encoding="utf-8")
     print(json.dumps({"phase":"prepare","binary_digest_verified":True,
                       "seven_mcp_servers":True,"tool_count":16,"paid_calls":0}))
 
@@ -98,62 +94,29 @@ def probe():
         raise RuntimeError("credential_missing_or_shape_invalid")
     if not re.fullmatch(r"tunnel_[0-9a-f]{32}", tunnel):
         raise RuntimeError("tunnel_id_invalid")
-    # Pass only a minimal environment, not other project credentials.
-    env = {k:v for k,v in os.environ.items() if k.upper() in
-           {"SYSTEMROOT","WINDIR","SYSTEMDRIVE","COMSPEC","PATH","PATHEXT",
-            "TEMP","TMP","USERPROFILE","LOCALAPPDATA","APPDATA","PROGRAMDATA",
-            "HOMEDRIVE","HOMEPATH","USERNAME","NUMBER_OF_PROCESSORS"}}
+    # Re-verify the official archive and selected executable before any key use.
+    archive = base / "release.zip"
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != DIGEST:
+        raise RuntimeError("release_digest")
+    with zipfile.ZipFile(archive) as release:
+        if binary.read_bytes() != release.read("tunnel-client.exe"):
+            raise RuntimeError("binary_changed")
+    # Only the official client receives the key. No MCP child or daemon is started.
+    env = clean_env()
     env[KEY] = key
-    config_dir = base / "profiles"
-    config_dir.mkdir(exist_ok=False)
-    mcp_command = f'"{python.as_posix()}" -I "{(base / "server.py").as_posix()}"'
-    if command([str(binary), "init", "--sample", "sample_mcp_stdio_local",
-                "--profile", "lab", "--profile-dir", str(config_dir),
-                "--tunnel-id", tunnel, "--mcp-command", mcp_command,
-                "--health-listen-addr", "127.0.0.1:0",
-                "--control-plane-api-key-ref", "env:" + KEY], env=env).returncode:
-        raise RuntimeError("profile_init")
-    common = ["--profile", "lab", "--profile-dir", str(config_dir)]
-    doc = command([str(binary), "doctor", *common, "--explain"], env=env, timeout=60)
-    if doc.returncode:
-        # Only the status class crosses the log boundary; raw output never does.
-        raw = doc.stdout.lower()
-        category = "auth_401" if b"401" in raw else "authorization_403" if b"403" in raw else "doctor_nonzero"
-        print(json.dumps({"phase":"doctor","exit":doc.returncode,"category":category,"paid_calls":0}))
+    result = command([str(binary), "admin", "--json", "tunnels", "get", tunnel],
+                     env=env, timeout=45)
+    if result.returncode:
+        print(json.dumps({"phase":"auth_read","exit":result.returncode,
+                          "category":"official_client_nonzero","paid_calls":0}))
         return 2
-    print(json.dumps({"phase":"doctor","pass":True,"paid_calls":0}), flush=True)
-    health = base / "health.url"
-    proc = subprocess.Popen([str(binary), "run", *common, "--health.url-file",str(health)],
-                            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    ready = False
-    try:
-        deadline = time.monotonic() + 45
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        while time.monotonic() < deadline and proc.poll() is None:
-            if health.is_file():
-                uri = urllib.parse.urlsplit(health.read_text(encoding="utf-8").strip())
-                if uri.scheme != "http" or uri.hostname != "127.0.0.1" or not uri.port:
-                    raise RuntimeError("health_not_loopback")
-                try:
-                    with opener.open(f"http://127.0.0.1:{uri.port}/readyz", timeout=2) as rsp:
-                        if rsp.status == 200:
-                            ready = True
-                            break
-                except (OSError, urllib.error.URLError):
-                    pass
-            time.sleep(1)
-        print(json.dumps({"phase":"bounded_tunnel","ready":ready,
-                          "runner":"GENERAL-LAB-WINDOWS","paid_calls":0,
-                          "persistent_service":False}), flush=True)
-        return 0 if ready else 3
-    finally:
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait(timeout=5)
+    data = json.loads(result.stdout)
+    match = (type(data) is dict and data.get("id") == tunnel
+             and data.get("name") == "GENERAL-FONTES-LAB")
+    print(json.dumps({"phase":"auth_read","tunnel_metadata_matches":match,
+                      "runner":"GENERAL-LAB-WINDOWS","paid_calls":0,
+                      "polling_started":False,"persistent_service":False}))
+    return 0 if match else 3
 
 
 if __name__ == "__main__":
