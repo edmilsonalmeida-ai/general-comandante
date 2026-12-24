@@ -1,0 +1,41 @@
+name: GENERAL executor auth preflight (offline)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [lab/executor-auth-preflight-20261224]
+    paths:
+      - "general_executor/executor_auth_preflight.py"
+      - "tests/test_executor_auth_preflight.py"
+      - ".github/workflows/general-executor-auth-preflight.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: general-executor-auth-preflight
+  cancel-in-progress: false
+
+jobs:
+  offline:
+    if: github.repository == 'edmilsonalmeida-ai/general-comandante'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unit tests (no secrets, no network providers)
+        run: |
+          set -e
+          env -u OPENAI_API_KEY -u DEEPSEEK_API_KEY -u GENERAL_DEEPSEEK_API_KEY \
+            -u CONTROL_PLANE_API_KEY -u GENERAL_PGPASSWORD \
+            python -m unittest tests.test_executor_auth_preflight -v
+      - name: Preflight diagnostic JSON
+        run: |
+          set -e
+          env -u OPENAI_API_KEY -u DEEPSEEK_API_KEY -u CONTROL_PLANE_API_KEY \
+            python -m general_executor.executor_auth_preflight
