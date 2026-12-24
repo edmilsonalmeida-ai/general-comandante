@@ -75,3 +75,35 @@ def read_content(broker, signed_request, authorize, lookup):
     if any(authorize(scope) is not True for scope in scopes):
         raise PermissionError("Content resolution denied")
     return {"reference_receipt": result["receipt"], "resolved": resolved}
+
+
+def read_private_content(broker, signed_request, store, authorize):
+    """Host-only integration; store grants and live policy are both necessary.
+
+    The host must fence changes to broker policy and final transport delivery.
+    Local SQLite serialization is not a cross-host revocation guarantee.
+    """
+    from core.colony_private_content35 import PrivateContentStore
+    if type(broker) is not Broker or type(store) is not PrivateContentStore:
+        raise PermissionError("Trusted host components required")
+    parameter = broker.prepare(signed_request)
+    action = parameter["action"]
+    if action not in ("read_messages", "read_memory"):
+        raise PermissionError("Read action required")
+    result = broker._execute(parameter)
+    rows = result["data"]
+    if len(rows) > MAX_ROWS:
+        raise PermissionError("Content batch too large")
+    scopes = []
+    for row in rows:
+        subject, ref = ((row["message_id"], row["payload"]["ref"])
+                        if action == "read_messages" else (row[0], row[2]["ref"]))
+        scopes.append(ContentScope(parameter["actor"], parameter["session"],
+                                   parameter["generation"], action, subject, ref))
+    if any(authorize(scope) is not True for scope in scopes):
+        raise PermissionError("Content resolution denied")
+    values = store.resolve_batch(scopes)
+    if any(authorize(scope) is not True for scope in scopes):
+        raise PermissionError("Content resolution denied")
+    return {"reference_receipt": result["receipt"],
+            "resolved": list(zip(rows, values))}
