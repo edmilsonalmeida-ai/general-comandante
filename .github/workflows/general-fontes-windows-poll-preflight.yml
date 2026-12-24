@@ -1,0 +1,19 @@
+name: GENERAL Fontes Windows credential-free polling preflight
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: general-fontes-tunnel-lab
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'edmilsonalmeida-ai/general-comandante'
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 4
+    steps:
+      - name: Validate installed binary and harmless isolated process (no secret)
+        shell: cmd
+        run: |
+          cd /d "%SystemRoot%\System32" || exit /b 1
+          py.exe -3.12 -I -S -c "import os,re,hashlib,urllib.request; s=os.environ['GITHUB_SHA']; assert re.fullmatch('[0-9a-f]{40}',s) and os.environ['GITHUB_REPOSITORY']=='edmilsonalmeida-ai/general-comandante'; u='https://raw.githubusercontent.com/edmilsonalmeida-ai/general-comandante/'+s+'/scripts/general_fontes_windows_poll_preflight.py'; h=urllib.request.build_opener(urllib.request.ProxyHandler({})).open(u,timeout=30); assert h.geturl()==u; b=h.read(8682); h.close(); assert len(b)==8681 and hashlib.sha256(b).hexdigest()=='9b39e767df35647b5e54f70902a2c8a2167804479e20571e69ba0ca0250adbf5'; print('PREFLIGHT_SOURCE_SHA256_PASS',flush=True); exec(compile(b,'general_fontes_windows_poll_preflight.py','exec'),{'__name__':'__main__','__file__':'general_fontes_windows_poll_preflight.py'})"
