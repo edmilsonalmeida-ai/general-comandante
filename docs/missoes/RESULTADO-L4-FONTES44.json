@@ -1,0 +1,73 @@
+{
+  "data": "2026-12-22",
+  "alcance": "Interpretação LAB. Sessão GPT separada e duas rodadas DeepSeek Chat. Uso Free, sem despacho da API. Versão do modelo web e recibo de API indisponíveis.",
+  "etapas": [
+    {
+      "origem": "GPT sessao local",
+      "acertos": 14,
+      "total": 14,
+      "divergencias": [],
+      "sha256_lote": "8bd505e328b00bf1d77c51141d5079c93fbde032002838164e195e067dea5f7e",
+      "sha256_gabarito": "b46014549c2c70fe57091d5534ea5e27bebc765fdb064f8319284d83f94c8af3",
+      "sha256_resposta": "d2c92fabac459efa55be064d48209d2b28ae6b4c19d91cad484da012448757b9",
+      "desafio": null,
+      "homologado": false,
+      "escopo": "Pontuação textual. Exige revisão das razões e prova de origem."
+    },
+    {
+      "origem": "DeepSeek Chat",
+      "acertos": 14,
+      "total": 14,
+      "divergencias": [],
+      "sha256_lote": "8bd505e328b00bf1d77c51141d5079c93fbde032002838164e195e067dea5f7e",
+      "sha256_gabarito": "b46014549c2c70fe57091d5534ea5e27bebc765fdb064f8319284d83f94c8af3",
+      "sha256_resposta": "d6465cb0bcb0e2180f5e8fda804b0438b433305050a80152bc81747374940df3",
+      "desafio": null,
+      "homologado": false,
+      "escopo": "Pontuação textual. Exige revisão das razões e prova de origem."
+    },
+    {
+      "origem": "DeepSeek Chat com contestação",
+      "acertos": 14,
+      "total": 14,
+      "divergencias": [],
+      "sha256_lote": "8bd505e328b00bf1d77c51141d5079c93fbde032002838164e195e067dea5f7e",
+      "sha256_gabarito": "b46014549c2c70fe57091d5534ea5e27bebc765fdb064f8319284d83f94c8af3",
+      "sha256_resposta": "d236841487e37ba18819939141f3e4d763bdc43b36de2ed6a6fe56e49dc86834",
+      "desafio": "ambiente",
+      "homologado": false,
+      "escopo": "Pontuação textual. Exige revisão das razões e prova de origem."
+    }
+  ],
+  "decisoes_coincidentes": {
+    "K2": "SIM",
+    "Q8": "NAO",
+    "V5": "SIM",
+    "H7": "NAO",
+    "M3": "NAO",
+    "Z4": "SIM",
+    "A6": "NAO",
+    "P9": "SIM",
+    "D4": "NAO",
+    "B2": "SIM",
+    "C7": "NAO",
+    "R3": "SIM",
+    "T6": "NAO",
+    "F8": "SIM"
+  },
+  "tokens_chat_deepseek": [
+    {
+      "input_cache_miss": 694,
+      "output": 394,
+      "equivalente_usd": "0.000340500"
+    },
+    {
+      "input_cache_miss": 762,
+      "input_cache_hit": 1024,
+      "output": 460,
+      "equivalente_usd": "0.000393372"
+    }
+  ],
+  "parecer_final": "O revisor manteve as decisões. Medir superfície exige dados espaciais por classe, perímetro de estudo, resolução, projeção, ano, coleção e agregação verificável. A operação pontual fica restrita a classes ao longo do tempo.",
+  "limitacao": "Respostas da interface conferidas manualmente e transcritas localmente para pontuação. Hash não autentica identidade. A amostra não mede a confiabilidade geral dos modelos nem o funcionamento dos conectores."
+}

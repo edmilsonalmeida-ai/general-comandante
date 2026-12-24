@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "general-territorio",
+  "version": "0.2.0",
+  "description": "IBGE Localidades e população do Censo 2022 na tabela 4714 do SIDRA. Rede desativada até permissão específica do host.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "IBGE e SIDRA",
+        "shortDescription": "IBGE e SIDRA para o GENERAL"
+      }
+    }
+  }
+}

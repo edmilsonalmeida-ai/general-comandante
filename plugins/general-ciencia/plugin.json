@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "general-ciencia",
+  "version": "0.2.0",
+  "description": "Localiza fontes CAPES e SciELO e confere seus metadados em JSON local.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "SciELO e CAPES",
+        "shortDescription": "SciELO e CAPES para o GENERAL"
+      }
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "general-juridico",
+  "version": "0.2.0",
+  "description": "Localiza e confere catálogos da IOMAT e edições por dia. DataJud desabilitado.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "DataJud e Diário de MT",
+        "shortDescription": "DataJud e Diário de MT para o GENERAL"
+      }
+    }
+  }
+}
