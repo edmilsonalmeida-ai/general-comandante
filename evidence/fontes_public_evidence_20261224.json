@@ -1,0 +1,137 @@
+{
+  "schema": "general-fontes-public-evidence-v1",
+  "scope": "GENERAL_LAB_ONLY",
+  "source_commit": "cf4e552a5731ca2f2597f2cb414a12fc9fe346ba",
+  "receipt_issue": "https://github.com/edmilsonalmeida-ai/general-comandante/issues/44#issuecomment-8032508149",
+  "evidence_class": "ROOT_DIRECT_PLUGIN_PUBLIC_RECEIPTS",
+  "records": [
+    {
+      "tool": "ibge_municipio",
+      "source": "https://servicodados.ibge.gov.br/api/v1/localidades/municipios/5107040",
+      "observed_at": "2026-12-24T12:11:50.074Z",
+      "http_status": 200,
+      "upstream_sha256": "20ac60bdf74600dc6a07f1f3f4e714f4fdae3bf0882423b4b2591d41d99eaf45",
+      "bytes": 478,
+      "scope": "public_metadata_only",
+      "result": {
+        "codigo": "5107040",
+        "nome": "Primavera do Leste",
+        "uf": "MT"
+      }
+    },
+    {
+      "tool": "sidra_populacao_2022",
+      "source": "https://apisidra.ibge.gov.br/values/t/4714/n6/5107040/v/93/p/2022",
+      "observed_at": "2026-12-24T12:11:50.184Z",
+      "http_status": 200,
+      "upstream_sha256": "0939d44ae5e2338322aaa72b7f686939494302eae85a8924b809fc97cb76657e",
+      "bytes": 618,
+      "scope": "public_metadata_only",
+      "result": {
+        "municipio": {
+          "codigo": "5107040",
+          "nome": "Primavera do Leste (MT)"
+        },
+        "population": 85146,
+        "unit": "Pessoas",
+        "table": 4714,
+        "variable": 93,
+        "year": 2022
+      }
+    },
+    {
+      "tool": "crossref_doi",
+      "source": "https://api.crossref.org/works/10.1590%2F0103-1104202012408",
+      "observed_at": "2026-12-24T12:11:49.977Z",
+      "http_status": 200,
+      "upstream_sha256": "651bc219b7bd53cdf5a26dec45345e72a889785ed6f2e2123cfe5c2f1d588a8f",
+      "bytes": 12123,
+      "scope": "public_metadata_only",
+      "result": {
+        "doi": "10.1590/0103-1104202012408",
+        "title": "Avaliação em saúde: dimensão processual e estrutural da saúde da criança na atenção primária",
+        "journal": "Saúde em Debate",
+        "year": 2020,
+        "fulltext_verified": false
+      }
+    },
+    {
+      "tool": "capes_catalogo",
+      "source": "https://dadosabertos.capes.gov.br/api/3/action/package_show?id=2021-a-2024-catalogo-de-teses-e-dissertacoes-brasil",
+      "observed_at": "2026-12-24T12:11:51.872Z",
+      "http_status": 200,
+      "upstream_sha256": "378363b83e7a08fb3c3595e92bb9041377540647293d43eeffc5d7703d715aef",
+      "bytes": 11975,
+      "scope": "public_metadata_only",
+      "result": {
+        "dataset_id": "dbb9b83e-7779-4b99-89d2-1ff8099f36f6",
+        "title": "[2021 a 2024] Catálogo de Teses e Dissertações - Brasil",
+        "resource_count": 10,
+        "coverage_complete": false
+      }
+    },
+    {
+      "tool": "scielo_amostra",
+      "source": "https://articlemeta.scielo.org/api/v1/article/identifiers/?issn=2179-0892&collection=scl&limit=1&from=2025-01-01&until=2025-12-31",
+      "observed_at": "2026-12-24T12:11:50.494Z",
+      "http_status": 200,
+      "upstream_sha256": "dff2f89b4d48fe69cf69af4f3c10b2867b295a3464d41d5fe0a45faf24f097fb",
+      "bytes": 544,
+      "scope": "public_metadata_only",
+      "result": {
+        "issn": "2179-0892",
+        "sample_count": 1,
+        "identifiers": [
+          {
+            "code": "S2179-08922024000300404",
+            "processing_date": "2025-01-08"
+          }
+        ],
+        "date_kind": "processing_date_not_publication_date"
+      }
+    },
+    {
+      "tool": "iomat_diarios",
+      "source": "https://api.iomat.mt.gov.br/transparencia/v1/diarios",
+      "observed_at": "2026-12-24T12:11:51.629Z",
+      "http_status": 200,
+      "upstream_sha256": "9a656d4ade7cb5981e028d18d8c7585b470d69cbc14c6128ee4d50953a25b847",
+      "bytes": 276,
+      "scope": "public_metadata_only",
+      "result": {
+        "diarios": [
+          {
+            "id": 1,
+            "nome": "Diário Oficial"
+          },
+          {
+            "id": 5,
+            "nome": "Diário da Justiça"
+          }
+        ]
+      }
+    },
+    {
+      "tool": "stj_catalogo",
+      "source": "https://dadosabertos.web.stj.jus.br/api/3/action/package_show?id=espelhos-de-acordaos-corte-especial",
+      "observed_at": "2026-12-24T12:11:51.134Z",
+      "http_status": 200,
+      "upstream_sha256": "ce3351ce578872be2a47e3bdfc68468ecc861b515bce2570d9193518d1bba92b",
+      "bytes": 43312,
+      "scope": "public_metadata_only",
+      "result": {
+        "title": "Espelhos de acórdãos - Corte Especial",
+        "resource_count": 57,
+        "case_search": false
+      }
+    }
+  ],
+  "not_claims": {
+    "historical_identity_bound": false,
+    "independent_agent_call": false,
+    "delivery_verified": false,
+    "learning_verified": false,
+    "raw_response_stored": false
+  },
+  "paid_model_calls": 0
+}
