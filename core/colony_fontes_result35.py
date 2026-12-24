@@ -12,6 +12,7 @@ from contextlib import closing
 from hashlib import sha256
 import json
 import sqlite3
+import re
 from core.colony_fontes44 import ColonyTools, reservation, TASK
 from core.colony_postgres_broker import Broker, canonical
 from general_executor.tools_registry44 import TOOLS
@@ -56,7 +57,17 @@ class PublicResultJournal:
     def _verify_envelope(task, actor, generation, name, request_sha, envelope):
         _require(type(envelope) is dict and set(envelope)=={"admission","operation","result","output_sha256","scope"},"result_shape")
         _require(envelope["operation"]==name and envelope["scope"]=="LAB_admission_only" and envelope["output_sha256"]==_digest(envelope["result"]),"result_hash_or_scope")
+        result=envelope["result"]
+        _require(type(result) is dict and type(result.get("ok")) is bool,"tool_result_shape")
+        if result["ok"]:
+            _require(set(result)=={"ok","result"} and type(result["result"]) is dict,"tool_result_shape")
+        else:
+            _require(set(result)=={"ok","error"} and type(result["error"]) is str and re.fullmatch(r"[a-z0-9_]{1,100}",result["error"]) is not None,"tool_result_shape")
         receipt=envelope["admission"]
+        try:
+            Broker._check_receipt(receipt,actor,generation)
+        except (ValueError,TypeError,KeyError,AttributeError,OverflowError):
+            raise AutonomyRefused("admission_shape") from None
         _require(type(receipt) is dict and receipt.get("agent_id")==actor and receipt.get("generation")==generation and receipt.get("subject")=="fontes44."+task and receipt.get("request_sha256")==request_sha and receipt.get("action")=="put_memory" and receipt.get("repeated") is False,"admission_mismatch")
     def _settle(self, task, prepared, name, input_sha, envelope):
         self._verify_envelope(task,prepared["actor"],prepared["generation"],name,prepared["request_sha256"],envelope)
@@ -88,7 +99,7 @@ class PublicResultJournal:
         self._verify_envelope(task,actor,generation,name,request_sha,envelope)
         return {"task":task,"actor":actor,"generation":generation,"operation":name,"request_sha256":request_sha,
                 "input_sha256":input_sha,"output_sha256":envelope["output_sha256"],"host_record_sha256":digest,
-                "state":"COMPLETE","host_recovery_verified":True,"agent_delivery_verified":False,
+                "state":"COMPLETE","operation_succeeded":envelope["result"]["ok"],"host_recovery_verified":True,"agent_delivery_verified":False,
                 "learning_verified":False,"provider_model_calls":0}
 
 class DurablePublicTools:
