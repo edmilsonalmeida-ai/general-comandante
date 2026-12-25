@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
+import { fetchTrialMetadata } from "./sites-runtime/src/trial-metadata.js";
 import { fetchPubMedEvidence } from "./sites-runtime/src/pubmed-metadata.js";
 import { normalizeTimeline } from "./timeline-dates.js";
 
@@ -41,7 +42,8 @@ const trialsOutputSchema = {
   studies: z.array(z.record(z.any())),
   provenance: provenanceSchema,
   interpretation_limits: z.array(z.string()),
-  confidence: z.string()
+  confidence: z.string(),
+  pagination: z.object({first_page_only:z.boolean(),more_pages_reported:z.boolean().nullable(),returned:z.number().int()})
 };
 
 const evidenceOutputSchema = {
@@ -129,7 +131,7 @@ function buildServer() {
 
   server.registerTool("horus.trials", {
     title:"HÓRUS Trials",
-    description:"Search official ClinicalTrials.gov records. Never determines personal eligibility.",
+    description:"Search public ClinicalTrials.gov bibliographic registry metadata; use a public research query or exact NCT ID, never personal data. No contacts, individual eligibility or clinical recommendations.",
     inputSchema:{
       nct_id:z.string().regex(/^NCT\d{8}$/i).optional(),
       query:z.string().min(2).max(300).optional(),
@@ -138,35 +140,8 @@ function buildServer() {
     outputSchema: trialsOutputSchema,
     annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true}
   }, async ({nct_id,query,page_size=5})=>{
-    if(!nct_id&&!query) throw new Error("Provide nct_id or query.");
-    let url;
-    if(nct_id) url=`https://clinicaltrials.gov/api/v2/studies/${encodeURIComponent(nct_id.toUpperCase())}`;
-    else {
-      const qs=new URLSearchParams({"query.term":query,pageSize:String(page_size),format:"json"});
-      url=`https://clinicaltrials.gov/api/v2/studies?${qs.toString()}`;
-    }
-    const r=await fetch(url,{headers:{"user-agent":"horus-anubs-v0.1 research-sandbox"}});
-    if(!r.ok) throw new Error(`ClinicalTrials.gov returned HTTP ${r.status}`);
-    const j=await r.json();
-    const studies=Array.isArray(j?.studies)?j.studies:[j];
-    const compact=studies.slice(0,page_size).map(s=>{
-      const p=s?.protocolSection||{}, id=p?.identificationModule||{}, st=p?.statusModule||{},
-        e=p?.eligibilityModule||{}, cl=p?.contactsLocationsModule||{}, d=p?.designModule||{}, i=p?.armsInterventionsModule||{};
-      return {
-        nct_id:id?.nctId||null,title:id?.briefTitle||id?.officialTitle||null,overall_status:st?.overallStatus||null,
-        phases:d?.phases||[],study_type:d?.studyType||null,enrollment:d?.enrollmentInfo||null,
-        eligibility:{sex:e?.sex||null,minimum_age:e?.minimumAge||null,maximum_age:e?.maximumAge||null,
-          healthy_volunteers:e?.healthyVolunteers??null,criteria:e?.eligibilityCriteria||null},
-        central_contacts:cl?.centralContacts||[],locations:(cl?.locations||[]).slice(0,10),
-        interventions:(i?.interventions||[]).map(x=>({type:x.type,name:x.name})).slice(0,20),
-        official_url:id?.nctId?`https://clinicaltrials.gov/study/${id.nctId}`:null
-      };
-    });
-    return reply(`Retrieved ${compact.length} official ClinicalTrials.gov record(s).`,{
-      studies:compact,provenance:{source:"ClinicalTrials.gov API v2",retrieved_at:new Date().toISOString(),request_url:url},
-      interpretation_limits:["No personal eligibility determination","Registry status can change","Confirm current site availability with the study team"],
-      confidence:"high_for_registry_fields"
-    });
+    const result=await fetchTrialMetadata({nct_id,query,page_size});
+    return reply(`Retrieved ${result.studies.length} registry metadata record(s).`,result);
   });
 
   server.registerTool("horus.evidence", {
