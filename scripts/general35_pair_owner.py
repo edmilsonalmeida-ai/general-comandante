@@ -135,6 +135,15 @@ def _check_owner(conn):
     conn.execute("SET LOCAL search_path TO pg_catalog, pg_temp")
     conn.execute("SET LOCAL lock_timeout TO '3s'")
     conn.execute("SET LOCAL statement_timeout TO '10s'")
+    # Reject an unrelated login before resolving any private schema objects.
+    require(
+        conn.execute("""SELECT current_database()='general_lab' AND
+        current_user=session_user AND EXISTS(
+          SELECT FROM pg_namespace n JOIN pg_roles r ON r.oid=n.nspowner
+          WHERE n.nspname='general_colony35' AND r.rolname=current_user
+          AND (r.rolsuper OR r.rolbypassrls))""").fetchone()
+        == (True,)
+    )
     require(conn.execute(GUARD).fetchone() == (True,))
 
 
@@ -145,10 +154,10 @@ def inspect_first(owner, *, expected_pin, read_private):
     require(
         owner.autocommit and owner.info.transaction_status == TransactionStatus.IDLE
     )
-    p = _proposal(*read_private(), expected_pin)
     with owner.transaction():
         owner.execute("SET TRANSACTION READ ONLY")
         _check_owner(owner)
+        p = _proposal(*read_private(), expected_pin)
         _matches(owner, p)
     return {"members_verified": 2, "generation": 1, "sessions_proven": False}
 
@@ -165,6 +174,10 @@ def enroll_first(owner, *, expected_pin, run_id, read_private, invoke_private):
     require(
         owner.autocommit and owner.info.transaction_status == TransactionStatus.IDLE
     )
+    with owner.transaction():
+        owner.execute("SET TRANSACTION READ ONLY")
+        _check_owner(owner)
+        require(owner.execute(EMPTY).fetchone() == (True,))
     started = monotonic()
     p = _verify(expected_pin, run_id, read_private, invoke_private)
     with owner.transaction():

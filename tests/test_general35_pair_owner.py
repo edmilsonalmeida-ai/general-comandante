@@ -91,7 +91,13 @@ class Transaction(native.PostgreSQLTests):
         with connect() as restricted:
             restricted.autocommit = True
             with self.assertRaises(PermissionError):
-                owner.enroll_first(restricted, **f.options)
+                owner.enroll_first(
+                    restricted,
+                    **{
+                        **f.options,
+                        "read_private": lambda: self.fail("reached private channel"),
+                    },
+                )
         with (
             patch.object(
                 owner, "_matches", side_effect=PermissionError("readback_drift")
