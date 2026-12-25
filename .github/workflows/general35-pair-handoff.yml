@@ -1,0 +1,114 @@
+name: GENERAL LAB private pair handoff
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: general35-local-readiness
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner && github.run_attempt == '1'
+    environment: lab
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 5
+    outputs:
+      sealed: ${{ steps.proof.outputs.sealed }}
+    steps:
+      - name: Verify the installation and seal the proof to the operator
+        id: proof
+        shell: python.exe -I -B -S {0}
+        run: |
+          import hashlib, json, os, pathlib, re, subprocess, urllib.request, time
+          CONFIG = {"commitment":"9217a641b47da18843a0aad72e3cfcdee944baf8af32a757c56c9bcc65dea5a6","challenge":"3deb7db87e397b64e5b4ffaa095347406f58e376e0c0a7b343c8eecdc117d9c4",
+                    "receiver":"308201a2300d06092a864886f70d01010105000382018f003082018a0282018100c8e3f1fe83e9783dfac16a3089cc5f4b736dcba9645474157458511d7c071baef3d03f00065f523f22447ae5972294f15774195791155094faf845fb472f0e1daf8787188d0ad6cee2cbae7dd237513ce1c1bd48f145e203387fb478edd81572e9eb6ec209747ee456458cad46c0d07c907a76982155fa0c4bb5c966f41463335e92f6a0cac036943d2c20576b11d4f81e0242721cc298a65415f0ef1b33b4017d94ac445b19285e30dc67e98439890e9c94ad64108b12487bfc6ae5c46a24d569a2445b8136641fb902d4e3eacc9d7ac0d913a909bb5b18319e5c29193d75d460a2b62ec89fc556a7945f3e354510d9eae0f7177d0f5292f8e9d439152206a52ea267a19b01384640a2623417276e2b2401e1fd086bb60aef8669f51fc99cfd366795a8100569a54a94536c4373b0cbbf6ffc950ac05bf864f00a92a3c658ac63b2f6c5dbdf33d7b0869b5fcaf0ed353b4cdeddd3bc5799f26b7b6621f811eb78a2c570622329979d19ca1bce4afd8e09819d79bf816a6aaf75847faddd0e090203010001"}
+          REPO = "edmilsonalmeida-ai/general-comandante"
+
+          def check(value):
+              if not value:
+                  raise PermissionError("precondition")
+
+          class Direct(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  raise ValueError("redirect")
+
+          def pinned(sha,name,pin):
+              url = "https://raw.githubusercontent.com/"+REPO+"/"+sha+"/scripts/"+name
+              client = urllib.request.build_opener(urllib.request.ProxyHandler({}), Direct())
+              with client.open(url, timeout=20) as response:
+                  check(response.status == 200 and response.geturl() == url)
+                  code = response.read(32769)
+              check(len(code) <= 32768 and hashlib.sha256(code).hexdigest() == pin)
+              return code
+
+          def launch():
+              expected = {"RUNNER_NAME": "GENERAL-LAB-WINDOWS", "GITHUB_ACTOR": "edmilsonalmeida-ai",
+                          "GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": REPO,
+                          "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_RUN_ATTEMPT": "1"}
+              check(all(os.environ.get(k) == v for k,v in expected.items()))
+              sha, run = os.environ["GITHUB_SHA"], os.environ["GITHUB_RUN_ID"]
+              check(re.fullmatch("[0-9a-f]{40}", sha) and re.fullmatch("[1-9][0-9]{0,19}", run))
+              check(time.time() < 1798213500)
+              code = pinned(sha,"general35_pair_review.py","b8c1a9b6d6311ac453b2c2eaa7b7f40039c55aae2f49f870d47c33c79c5e1113")
+              transport = pinned(sha,"general35_pair_transfer.py","ddd92578b933b97789a96a27e46028f172d31f318fc9b95f829b22bfd63d8321")
+              exe = pathlib.Path(os.environ["SystemRoot"]) / "System32" / "wsl.exe"
+              check(exe.is_file())
+              raw = subprocess.run([str(exe),"--list","--quiet"], input=b"", capture_output=True,
+                                   timeout=25, check=True).stdout
+              names = raw.decode("utf-16-le" if b"\x00" in raw else "utf-8").lstrip("\ufeff").splitlines()
+              distro = next((n for n in ("Ubuntu-24.04","Ubuntu") if n in names), None)
+              check(distro is not None)
+              cmd = [str(exe),"--distribution",distro,"--cd","/","--user","root","--exec",
+                     "/usr/bin/env","-i","LANG=C.UTF-8","PATH=/usr/bin:/bin","/usr/bin/python3","-I","-B","-"]
+              cfg = dict(CONFIG,run=run,commit=sha)
+              program = (code+b"\nimport types\ngate=types.SimpleNamespace(**globals())\n"+transport+
+                         b"\nprint(seal(gate,"+repr(cfg).encode("ascii")+b").hex())\n")
+              out = subprocess.run(cmd,input=program,capture_output=True,timeout=90,check=False)
+              check(out.returncode == 0 and re.fullmatch(rb"[0-9a-f]{2872}\r?\n",out.stdout))
+              packet = out.stdout.strip().decode("ascii")
+              with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as dst:
+                  dst.write("sealed="+packet+"\n")
+              print("OPERATOR_PACKET_SHA256",hashlib.sha256(bytes.fromhex(packet)).hexdigest())
+
+          if __name__ == "__main__":
+              try:
+                  launch()
+              except Exception:
+                  raise SystemExit("PAIR_TRANSFER_DENIED") from None
+
+  relay:
+    needs: verify
+    if: >-
+      needs.verify.result == 'success' && github.event_name == 'workflow_dispatch'
+      && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner
+    environment: lab
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Deposit one opaque packet in the LAB inbox with the restricted host
+        shell: bash
+        env:
+          PGHOST: ${{ secrets.GENERAL_LAB_PGHOST }}
+          PGPASSWORD: ${{ secrets.GENERAL_LAB_HOST_PASSWORD }}
+          SEALED: ${{ needs.verify.outputs.sealed }}
+        run: |
+          set -eu
+          export PGUSER=general35_host PGDATABASE=general_lab PGPORT=5432 PGCONNECT_TIMEOUT=10
+          export PGSSLMODE=verify-full PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt PGGSSENCMODE=disable
+          unset PGHOSTADDR PGSERVICE PGSERVICEFILE
+          [[ "$PGHOST" =~ ^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*\.neon\.tech$ && -n "$PGPASSWORD" ]]
+          [[ "$SEALED" =~ ^[0-9a-f]{2872}$ && "$GITHUB_RUN_ID" =~ ^[1-9][0-9]{0,18}$ && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          /usr/bin/psql -X -w -q -v ON_ERROR_STOP=1 >/dev/null 2>&1 <<'SQL'
+          \getenv packet SEALED
+          \getenv run GITHUB_RUN_ID
+          \getenv commit GITHUB_SHA
+          SET statement_timeout = '10s';
+          INSERT INTO general35_intake.sealed_record(run_id,source_sha,ciphertext)
+          VALUES (:'run'::bigint,:'commit',decode(:'packet','hex'));
+          SQL
+          echo "PAIR_INBOX_ACCEPTED no enrollment"
