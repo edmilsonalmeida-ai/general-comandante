@@ -1,0 +1,336 @@
+{
+  "schema": "general.fontes.observation.v1",
+  "mission": "GENERAL-FONTES-MICELIO-20261225-C8",
+  "scope": "GENERAL_LAB_ONLY",
+  "executor": "CHATGPT_PLUGIN_TEMPORARIO",
+  "classification": "OBSERVATION_UNVERIFIED_BY_HOST",
+  "bound": false,
+  "independent_review": false,
+  "paid_model_calls": 0,
+  "observations": [
+    {
+      "tool": "ibge_inep_serie_municipal",
+      "source": "https://servicodados.ibge.gov.br/api/v1/pesquisas/indicadores/5908/resultados/5107040",
+      "observed_at": "2026-12-25T15:08:52.479Z",
+      "http_status": 200,
+      "reported_sha256": "3b635969d31798ec27900b4e791dfcdd58e68c06fb1bba7b818a29401d76cc10",
+      "result": {
+        "indicator": "matriculas_ef",
+        "indicator_id": 5908,
+        "bytes": 539,
+        "municipality_code": "5107040",
+        "coverage_complete": false,
+        "series": [
+          {
+            "year": 2008,
+            "value": 8684,
+            "data_status": "observado"
+          },
+          {
+            "year": 2009,
+            "value": 8564,
+            "data_status": "observado"
+          },
+          {
+            "year": 2010,
+            "value": 8333,
+            "data_status": "observado"
+          },
+          {
+            "year": 2011,
+            "value": 8459,
+            "data_status": "observado"
+          },
+          {
+            "year": 2012,
+            "value": 8807,
+            "data_status": "observado"
+          },
+          {
+            "year": 2013,
+            "value": 9034,
+            "data_status": "observado"
+          },
+          {
+            "year": 2014,
+            "value": 9121,
+            "data_status": "observado"
+          },
+          {
+            "year": 2015,
+            "value": 9288,
+            "data_status": "observado"
+          },
+          {
+            "year": 2016,
+            "value": 9261,
+            "data_status": "observado"
+          },
+          {
+            "year": 2017,
+            "value": 9798,
+            "data_status": "observado"
+          },
+          {
+            "year": 2018,
+            "value": 10154,
+            "data_status": "observado"
+          },
+          {
+            "year": 2019,
+            "value": 10463,
+            "data_status": "observado"
+          },
+          {
+            "year": 2020,
+            "value": 10744,
+            "data_status": "observado"
+          },
+          {
+            "year": 2021,
+            "value": 11165,
+            "data_status": "observado"
+          },
+          {
+            "year": 2022,
+            "value": 11923,
+            "data_status": "observado"
+          },
+          {
+            "year": 2023,
+            "value": 12293,
+            "data_status": "observado"
+          },
+          {
+            "year": 2024,
+            "value": 12982,
+            "data_status": "observado"
+          },
+          {
+            "year": 2025,
+            "value": 13427,
+            "data_status": "observado"
+          }
+        ]
+      }
+    },
+    {
+      "tool": "ibge_inep_serie_municipal",
+      "source": "https://servicodados.ibge.gov.br/api/v1/pesquisas/indicadores/5929/resultados/5107040",
+      "observed_at": "2026-12-25T15:08:52.275Z",
+      "http_status": 200,
+      "reported_sha256": "37d48ca3ec7af7549207b0cc3cb5b061658a58892f3ff0aa3f358d2bf97e796e",
+      "result": {
+        "indicator": "docentes_ef",
+        "indicator_id": 5929,
+        "bytes": 513,
+        "municipality_code": "5107040",
+        "coverage_complete": false,
+        "series": [
+          {
+            "year": 2008,
+            "value": 408,
+            "data_status": "observado"
+          },
+          {
+            "year": 2009,
+            "value": 359,
+            "data_status": "observado"
+          },
+          {
+            "year": 2010,
+            "value": 379,
+            "data_status": "observado"
+          },
+          {
+            "year": 2011,
+            "value": 355,
+            "data_status": "observado"
+          },
+          {
+            "year": 2012,
+            "value": 401,
+            "data_status": "observado"
+          },
+          {
+            "year": 2013,
+            "value": 391,
+            "data_status": "observado"
+          },
+          {
+            "year": 2014,
+            "value": 390,
+            "data_status": "observado"
+          },
+          {
+            "year": 2015,
+            "value": 478,
+            "data_status": "observado"
+          },
+          {
+            "year": 2016,
+            "value": 474,
+            "data_status": "observado"
+          },
+          {
+            "year": 2017,
+            "value": 502,
+            "data_status": "observado"
+          },
+          {
+            "year": 2018,
+            "value": 508,
+            "data_status": "observado"
+          },
+          {
+            "year": 2019,
+            "value": 514,
+            "data_status": "observado"
+          },
+          {
+            "year": 2020,
+            "value": 539,
+            "data_status": "observado"
+          },
+          {
+            "year": 2021,
+            "value": 544,
+            "data_status": "observado"
+          },
+          {
+            "year": 2022,
+            "value": 548,
+            "data_status": "observado"
+          },
+          {
+            "year": 2023,
+            "value": 575,
+            "data_status": "observado"
+          },
+          {
+            "year": 2024,
+            "value": 601,
+            "data_status": "observado"
+          },
+          {
+            "year": 2025,
+            "value": 617,
+            "data_status": "observado"
+          }
+        ]
+      }
+    },
+    {
+      "tool": "ibge_inep_serie_municipal",
+      "source": "https://servicodados.ibge.gov.br/api/v1/pesquisas/indicadores/5950/resultados/5107040",
+      "observed_at": "2026-12-25T15:08:52.271Z",
+      "http_status": 200,
+      "reported_sha256": "9761eee7cc372c692c8b107b2230bad1aee0ce13a8346d8c65063f7693a2209c",
+      "result": {
+        "indicator": "escolas_ef",
+        "indicator_id": 5950,
+        "bytes": 495,
+        "municipality_code": "5107040",
+        "coverage_complete": false,
+        "series": [
+          {
+            "year": 2008,
+            "value": 23,
+            "data_status": "observado"
+          },
+          {
+            "year": 2009,
+            "value": 22,
+            "data_status": "observado"
+          },
+          {
+            "year": 2010,
+            "value": 23,
+            "data_status": "observado"
+          },
+          {
+            "year": 2011,
+            "value": 22,
+            "data_status": "observado"
+          },
+          {
+            "year": 2012,
+            "value": 24,
+            "data_status": "observado"
+          },
+          {
+            "year": 2013,
+            "value": 24,
+            "data_status": "observado"
+          },
+          {
+            "year": 2014,
+            "value": 22,
+            "data_status": "observado"
+          },
+          {
+            "year": 2015,
+            "value": 22,
+            "data_status": "observado"
+          },
+          {
+            "year": 2016,
+            "value": 21,
+            "data_status": "observado"
+          },
+          {
+            "year": 2017,
+            "value": 22,
+            "data_status": "observado"
+          },
+          {
+            "year": 2018,
+            "value": 22,
+            "data_status": "observado"
+          },
+          {
+            "year": 2019,
+            "value": 21,
+            "data_status": "observado"
+          },
+          {
+            "year": 2020,
+            "value": 23,
+            "data_status": "observado"
+          },
+          {
+            "year": 2021,
+            "value": 26,
+            "data_status": "observado"
+          },
+          {
+            "year": 2022,
+            "value": 26,
+            "data_status": "observado"
+          },
+          {
+            "year": 2023,
+            "value": 29,
+            "data_status": "observado"
+          },
+          {
+            "year": 2024,
+            "value": 30,
+            "data_status": "observado"
+          },
+          {
+            "year": 2025,
+            "value": 32,
+            "data_status": "observado"
+          }
+        ]
+      }
+    }
+  ],
+  "limitations": [
+    "Aggregate territorial school census, not municipal network only",
+    "Upstream hashes reported by plugin, not recomputed from raw HTTP bodies",
+    "No full coverage certificate, no individual student data",
+    "Not authenticated delivery or agent learning"
+  ]
+}
