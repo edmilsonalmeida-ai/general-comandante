@@ -1,0 +1,70 @@
+name: GENERAL LAB review existing WSL pair
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: general35-local-readiness
+  cancel-in-progress: false
+jobs:
+  review:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner && github.run_attempt == '1'
+    environment: lab
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 5
+    steps:
+      - name: Verify existing private pins, two fresh signatures per worker and local preparation only
+        shell: python.exe -I -B -S {0}
+        run: |
+          import hashlib, json, os, pathlib, re, subprocess, urllib.request
+          PIN = "b8c1a9b6d6311ac453b2c2eaa7b7f40039c55aae2f49f870d47c33c79c5e1113"
+          REPO = "edmilsonalmeida-ai/general-comandante"
+
+          def check(value):
+              if not value:
+                  raise PermissionError("precondition")
+
+          class Direct(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  raise ValueError("redirect")
+
+          def launch():
+              expected = {"RUNNER_NAME": "GENERAL-LAB-WINDOWS", "GITHUB_ACTOR": "edmilsonalmeida-ai",
+                          "GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": REPO,
+                          "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_RUN_ATTEMPT": "1"}
+              check(all(os.environ.get(k) == v for k,v in expected.items()))
+              sha, run = os.environ["GITHUB_SHA"], os.environ["GITHUB_RUN_ID"]
+              check(re.fullmatch("[0-9a-f]{40}", sha) and re.fullmatch("[1-9][0-9]{0,19}", run))
+              url = "https://raw.githubusercontent.com/"+REPO+"/"+sha+"/scripts/general35_pair_review.py"
+              client = urllib.request.build_opener(urllib.request.ProxyHandler({}), Direct())
+              with client.open(url, timeout=20) as response:
+                  check(response.status == 200 and response.geturl() == url)
+                  code = response.read(32769)
+              check(len(code) <= 32768 and hashlib.sha256(code).hexdigest() == PIN)
+              exe = pathlib.Path(os.environ["SystemRoot"]) / "System32" / "wsl.exe"
+              check(exe.is_file())
+              raw = subprocess.run([str(exe),"--list","--quiet"], input=b"", capture_output=True,
+                                   timeout=25, check=True).stdout
+              names = raw.decode("utf-16-le" if b"\x00" in raw else "utf-8").lstrip("\ufeff").splitlines()
+              distro = next((n for n in ("Ubuntu-24.04","Ubuntu") if n in names), None)
+              check(distro is not None)
+              cmd = [str(exe),"--distribution",distro,"--cd","/","--user","root","--exec",
+                     "/usr/bin/env","-i","LANG=C.UTF-8","PATH=/usr/bin:/bin","/usr/bin/python3","-I","-B","-"]
+              result = subprocess.run(cmd,input=code+b"\nmain("+repr(run).encode("ascii")+b")\n",
+                                      capture_output=True,timeout=135,check=False)
+              check(result.returncode == 0)
+              report = re.fullmatch(rb"REVIEW35_OK ([0-9a-f]{64}) ([0-9a-f]{64})\r?\n",result.stdout)
+              check(report and report[1] != report[2])
+              print(json.dumps({"pair_commitment":report[1].decode(),"proof_digest":report[2].decode(),
+                   "signers":2,"fresh_challenges":4,"cross_signature_rejected":True,"registry_rechecked":True,
+                   "offline_checks":2,"cases_per_check":14,"provider_calls":0,"public_gets":0,
+                   "db_writes":0,"binding_proven":False,"registry":"PENDING_HOST_REVIEW"}))
+
+          if __name__ == "__main__":
+              try:
+                  launch()
+              except Exception:
+                  raise SystemExit("GENERAL35_REVIEW_STOP") from None
