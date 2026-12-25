@@ -102,9 +102,11 @@ class Journal:
     """Operator-private metadata-only SQLite; no auto retry or enrollment.
     Existing record must be administratively seeded/read back outside candidate.
     """
-    def __init__(self,connection):
+    def __init__(self,connection,*,clock):
         check(type(connection) is sqlite3.Connection and connection.isolation_level is None and not connection.in_transaction)
+        check(callable(clock))
         self.db=connection
+        self.clock=clock
         self.db.execute("""CREATE TABLE IF NOT EXISTS intake_gate_fixture(
           serial INTEGER PRIMARY KEY, destination TEXT UNIQUE NOT NULL,
           challenge TEXT UNIQUE NOT NULL, recipient_sha TEXT UNIQUE NOT NULL,
@@ -119,12 +121,18 @@ class Journal:
         try:
             self.db.execute("BEGIN IMMEDIATE")
             opened=True
+            locked_now=self.clock()
+            check(integer(locked_now) and locked_now>=now)
+            validate(prior,plan,obs,locked_now)
             last=self.db.execute("SELECT serial,destination,challenge,recipient_sha,run,commit_sha,evidence_sha,not_after,state FROM intake_gate_fixture ORDER BY serial DESC LIMIT 1").fetchone()
             check(last==(prior.intake_serial,prior.destination,prior.challenge,prior.recipient_sha,prior.run,prior.commit,prior.evidence_sha,prior.expired_at,"EXPIRED"))
             self.db.execute("INSERT INTO intake_gate_fixture VALUES(?,?,?,?,?,?,?,?,?,'CHECKING')",
                (plan.intake_serial,plan.destination,challenge,plan.recipient_sha,plan.run,plan.commit,obs.packet_sha,plan.expires_at,digest(asdict(plan))))
+            final_now=self.clock()
+            check(integer(final_now) and final_now>=locked_now)
+            validate(prior,plan,obs,final_now)
             self.db.commit()
-        except (sqlite3.Error,PermissionError):
+        except Exception:
             if opened: self.db.rollback()
             raise PermissionError("intake_denied_or_uncertain") from None
         # No acceptance flag. CHECKING blocks replay even after lost response.
