@@ -32,7 +32,7 @@ export function summarizePubMedArticle(id,x) {
   if(x.articleids!==undefined&&x.articleids!==null){
     if(!Array.isArray(x.articleids)||x.articleids.length>128||!x.articleids.every(plain)) fail("ARTICLE_IDS_INVALID");
     const dois=x.articleids.filter(a=>a.idtype==="doi").map(a=>optText(a.value,512));
-    if(dois.some(d=>!d)||new Set(dois).size>1) fail("DOI_INVALID");
+    if(dois.some(d=>!d||!/^10\.[0-9]{4,}\/\S+/u.test(d)||/\s/u.test(d))||new Set(dois).size>1) fail("DOI_INVALID");
     doi=dois[0]??null;
   }
   return {
@@ -52,9 +52,9 @@ async function boundedJSON(operation,params,fetchImpl) {
   const url=BASE+operation+".fcgi?"+params;
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),TIMEOUT_MS);
-  let reader;
+  let reader, r;
   try {
-    const r=await fetchImpl(url,{method:"GET",redirect:"error",signal:controller.signal,
+    r=await fetchImpl(url,{method:"GET",redirect:"error",signal:controller.signal,
       headers:{Accept:"application/json"},credentials:"omit",cache:"no-store"});
     if(controller.signal.aborted) fail("TIMEOUT");
     if(r.status!==200||r.redirected!==false||r.url!==url) fail("HTTP_OR_REDIRECT");
@@ -84,7 +84,11 @@ async function boundedJSON(operation,params,fetchImpl) {
   } finally {
     clearTimeout(timer);
     // No logging of query/body/error; cancel the stream on rejection.
-    if(reader) {try{void reader.cancel().catch(()=>{});}catch{}}
+    try {
+      if(reader) void reader.cancel().catch(()=>{});
+      else if(r?.body && !r.body.locked) void r.body.cancel().catch(()=>{});
+    } catch {}
+    controller.abort();
   }
 }
 export async function fetchPubMedEvidence(query,limit=5,fetchImpl=globalThis.fetch) {

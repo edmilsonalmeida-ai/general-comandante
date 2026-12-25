@@ -10,9 +10,13 @@ async function wrappingKey(password,salt) {
  return crypto.subtle.deriveKey({name:"PBKDF2",hash:"SHA-256",salt,iterations:ITER},material,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
 }
 export async function ownerHash(subject) {return [...new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(subject)))].map(x=>x.toString(16).padStart(2,"0")).join("");}
-export function createBrowserVault({owner,storage}) {
- if(!/^[a-f0-9]{64}$/.test(owner)||!storage?.read||!storage?.write)err("INVALID_CONFIGURATION");
+export function createBrowserVault({owner,storage,locks}) {
+ if(typeof owner!=="string"||!/^[a-f0-9]{64}$/.test(owner)||!storage?.read||!storage?.write)err("INVALID_CONFIGURATION");
  let key=null,keyEnvelope=null,generation=0,busy=false;
+ // Same owner and storage partition must share this stable lock name.
+ // Web Locks is cooperative, not an authorization boundary, and cannot
+ // protect against old/noncooperating scripts or storage outside the scope.
+ const writeLockName="horus-v02:write:"+owner;
  const envelope=d=>JSON.stringify([d.salt,d.iv,d.wrappedKey]);
  function invalidate(){key=null;keyEnvelope=null;generation++;}
  function install(next,d){key=next;keyEnvelope=envelope(d);}
@@ -25,8 +29,25 @@ export function createBrowserVault({owner,storage}) {
   busy=true;const epoch=generation;
   try{return await fn(epoch);}finally{busy=false;}
  }
+ async function mutation(fn){
+  return serial(async epoch=>{
+   let manager;
+   try{manager=locks===undefined?globalThis.navigator?.locks:locks;}
+   catch{err("VAULT_WRITE_LOCK_UNAVAILABLE");}
+   if(typeof manager?.request!=="function")err("VAULT_WRITE_LOCK_UNAVAILABLE");
+   // No queue of passwords or plaintext. An overlapping writer must retry
+   // explicitly after the other write completes; no unsafe local fallback.
+   return manager.request(writeLockName,{mode:"exclusive",ifAvailable:true},async granted=>{
+    current(epoch);
+    if(granted===null)err("VAULT_WRITE_BUSY");
+    if(granted?.name!==writeLockName||granted.mode!=="exclusive")err("VAULT_WRITE_LOCK_INVALID");
+    return fn(epoch);
+   });
+  });
+ }
  async function requireUnchanged(previous,epoch){
-  // Detect already changed storage; not atomic CAS across tabs/instances.
+  // Retain snapshot check for detectable out-of-protocol storage changes;
+  // this is not an atomic CAS against a noncooperating writer.
   const latest=await storage.read();current(epoch);
   if(latest!==previous)err("VAULT_CHANGED");
  }
@@ -72,7 +93,7 @@ export function createBrowserVault({owner,storage}) {
  }
  return Object.freeze({
   async exists(){return (await storage.read())!==null;},
-  async create(password){return serial(async epoch=>{
+  async create(password){return mutation(async epoch=>{
    key=null;keyEnvelope=null;
    if((await storage.read())!==null)err("Cofre já existe; desbloqueie ou restaure uma cópia.");
    current(epoch);
@@ -91,7 +112,7 @@ export function createBrowserVault({owner,storage}) {
    await readRecords(d,next);await requireUnchanged(previous,epoch);current(epoch);install(next,d);
   });},
   lock(){invalidate();},
-  async addFixture(value){return serial(async epoch=>{
+  async addFixture(value){return mutation(async epoch=>{
    if(!key)err("VAULT_LOCKED");
    if(value?.classification!=="synthetic"||value.kind!=="fixture"||!Array.isArray(value.events)||value.events.length>200)err("SYNTHETIC_ONLY");
    const usingKey=key,{text:previous,document:d}=await snapshot();
@@ -118,14 +139,14 @@ export function createBrowserVault({owner,storage}) {
   // Encrypted backup may be exported while locked; this is not a proof of
   // integrity or freshness. Restore/unlock authenticate it.
   async backup(){return serial(async()=>JSON.stringify((await snapshot()).document));},
-  async restore(text,password){return serial(async epoch=>{
+  async restore(text,password){return mutation(async epoch=>{
    key=null;keyEnvelope=null;if(typeof text!=="string"||text.length>MAX)err("BACKUP_TOO_LARGE");
    const d=validate(JSON.parse(text)),next=await unlockDocument(d,password);await readRecords(d,next);
    current(epoch);
    if((await storage.read())!==null)err("Cofre existente preservado; restaure em um navegador sem cofre.");
    await writeIfUnchanged(null,JSON.stringify(d),epoch);install(next,d);
   });},
-  async changePassword(oldPassword,newPassword){return serial(async epoch=>{
+  async changePassword(oldPassword,newPassword){return mutation(async epoch=>{
    const {text:previous,document:d}=await snapshot(),next=await unlockDocument(d,oldPassword);
    try{await readRecords(d,next);}catch{invalidate();err("VAULT_INTEGRITY_INVALID");}
    current(epoch);

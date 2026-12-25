@@ -1,0 +1,9 @@
+# HÓRUS #91 — verificação de transporte estritamente sintética
+Não é instalador, não lê o ZIP histórico ou perfis do Windows, não executa ou extrai seu conteúdo. O contrato admite três entradas exatas, duas de dados fixos fictícios e um manifesto, nomes ASCII portáveis Windows, limites de bytes, ratio e membros, rejeita alias/casefold, dispositivos reservados, symlinks e reparse flags. Pin externo SHA-256 conferido nos mesmos bytes que são analisados. Nenhum arquivo de saúde ou genoma real. O marcador synthetic sozinho não autoriza dados, por isso os conteúdos dos dois membros são fixos. Sem prova real Windows, ACL ou identidade do runner.
+```sh
+python -B -m unittest -v test_archive_verify
+python -B build_fixture.py
+python -B archive_verify.py --fixture /caminho/absoluto/HORUS_SYNTHETIC_LAB.zip --sha256 84889442ee864386ed09a70c23e774fad9c6b7910d8365868b095c024af5949a
+```
+Teste root 11/11 PASS (0,043s); arquivo local 912 bytes, pin `84889442ee864386ed09a70c23e774fad9c6b7910d8365868b095c024af5949a`; manifesto SHA256 `3cefeae666a3a052599a793c8ab924365a950969f7ffb6b51eb40e5c17f3924d`. CLI retornou SYNTHETIC_ARCHIVE_VERIFIED/Windows_verified=false/executed=false/extracted=false. ZIP fixo não versionado como binário, gerador determinístico cria via O_EXCL e nunca sobrescreve, compare pin do commit, não autoaprovado.
+Inspecionado script histórico `scripts/horus_windows_secure_install.py` (main blob 5477f46bfd62986691751281961b61c8ecc8f50d) que mistura diagnóstico e execução potencial em entrada clínica real; NÃO executar, modificar ou servir material original. Próximo passo: ensaio deste verificador em host Windows autorizado e verificação independente de identidade, ACL, reparse points antes de qualquer instalação; não confundir arquivo sintético validado com ponte operacional. US$0, LAB_ONLY.

@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createBrowserVault,ownerHash} from "../src/browser-vault.mjs";
+import {createBrowserVault as nativeCreateBrowserVault,ownerHash} from "../src/browser-vault.mjs";
+import {makeLockFixture} from "./web-locks-fixture.mjs";
+const fixtureLocks=makeLockFixture();
+const createBrowserVault=options=>nativeCreateBrowserVault({...options,locks:fixtureLocks});
+
 
 const pw="synthetic fixture password only 123", next="synthetic fixture new password 456";
 const fixture={classification:"synthetic",kind:"fixture",events:[{date:"2001-01-01",event:"synthetic fixture only",source:"synthetic",confidence:"high"}]};

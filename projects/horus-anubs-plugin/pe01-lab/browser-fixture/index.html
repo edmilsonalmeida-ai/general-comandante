@@ -1,0 +1,33 @@
+<!doctype html><html lang="pt"><meta charset="utf-8"><title>HÓRUS LAB · Web Locks</title>
+<h1>HÓRUS: ensaio sintético em dois contextos reais do navegador</h1>
+<p>Somente arquivos sintéticos em origem localhost, sem rede externa ou cofre pessoal. O teste usa Web Locks e WebCrypto nativos.</p>
+<button id="go" disabled>Executar ensaio</button><pre id="result" role="status">Aguardando contextos...</pre>
+<iframe id="a" src="./frame.html" title="Contexto A" hidden></iframe><iframe id="b" src="./frame.html" title="Contexto B" hidden></iframe>
+<script type="module">
+import {ownerHash} from "./browser-vault.js";
+const btn=document.querySelector("#go"), result=document.querySelector("#result"), a=document.querySelector("#a"), b=document.querySelector("#b");
+const ready=()=>a.contentWindow?.ready&&b.contentWindow?.ready;
+const wait=setInterval(()=>{if(ready()){clearInterval(wait);btn.disabled=false;result.textContent="Contextos prontos.";}},50);
+btn.onclick=async()=>{
+ btn.disabled=true;const key="horus-pe01-synthetic-browser-test-"+crypto.randomUUID();let gateRelease=()=>{},pending;
+ try {
+  if(!navigator.locks?.request||!crypto.subtle)throw Error("WEB_LOCKS_UNAVAILABLE");
+  if(a.contentWindow===b.contentWindow)throw Error("CONTEXTS_NOT_DISTINCT");
+  const owner=await ownerHash(key),password="synthetic browser only test password 123";
+  const A=a.contentWindow.createFixture(owner,key),B=b.contentWindow.createFixture(owner,key);
+  await A.vault.create(password);await B.vault.unlock(password);
+  let entered;const enteredPromise=new Promise(r=>entered=r),releasePromise=new Promise(r=>gateRelease=r);
+  const f=n=>({classification:"synthetic",kind:"fixture",events:[{date:"2026-01-02",event:"SYNTHETIC_FIXTURE_"+n}]});
+  A.hook(async()=>{entered();await releasePromise;});
+  pending=A.vault.addFixture(f(1));await enteredPromise;
+  let blocked=false;try{await B.vault.addFixture(f(2));}catch(e){blocked=String(e.message).includes("VAULT_WRITE_BUSY");}
+  if(!blocked)throw Error("CONCURRENT_WRITE_NOT_BLOCKED");
+  A.hook(null);gateRelease();const one=await pending,two=await B.vault.addFixture(f(2));
+  const rowsA=await A.vault.list(),rowsB=await B.vault.list();
+  if(rowsA.length!==2||rowsB.length!==2||rowsA[0].id!==one||rowsA[1].id!==two||rowsB.map(x=>x.id).join()!==rowsA.map(x=>x.id).join())throw Error("RECOVERY_MISMATCH");
+  A.vault.lock();B.vault.lock();localStorage.removeItem(key);
+  result.textContent=JSON.stringify({status:"PASS_REAL_BROWSER_LOCAL_ONLY",contexts:2,web_locks_native:true,webcrypto_native:true,concurrent_write_blocked:true,explicit_retry:true,records_in_both:2,cleanup:localStorage.getItem(key)===null,scope:"LAB_ONLY",clinical_data:false,external_calls:0,operational_go:false},null,2);
+ }catch(e){gateRelease();if(pending)try{await pending;}catch{};localStorage.removeItem(key);result.textContent="REFUSED: "+String(e.message).slice(0,100);}
+ finally{btn.disabled=false;}
+};
+</script></html>

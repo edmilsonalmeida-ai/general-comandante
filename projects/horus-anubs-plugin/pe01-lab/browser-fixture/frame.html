@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>Synthetic context</title><p>HÓRUS synthetic test context</p>
+<script type="module">
+import {createBrowserVault} from "./browser-vault.js";
+window.createFixture = (owner,key) => {
+  let hook=null;
+  const storage={read:async()=>localStorage.getItem(key),write:async text=>{if(hook)await hook();localStorage.setItem(key,text);}};
+  return {vault:createBrowserVault({owner,storage}),hook:fn=>{hook=fn}};
+};
+window.ready=true;
+</script>

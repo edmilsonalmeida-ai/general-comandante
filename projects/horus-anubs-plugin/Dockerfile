@@ -1,9 +1,10 @@
 FROM node:22-alpine
 WORKDIR /app
-COPY package*.json ./
-RUN npm install --omit=dev
+# Both MCP runtimes use the same checked-in dependency lock.
+COPY sites-runtime/package.json sites-runtime/package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 COPY server.js timeline-dates.js ./
 COPY sites-runtime/src/pubmed-metadata.js ./sites-runtime/src/pubmed-metadata.js
 ENV NODE_ENV=production
 EXPOSE 8787
-CMD ["npm", "start"]
+CMD ["node", "server.js"]
