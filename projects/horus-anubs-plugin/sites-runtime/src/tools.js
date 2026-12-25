@@ -1,5 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { fetchPubMedEvidence } from "./pubmed-metadata.js";
+import { normalizeTimeline } from "../../timeline-dates.js";
 
 const VERSION = "0.1.0";
 const NAME = "horus-anubs-workbench";
@@ -63,7 +65,7 @@ export function buildServer() {
 
   server.registerTool("horus.timeline", {
     title: "HÓRUS Timeline",
-    description: "Normalize and sort explicitly synthetic longitudinal clinical events. Stores nothing. Do not send real health data in v0.1; the server cannot reliably detect mislabeled real values.",
+    description: "Normalize explicitly synthetic events. Accept YYYY-MM-DD or explicit-zone ISO timestamps; unsupported/invalid dates follow valid dates in input order. Date-only ordering uses UTC midnight by convention. Stores nothing. Do not send real health data.",
     inputSchema: {
       data_classification: z.literal("synthetic"),
       events: z.array(z.object({
@@ -77,12 +79,11 @@ export function buildServer() {
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   }, async ({ data_classification, events }) => {
     syntheticOnly(data_classification);
-    const normalized = events.map((e,i)=>({id:`synthetic-${i+1}`,...e,date_valid:!Number.isNaN(Date.parse(e.date))}))
-      .sort((a,b)=>(Date.parse(a.date)||0)-(Date.parse(b.date)||0));
+    const normalized = normalizeTimeline(events);
     const invalid_dates = normalized.filter(e=>!e.date_valid).map(e=>e.id);
     return reply(`Normalized ${normalized.length} synthetic event(s). No data stored.`, {
       mode:"SANDBOX_ONLY", stored:false, normalized, invalid_dates,
-      provenance:{method:"deterministic normalization/sort",version:VERSION},
+      provenance:{method:"strict calendar validation; explicit-zone timestamps; invalid dates last; stable input order on ties",version:VERSION},
       confidence:invalid_dates.length?"moderate":"high"
     });
   });
@@ -173,25 +174,9 @@ export function buildServer() {
     outputSchema: evidenceOutputSchema,
     annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true}
   }, async ({query,limit=5})=>{
-    const sp=new URLSearchParams({db:"pubmed",term:query,retmode:"json",retmax:String(limit),sort:"date",tool:"horus_anubs_v0_1"});
-    const sr=await fetch(`https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?${sp}`);
-    if(!sr.ok) throw new Error(`PubMed search returned HTTP ${sr.status}`);
-    const sj=await sr.json(), ids=sj?.esearchresult?.idlist||[];
-    if(!ids.length) return reply("No PubMed records found.",{query,articles:[],provenance:{source:"NCBI PubMed E-utilities",retrieved_at:new Date().toISOString()},evidence_note:"Metadata only; evidence strength requires reading/appraising the full study.",confidence:"high_for_bibliographic_search"});
-    const qp=new URLSearchParams({db:"pubmed",id:ids.join(","),retmode:"json",tool:"horus_anubs_v0_1"});
-    const rr=await fetch(`https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?${qp}`);
-    if(!rr.ok) throw new Error(`PubMed summary returned HTTP ${rr.status}`);
-    const rj=await rr.json();
-    const articles=ids.map(id=>{const x=rj?.result?.[id]||{};return{
-      pmid:id,title:x.title||null,journal:x.fulljournalname||x.source||null,pubdate:x.pubdate||null,
-      authors:(x.authors||[]).map(a=>a.name).filter(Boolean).slice(0,12),
-      doi:(x.articleids||[]).find(a=>a.idtype==="doi")?.value||null,url:`https://pubmed.ncbi.nlm.nih.gov/${id}/`
-    }});
-    return reply(`Retrieved ${articles.length} PubMed record(s).`,{
-      query,articles,provenance:{source:"NCBI PubMed E-utilities",retrieved_at:new Date().toISOString(),method:"esearch + esummary"},
-      evidence_note:"Metadata only; evidence strength requires reading/appraising the full study.",
-      confidence:"high_for_bibliographic_metadata"
-    });
+    const result=await fetchPubMedEvidence(query,limit);
+    const n=result.articles.length;
+    return reply(n?`Retrieved ${n} PubMed record(s).`:"No PubMed records found.",result);
   });
 
   server.registerTool("horus.ngs.status", {
