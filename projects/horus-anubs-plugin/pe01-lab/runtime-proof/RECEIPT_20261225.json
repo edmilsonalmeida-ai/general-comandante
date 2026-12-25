@@ -1,0 +1,73 @@
+{
+  "scope": "HORUS_LAB_ONLY_PUBLIC_REGISTRY",
+  "observed_utc": "2026-12-25T18:40Z",
+  "candidate_commit": "b586e4ba01858ea00d1f40b1cd98d470655cf1f3",
+  "candidate_sha256": "76ea12780cd98d5c39a446f6da7056ec6d9f6868231994196d3717732787c9c2",
+  "real_candidate_node_network": {
+    "attempts": 2,
+    "first": "EAI_AGAIN -> CTG_TRANSPORT at 47ms",
+    "second": "authorized network attempt EAI_AGAIN -> CTG_TRANSPORT at 41ms",
+    "http_response_observed": false
+  },
+  "official_browser_observation": {
+    "path": "https://clinicaltrials.gov/api/v2/studies",
+    "query": "questionnaire validation",
+    "page_size": 1,
+    "fields": "NCTId,BriefTitle,OfficialTitle,OverallStatus,Phase,StudyType,EnrollmentCount,EnrollmentType,HasResults",
+    "real_json_rendered": true,
+    "opaque_token_not_published": true,
+    "returned_public_nct_id": "NCT04383314",
+    "status": "COMPLETED",
+    "raw_wire_hash_available": false
+  },
+  "candidate_replay": {
+    "status": "REAL_PUBLIC_RENDERED_RESPONSE_REPLAY_PASS",
+    "input_rendered_bytes": 575,
+    "input_rendered_sha256": "64eb7130cf460297bfd88f548d1c3b256e2e628e452e6454e44a1329064717c6",
+    "output_sha256": "73bd3d8480bdcc49b3b4424b2791b658c1881f14bff30ed5b758d98eab8c8e5b",
+    "candidate_sha256": "76ea12780cd98d5c39a446f6da7056ec6d9f6868231994196d3717732787c9c2",
+    "public_metadata": {
+      "id": "NCT04383314",
+      "status": "COMPLETED",
+      "has_results": false
+    },
+    "pagination": {
+      "first_page_only": true,
+      "more_pages_reported": true,
+      "returned": 1
+    },
+    "token_omitted": true,
+    "query_omitted": true,
+    "real_source_response": true,
+    "wire_bytes_verified": false,
+    "candidate_transport_real": false,
+    "provider_calls": 0,
+    "tests": "assertions PASS"
+  },
+  "published_plugin_observation": {
+    "source": "ClinicalTrials.gov API v2",
+    "retrieved_at": "2026-12-25T18:40:50.843Z",
+    "nct_id": "NCT04383314",
+    "status": "COMPLETED",
+    "authoritative_title_matches": true,
+    "site_version": 4,
+    "site_status": "succeeded",
+    "has_mcp": true,
+    "not_candidate": true
+  },
+  "other_real_runtime": {
+    "native_playwright_installed": true,
+    "native_browser_binary_missing": true,
+    "system_chromium_wrapper_exit": 127,
+    "SDK_dependencies_unavailable": true
+  },
+  "new_paid_model_calls": 0,
+  "additional_cost_usd": 0,
+  "canary_script_sha256": "0d7dd6a0a17e62acfab1acda9a97d098ca04a17531a2819b24504ff13c7c365d",
+  "limitations": [
+    "Official rendered response is not raw HTTP bytes. Candidate accepted real source content through injected controlled transport, not direct Node network.",
+    "Published plugin confirmed current operational baseline, not candidate. No production publish, workflow activation, credentials or data private.",
+    "No proof of MCP candidate handshake, browser coffer inter-tab, Android or Windows execution."
+  ],
+  "operational_go": false
+}
