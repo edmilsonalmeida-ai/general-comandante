@@ -1,0 +1,79 @@
+{
+  "schema": "general.fontes.observation.v1",
+  "mission": "GENERAL-FONTES-MICELIO-20261225-C9",
+  "scope": "GENERAL_LAB_ONLY",
+  "executor": "CHATGPT_PLUGIN_TEMPORARIO",
+  "classification": "OBSERVATION_UNVERIFIED_BY_HOST",
+  "bound": false,
+  "independent_review": false,
+  "paid_model_calls": 0,
+  "observations": [
+    {
+      "tool": "crossref_doi",
+      "source": "https://api.crossref.org/works/10.1590%2Fes.288714",
+      "observed_at": "2026-12-25T16:34:10.058Z",
+      "http_status": 200,
+      "reported_sha256": "b616d96ad2142e6049617e4576f845b24f82818a03594dec98e96c5235d1a604",
+      "raw_http_sha256_recomputed": false,
+      "result": {
+        "ok": true,
+        "scope": "public_metadata_only",
+        "bytes": 17057,
+        "doi": "10.1590/es.288714",
+        "title": "EDUCAÇÃO DIGITAL E RECONFIGURAÇÃO DO TRABALHO DOCENTE",
+        "journal_raw": "Educação &amp; Sociedade",
+        "type": "journal-article",
+        "year": 2025,
+        "authors": [
+          {
+            "given": "Allan Kenji",
+            "family": "Seki"
+          }
+        ],
+        "authors_provenance": "Crossref plugin metadata observation",
+        "fulltext_verified": false,
+        "retraction_status": "not_determined",
+        "license_status": "not_determined_from_plugin_observation"
+      }
+    }
+  ],
+  "editorial_crosscheck": {
+    "kind": "prior_web_editorial_metadata_crosscheck",
+    "source": "https://new.scielo.br/j/es/a/7Vdn3TMZFLWvyPZBdWBPn6z/?format=html&ilang=pt_BR&lang=pt",
+    "source_record": "https://github.com/edmilsonalmeida-ai/general-comandante/issues/44#issuecomment-8069519991",
+    "counted_as_plugin_observation": false,
+    "http_status": null,
+    "reported_sha256": null,
+    "raw_bytes": null,
+    "doi": "10.1590/es.288714",
+    "journal_display": "Educação & Sociedade",
+    "authors_display": [
+      "Allan Kenji Seki"
+    ],
+    "authors_provenance": "prior SciELO editorial web metadata noted in source_record",
+    "year": 2025,
+    "volume": 46,
+    "publication_date": "2025-11-14",
+    "license_editorial_claim": "CC Attribution stated on editorial page; not inferred from Crossref or independently verified",
+    "license_verified": false,
+    "fulltext_verified": false,
+    "related_preprint": {
+      "doi": "10.1590/SciELOPreprints.11423",
+      "date": "2025-03-17",
+      "relationship": "distinct preprint identifier reported by editorial page",
+      "counted_as_plugin_observation": false,
+      "counted_as_independent_study": false
+    }
+  },
+  "limitations": {
+    "plugin_observation_count": 1,
+    "editorial_crosscheck_count": 1,
+    "fulltext_verified": false,
+    "retraction_status": "not_determined",
+    "crossref_raw_http_hash_reported_only": true,
+    "editorial_raw_http_evidence_available": false,
+    "metadata_is_not_study_eligibility_or_effectiveness_evidence": true,
+    "preprint_not_independent_study": true,
+    "host_stage_does_not_establish_binding_delivery_learning_or_review": true
+  }
+}
