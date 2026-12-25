@@ -1,0 +1,53 @@
+{
+  "scope": "HORUS_LAB_ONLY_SYNTHETIC_SOFTWARE_METADATA",
+  "parent_candidate_commit": "231c9c7386e4752a7b4eb0375d42abf05db445d8",
+  "review_kind": "REAL_EXTERNAL_AI_WEB_CHAT_CONTRACT_REVIEW_NOT_API_OR_HUMAN_REVIEW",
+  "provider": "DeepSeek Chat",
+  "observed_at_date": "2026-12-25",
+  "observed_ui_quota": "Free",
+  "input_tokens_observed": 326,
+  "output_tokens_observed": 1319,
+  "tokens_total": 1645,
+  "illustrative_off_peak_usd_not_charge": "0.0008403",
+  "model_version_observed": null,
+  "provider_api_receipt": null,
+  "new_paid_api_calls": 0,
+  "schema_prompt_summary": "A synthetic, nonpersonal public-registry metadata client contract; fixed HTTPS GET, bounded body, exact ID, first page, minimal fields. Request six critical offline test cases without approving results. No source code/private data provided.",
+  "observed_external_cases_summary": [
+    "Reject non-ASCII digits in ID.",
+    "Reject duplicate/conflicting JSON member names, not last-wins parsing.",
+    "Reject duplicate response IDs and ambiguous case variants.",
+    "Reject wrong/mixed envelopes rather than adapting them silently.",
+    "Reject ambiguous pagination and terminate local waiting at its budget; real network untested.",
+    "Do not coerce counts and booleans; clarify absence semantics."
+  ],
+  "adjudication": "Adapted cases to official ClinicalTrials.gov names. Input ASCII case normalization is explicit; response IDs canonical. nextPageToken is upstream-only; caller receives explicit first-page continuation status without token. Absent optional fields remain null rather than falsely zero/false or refusing all legacy records. Logical AbortSignal deadline is not proof of an actual DNS/TLS timeout or cancellation of a noncooperative external operation.",
+  "secondary_review": "Separate temporary AI audit verified exact prior helper: 2 positive, 11 expected refusals, 3 counterproofs (enum membership, synthetic email forwarded, no search field projection); not authenticated historical Colonia agent or independent human.",
+  "primary_sources": [
+    "https://clinicaltrials.gov/data-api/about-api/study-data-structure",
+    "https://clinicaltrials.gov/data-api/about-api/api-migration"
+  ],
+  "root_test_groups": {
+    "external_and_secondary_adapted": 13,
+    "prior_regressions": 17,
+    "total_pass": 30,
+    "baseline_new_negative_groups_failed": 4
+  },
+  "candidate_helper_sha256": "76ea12780cd98d5c39a446f6da7056ec6d9f6868231994196d3717732787c9c2",
+  "test_sha256": "1bd68866a5675006370f97e8e447c46ab758aad2f1716da4a187e8cf4bfabb52",
+  "limitations": [
+    "Summary of observed UI, not raw API transcript or billing reconciliation.",
+    "Both evaluations are AI; external model did not execute actual code.",
+    "Focal local tests with controlled transport, no real host, browser MCP or registry transport candidate verified.",
+    "Search projection only; exact-ID route may receive full public record. Input screening cannot certify absence of personal information.",
+    "No clinical conclusions, no production, no deployment."
+  ],
+  "operational_go": false,
+  "secondary_review_final": {
+    "review_type": "separate temporary AI read-only retest",
+    "exact_helper_sha256": "76ea12780cd98d5c39a446f6da7056ec6d9f6868231994196d3717732787c9c2",
+    "checks_pass": 12,
+    "checks": "4 unknown enums refused; synthetic email refused before dispatch; search field projection and no query receipt; explicit full-ID-route limitation; 3 decoded duplicates rejected; 2 noncooperative mocked fetch/body timeouts in 10001 ms, two signals aborted and one body canceled",
+    "decision": "GO focal LAB correction only; NO GO operational"
+  }
+}
