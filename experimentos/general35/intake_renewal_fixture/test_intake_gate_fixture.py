@@ -1,4 +1,4 @@
-import unittest,sqlite3,tempfile
+import unittest,sqlite3,tempfile,threading
 from pathlib import Path
 from dataclasses import replace
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -11,7 +11,7 @@ class T(unittest.TestCase):
   self.plan=m.Plan(2,"general35_intake_v2",1,h("e"),h("f"),222,h("a",40),1001,1601,h("d"),h("0"))
   self.obs=m.Observation(self.plan.destination,222,self.plan.commit,1,"workflow_dispatch","refs/heads/main",True,True,1005,h("1"),1436)
   self.db=sqlite3.connect(":memory:",isolation_level=None);self.addCleanup(self.db.close)
-  self.j=m.Journal(self.db)
+  self.j=m.Journal(self.db,clock=lambda:1010)
   self.db.execute("INSERT INTO intake_gate_fixture VALUES(?,?,?,?,?,?,?,?,?,'EXPIRED')",(1,self.old.destination,self.old.challenge,self.old.recipient_sha,self.old.run,self.old.commit,self.old.evidence_sha,self.old.expired_at,None))
  def test_success_replay_prior_retained(self):
   self.assertEqual(self.j.begin(self.old,self.plan,self.obs,1010)["state"],"CHECKING")
@@ -48,13 +48,13 @@ class T(unittest.TestCase):
   with tempfile.TemporaryDirectory() as root:
    p=Path(root)/"fixture.sqlite"
    with sqlite3.connect(p,isolation_level=None) as db:
-    j=m.Journal(db)
+    j=m.Journal(db,clock=lambda:1010)
     db.execute("INSERT INTO intake_gate_fixture VALUES(?,?,?,?,?,?,?,?,?,'EXPIRED')",(1,self.old.destination,self.old.challenge,self.old.recipient_sha,self.old.run,self.old.commit,self.old.evidence_sha,self.old.expired_at,None))
     self.assertEqual(j.begin(self.old,self.plan,self.obs,1010),{"state":"CHECKING","identity_bound":False,"enrollment_permitted":False})
    db.close()
    reopened=sqlite3.connect(p,isolation_level=None)
    try:
-    again=m.Journal(reopened)
+    again=m.Journal(reopened,clock=lambda:1011)
     self.assertRaises(PermissionError,again.begin,self.old,self.plan,self.obs,1011)
     self.assertEqual(reopened.execute("SELECT serial,state FROM intake_gate_fixture ORDER BY serial").fetchall(),[(1,"EXPIRED"),(2,"CHECKING")])
    finally:reopened.close()
@@ -77,8 +77,42 @@ class T(unittest.TestCase):
   self.assertEqual(self.db.execute("SELECT commit_sha,evidence_sha,not_after,plan_sha FROM intake_gate_fixture WHERE serial=2").fetchone(),(self.plan.commit,self.obs.packet_sha,self.plan.expires_at,m.digest(m.asdict(self.plan))))
  def test_default_isolation_rejected(self):
   db=sqlite3.connect(":memory:")
-  try:self.assertRaises(PermissionError,m.Journal,db)
+  try:self.assertRaises(PermissionError,m.Journal,db,clock=lambda:1010)
   finally:db.close()
+
+ def test_clock_revalidated_under_real_write_lock(self):
+  with tempfile.TemporaryDirectory() as root:
+   path=Path(root)/"locked.sqlite"
+   db=sqlite3.connect(path,isolation_level=None)
+   m.Journal(db,clock=lambda:1600)
+   db.execute("INSERT INTO intake_gate_fixture VALUES(?,?,?,?,?,?,?,?,?,'EXPIRED')",(1,self.old.destination,self.old.challenge,self.old.recipient_sha,self.old.run,self.old.commit,self.old.evidence_sha,self.old.expired_at,None))
+   ready=threading.Event();go=threading.Event();waiting=threading.Event();result=[];clock=[1600]
+   def work():
+    with sqlite3.connect(path,isolation_level=None,timeout=3) as second:
+     j=m.Journal(second,clock=lambda:clock[0])
+     second.set_trace_callback(lambda sql:waiting.set() if sql=="BEGIN IMMEDIATE" else None)
+     ready.set();go.wait(3)
+     try:result.append(j.begin(self.old,self.plan,self.obs,1600))
+     except PermissionError:result.append("denied")
+   t=threading.Thread(target=work);t.start()
+   try:
+    self.assertTrue(ready.wait(3));db.execute("BEGIN IMMEDIATE");go.set();self.assertTrue(waiting.wait(3));clock[0]=1601;db.commit();t.join(4)
+    self.assertFalse(t.is_alive());self.assertEqual(result,["denied"])
+    self.assertEqual(db.execute("SELECT serial,state FROM intake_gate_fixture").fetchall(),[(1,"EXPIRED")])
+   finally:
+    if db.in_transaction:db.rollback()
+    go.set();t.join(4);db.close()
+ def test_clock_expiry_before_commit_rolls_back(self):
+  ticks=iter([1600,1601]);self.j.clock=lambda:next(ticks)
+  self.assertRaises(PermissionError,self.j.begin,self.old,self.plan,self.obs,1599)
+  self.assertFalse(self.db.in_transaction)
+  self.assertEqual(self.db.execute("SELECT count(*) FROM intake_gate_fixture").fetchone(),(1,))
+ def test_clock_rollback_and_failure(self):
+  for ticks in ([1009,1011],[1011,1010],[1010,None],[1010]):
+   it=iter(ticks);self.j.clock=lambda:next(it)
+   self.assertRaises(PermissionError,self.j.begin,self.old,self.plan,self.obs,1010)
+   self.assertFalse(self.db.in_transaction)
+   self.assertEqual(self.db.execute("SELECT count(*) FROM intake_gate_fixture").fetchone(),(1,))
 
 if __name__=="__main__":
  unittest.main(verbosity=2)
