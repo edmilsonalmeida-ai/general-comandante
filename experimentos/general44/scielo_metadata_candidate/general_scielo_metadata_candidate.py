@@ -183,3 +183,52 @@ def parse_offline(response):
         "evidence":"OFFLINE_VALIDATED_ONLY","source_authenticated":False,
         "title_independently_pinned":True,
     }
+
+# Browser DOM source observation 2026-12-25: this is not an HTTP adapter.
+# Actual citation_publication_date was a YEAR, not a full date; license and
+# version relationship appeared in article-scoped visible editorial sections.
+DOM_FIELDS = {'source_url','head_meta','head_license','article_license','collection_date_text',
+              'issue_year','preprint_date_text','preprint_href'}
+DOM_META = {'citation_journal_title','citation_doi','dc.identifier','citation_title','citation_publication_date'}
+PT_MONTH = {'jan':1,'fev':2,'mar':3,'abr':4,'mai':5,'jun':6,'jul':7,'ago':8,'set':9,'out':10,'nov':11,'dez':12}
+
+def pt_day(value):
+    value=field_text(value,30)
+    match=re.fullmatch(r'([0-9]{1,2}) ([A-Za-z]{3}) ([0-9]{4})',value)
+    demand(match is not None,'EDITORIAL_DATE_SHAPE')
+    d,m,y=match.groups();demand(m.lower() in PT_MONTH,'EDITORIAL_MONTH')
+    try:return date(int(y),PT_MONTH[m.lower()],int(d)).isoformat()
+    except ValueError:raise Refused('EDITORIAL_DATE_INVALID') from None
+
+def parse_observed_dom(snapshot):
+    """Cross-check a selected *rendered DOM observation*, never raw HTTP bytes.
+
+    The caller supplies the observed values; no claims about TLS, response
+    status, original wire bytes, head completeness, or browser identity are made.
+    For this fixed canary, reject extra or contradictory fields, never invent
+    absent dates, head licenses, or preprint tags.
+    """
+    demand(type(snapshot) is dict and set(snapshot)==DOM_FIELDS,'DOM_SCHEMA')
+    demand(snapshot['source_url']==URL,'URL_NOT_ALLOWLISTED')
+    rawmeta=snapshot['head_meta'];demand(type(rawmeta) is list and len(rawmeta)==len(DOM_META),'DOM_META_COUNT')
+    meta={}
+    for row in rawmeta:
+        demand(type(row) is dict and set(row)=={'name','content'},'DOM_META_ROW')
+        key=row['name'];demand(type(key) is str and key in DOM_META and key not in meta,'DOM_META_NAME')
+        meta[key]=field_text(row['content'])
+    demand(set(meta)==DOM_META,'DOM_META_MISSING')
+    demand(doi(meta['citation_doi'])==DOI and meta['dc.identifier'].lower()=='doi:'+DOI,'DOI_DIVERGENCE')
+    demand(meta['citation_journal_title']==JOURNAL and meta['citation_title'].casefold()==TITLE.casefold(),'CITATION_DIVERGENCE')
+    demand(meta['citation_publication_date']=='2025' and snapshot['issue_year']=='2025','YEAR_DIVERGENCE')
+    demand(pt_day(snapshot['collection_date_text'])==PUBLISHED and pt_day(snapshot['preprint_date_text'])==PREPRINT_DATE,'EDITORIAL_DATE_DIVERGENCE')
+    demand(type(snapshot['preprint_href']) is str and snapshot['preprint_href'].lower()=='https://doi.org/'+PREPRINT,'PREPRINT_DIVERGENCE')
+    demand(snapshot['head_license']==[],'HEAD_LICENSE_CHANGED_REVIEW_REQUIRED')
+    demand(snapshot['article_license']==['https://creativecommons.org/licenses/by/4.0/'],'ARTICLE_LICENSE_DIVERGENCE')
+    canonical=json.dumps(snapshot,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode('utf-8')
+    return {'schema':'scielo-fixed-dom-observation-v1','source_url':URL,'article_id':ARTICLE_ID,'doi':DOI,
+            'title':meta['citation_title'],'journal':meta['citation_journal_title'],'year':2025,'published':PUBLISHED,
+            'head_date_granularity':'YEAR_ONLY','publication_date_source':'VISIBLE_COLLECTION_DATE',
+            'license_uri':snapshot['article_license'][0],'license_source':'ARTICLE_SCOPED_LINK_NOT_HEAD',
+            'preprint':{'doi':PREPRINT,'published':PREPRINT_DATE,'relationship':'earlier_version_not_independent_study','source':'VISIBLE_ARTICLE_HISTORY'},
+            'observation_digest_sha256':sha256(canonical).hexdigest(),'evidence':'OBSERVED_DOM_VALUES_VALIDATED_OFFLINE',
+            'source_authenticated':False,'raw_http_sha256':None,'live_adapter':False,'title_independently_pinned':True}

@@ -26,3 +26,7 @@ metadata tests. Transport must enforce byte/time bounds DURING I/O and
 provide authentic provenance; this parser cannot certify either. No network
 client, provider calls, costs, trigger, deployment, agent binding or general
 homologation. Preserve existing 22 published tools.
+
+## Checkpoint 25/12/2026 — observed DOM contract
+
+A real official browser observation for the fixed public article revealed a year-only citation_publication_date (2025), no head license and no preprint metadata tags in the examined head subset. The article's visible editorial sections and scoped license link provide collection publication date, preprint date/DOI and CC BY 4.0. The historical head parser correctly refused the actual reconstructed head (DATE_SHAPE); it must not invent missing values. `observed_dom_20261225.json` contains only selected observed bibliographic fields, not raw HTML, contact data or wire bytes. `parse_observed_dom` validates these values offline and separates observed provenance from authenticated transport. 19/19 root tests (5 new + 14 regressions), 17/17 separate reviewer focals. No transport or deployment proof, no new published tool; this is one already-known article, not a new observation or independent study count.
