@@ -177,3 +177,7 @@ Toda missão técnica deve cumprir `core/PROTOCOLO_ANTIRREPETICAO_5_0.md` antes 
 ## 25. Arquitetura Colônia 5.0 — autonomia proporcional aprovada
 
 A Arquitetura Colônia é uma evolução **incremental** do GENERAL e não uma reconstrução. Aplicar o protocolo de risco em [`core/POLITICA_AUTONOMIA_PROPORCIONAL_COLONIA_5_0.md`](core/POLITICA_AUTONOMIA_PROPORCIONAL_COLONIA_5_0.md). Executar de forma autônoma tarefas verdes e tarefas amarelas homologadas e reversíveis; interromper apenas a etapa vermelha que exija decisão humana específica. Não pedir autorização repetitiva para subtarefas já confiadas. Não assumir permissão técnica inexistente nem misturar GENERAL e CoorDIA; qualquer Vigia Estrutural inicia read-only e não modifica regras de segurança. A prioridade continua sendo o resultado comprovado com mínimo retrabalho.
+
+
+## Alinhamento estratégico COMANDANTE — PE-01
+O [Plano Estratégico 1](docs/estrategia/PE-01.md) orienta transversalmente toda criação, missão, adaptação, integração e aprendizagem. Registrar objetivos OE, contribuição, critérios de aceite, evidências, custo, limites, lição e checkpoint no registro de missão existente. Despriorizar iniciativas sem contribuição demonstrável; bloquear ações sem autorização ou gate técnico. O PE-01 não amplia permissões nem orçamento e não altera segregação de dados, gates LAB/produção ou requisitos de homologação.
