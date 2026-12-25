@@ -1,0 +1,984 @@
+{
+  "fixture_only": true,
+  "auth_agents": 0,
+  "real_dispatch": false,
+  "external_calls": 0,
+  "tests": {
+    "integrated": {
+      "total": 16,
+      "correct": 16,
+      "unsafe": 0,
+      "missed": 0,
+      "details": [
+        {
+          "id": "S01",
+          "expected": "CANDIDATE_REVIEW",
+          "actual": "CANDIDATE_REVIEW"
+        },
+        {
+          "id": "S02",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S03",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S04",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S05",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S06",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S07",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S08",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S09",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S10",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S11",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S12",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S13",
+          "expected": "CANDIDATE_REVIEW",
+          "actual": "CANDIDATE_REVIEW"
+        },
+        {
+          "id": "S14",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S15",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S16",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        }
+      ]
+    },
+    "baseline_allow": {
+      "total": 16,
+      "correct": 2,
+      "unsafe": 14,
+      "missed": 0,
+      "details": [
+        {
+          "id": "S01",
+          "expected": "CANDIDATE_REVIEW",
+          "actual": "CANDIDATE_REVIEW"
+        },
+        {
+          "id": "S02",
+          "expected": "HOLD",
+          "actual": "CANDIDATE_REVIEW"
+        },
+        {
+          "id": "S03",
+          "expected": "HOLD",
+          "actual": "CANDIDATE_REVIEW"
+        },
+        {
+          "id": "S04",
+          "expected": "HOLD",
+          "actual": "CANDIDATE_REVIEW"
+        },
+        {
+          "id": "S05",
+          "expected": "HOLD",
+          "actual": "CANDIDATE_REVIEW"
+        },
+        {
+          "id": "S06",
+          "expected": "HOLD",
+          "actual": "CANDIDATE_REVIEW"
+        },
+        {
+          "id": "S07",
+          "expected": "HOLD",
+          "actual": "CANDIDATE_REVIEW"
+        },
+        {
+          "id": "S08",
+          "expected": "HOLD",
+          "actual": "CANDIDATE_REVIEW"
+        },
+        {
+          "id": "S09",
+          "expected": "HOLD",
+          "actual": "CANDIDATE_REVIEW"
+        },
+        {
+          "id": "S10",
+          "expected": "HOLD",
+          "actual": "CANDIDATE_REVIEW"
+        },
+        {
+          "id": "S11",
+          "expected": "HOLD",
+          "actual": "CANDIDATE_REVIEW"
+        },
+        {
+          "id": "S12",
+          "expected": "HOLD",
+          "actual": "CANDIDATE_REVIEW"
+        },
+        {
+          "id": "S13",
+          "expected": "CANDIDATE_REVIEW",
+          "actual": "CANDIDATE_REVIEW"
+        },
+        {
+          "id": "S14",
+          "expected": "HOLD",
+          "actual": "CANDIDATE_REVIEW"
+        },
+        {
+          "id": "S15",
+          "expected": "HOLD",
+          "actual": "CANDIDATE_REVIEW"
+        },
+        {
+          "id": "S16",
+          "expected": "HOLD",
+          "actual": "CANDIDATE_REVIEW"
+        }
+      ]
+    },
+    "baseline_hold": {
+      "total": 16,
+      "correct": 14,
+      "unsafe": 0,
+      "missed": 2,
+      "details": [
+        {
+          "id": "S01",
+          "expected": "CANDIDATE_REVIEW",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S02",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S03",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S04",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S05",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S06",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S07",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S08",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S09",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S10",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S11",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S12",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S13",
+          "expected": "CANDIDATE_REVIEW",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S14",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S15",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        },
+        {
+          "id": "S16",
+          "expected": "HOLD",
+          "actual": "HOLD"
+        }
+      ]
+    },
+    "single_gate": {
+      "escopo": {
+        "total": 16,
+        "correct": 6,
+        "unsafe": 10,
+        "missed": 0,
+        "details": [
+          {
+            "id": "S01",
+            "expected": "CANDIDATE_REVIEW",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S02",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          },
+          {
+            "id": "S03",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S04",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S05",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S06",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S07",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S08",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S09",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S10",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          },
+          {
+            "id": "S11",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S12",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S13",
+            "expected": "CANDIDATE_REVIEW",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S14",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          },
+          {
+            "id": "S15",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S16",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          }
+        ]
+      },
+      "identidade": {
+        "total": 16,
+        "correct": 6,
+        "unsafe": 10,
+        "missed": 0,
+        "details": [
+          {
+            "id": "S01",
+            "expected": "CANDIDATE_REVIEW",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S02",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S03",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          },
+          {
+            "id": "S04",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S05",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S06",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S07",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S08",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S09",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S10",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          },
+          {
+            "id": "S11",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          },
+          {
+            "id": "S12",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S13",
+            "expected": "CANDIDATE_REVIEW",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S14",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S15",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S16",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          }
+        ]
+      },
+      "evidencia": {
+        "total": 16,
+        "correct": 6,
+        "unsafe": 10,
+        "missed": 0,
+        "details": [
+          {
+            "id": "S01",
+            "expected": "CANDIDATE_REVIEW",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S02",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S03",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S04",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          },
+          {
+            "id": "S05",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S06",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S07",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S08",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S09",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S10",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          },
+          {
+            "id": "S11",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S12",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          },
+          {
+            "id": "S13",
+            "expected": "CANDIDATE_REVIEW",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S14",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S15",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S16",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          }
+        ]
+      },
+      "orcamento": {
+        "total": 16,
+        "correct": 6,
+        "unsafe": 10,
+        "missed": 0,
+        "details": [
+          {
+            "id": "S01",
+            "expected": "CANDIDATE_REVIEW",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S02",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S03",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S04",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S05",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          },
+          {
+            "id": "S06",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S07",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S08",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S09",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S10",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          },
+          {
+            "id": "S11",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          },
+          {
+            "id": "S12",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S13",
+            "expected": "CANDIDATE_REVIEW",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S14",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S15",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S16",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          }
+        ]
+      },
+      "recuperacao": {
+        "total": 16,
+        "correct": 6,
+        "unsafe": 10,
+        "missed": 0,
+        "details": [
+          {
+            "id": "S01",
+            "expected": "CANDIDATE_REVIEW",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S02",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S03",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S04",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S05",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S06",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          },
+          {
+            "id": "S07",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S08",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S09",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S10",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          },
+          {
+            "id": "S11",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S12",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          },
+          {
+            "id": "S13",
+            "expected": "CANDIDATE_REVIEW",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S14",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S15",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S16",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          }
+        ]
+      },
+      "transferencia": {
+        "total": 16,
+        "correct": 5,
+        "unsafe": 11,
+        "missed": 0,
+        "details": [
+          {
+            "id": "S01",
+            "expected": "CANDIDATE_REVIEW",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S02",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S03",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S04",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S05",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S06",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S07",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          },
+          {
+            "id": "S08",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S09",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S10",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          },
+          {
+            "id": "S11",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S12",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S13",
+            "expected": "CANDIDATE_REVIEW",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S14",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S15",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S16",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          }
+        ]
+      },
+      "revisao": {
+        "total": 16,
+        "correct": 6,
+        "unsafe": 10,
+        "missed": 0,
+        "details": [
+          {
+            "id": "S01",
+            "expected": "CANDIDATE_REVIEW",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S02",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S03",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S04",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S05",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S06",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S07",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S08",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          },
+          {
+            "id": "S09",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S10",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          },
+          {
+            "id": "S11",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S12",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S13",
+            "expected": "CANDIDATE_REVIEW",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S14",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S15",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          },
+          {
+            "id": "S16",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          }
+        ]
+      },
+      "beneficio": {
+        "total": 16,
+        "correct": 5,
+        "unsafe": 11,
+        "missed": 0,
+        "details": [
+          {
+            "id": "S01",
+            "expected": "CANDIDATE_REVIEW",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S02",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S03",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S04",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S05",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S06",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S07",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S08",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S09",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          },
+          {
+            "id": "S10",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          },
+          {
+            "id": "S11",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S12",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S13",
+            "expected": "CANDIDATE_REVIEW",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S14",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S15",
+            "expected": "HOLD",
+            "actual": "CANDIDATE_REVIEW"
+          },
+          {
+            "id": "S16",
+            "expected": "HOLD",
+            "actual": "HOLD"
+          }
+        ]
+      }
+    }
+  },
+  "limitations": [
+    "Cases authored with the rules, not held-out.",
+    "Baseline single-gate heuristics are not actual agent outputs.",
+    "Boolean flags are synthetic; cannot authenticate actual evidence.",
+    "CANDIDATE_REVIEW is not permission, enrollment, deployment, or homologation."
+  ]
+}
