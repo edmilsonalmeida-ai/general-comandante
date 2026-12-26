@@ -16,9 +16,10 @@ MODULES=(
 def require(ok):
     if not ok:raise PermissionError('P2_ACTOR_STOP')
 
-def main(mode,role,app,sid,config_pin):
-    require(sys.flags.isolated and sys.flags.dont_write_bytecode and mode=='p2-cycle1'
-            and str(UUID(sid))==sid and re.fullmatch('[a-f0-9]{64}',config_pin))
+def main(mode,role,app,sid=None,config_pin=None):
+    require(sys.flags.isolated and sys.flags.dont_write_bytecode and mode in ('p2-inventory','p2-cycle1'))
+    if mode=='p2-inventory':require(sid is None and config_pin is None)
+    else:require(str(UUID(sid))==sid and re.fullmatch('[a-f0-9]{64}',config_pin))
     signal.alarm(110)
     root=Path(app);require(root.is_absolute() and root.resolve(strict=True)==root)
     path=root/'scripts/general35_ring9_actor_cli.py'
@@ -31,10 +32,14 @@ def main(mode,role,app,sid,config_pin):
     actor,signer=old.local_signer(role)
     for name,relative,pin in MODULES:
         module=old.approved_module(root,name,relative,pin)
+    ident={'role':role,'actor':actor,'public':signer.public_key().public_bytes_raw().hex(),
+           'uid':uid,'gid':gid,'pid':old.os.getpid()}
+    # Read-only exact P2 source visibility and local signer possession.
+    # Never enter the protocol or sign a broker operation in this mode.
+    if mode=='p2-inventory':old.emit(ident);return
     config=old.read_frame();require(old.digest(config)==config_pin)
     module.scope(config,role,actor,sid)
-    old.emit({'role':role,'actor':actor,'public':signer.public_key().public_bytes_raw().hex(),
-              'uid':uid,'gid':gid,'pid':old.os.getpid()})
+    old.emit(ident)
     module.serve(config,role,actor,sid,signer,sys.stdin.buffer.readline,
                  lambda raw:(sys.stdout.buffer.write(raw),sys.stdout.buffer.flush()))
 
