@@ -141,3 +141,89 @@ class LiveProtocolFixture(native.PostgreSQLTests):
             )
             sql = "SELECT encode(sha256(convert_to(string_agg(receipt_id::text,'' ORDER BY receipt_id),'UTF8')),'hex') FROM general_colony35.broker_receipt"
             self.assertEqual(admin.execute(sql).fetchone()[0], out["receipt_digest"])
+
+
+class PackagedWorkflow(unittest.TestCase):
+    def test_manual_guard_and_source_inventory(self):
+        import ast
+        import hashlib
+        import textwrap
+
+        from scripts.general35_pair_source import PATHS
+
+        root = Path(__file__).resolve().parents[1]
+        wf = (root / ".github/workflows/general35-sessions-lab.yml").read_text()
+        policy, body = wf.split("        run: |\n")
+        self.assertEqual(wf.count("secrets."), 2)
+        self.assertIn("secrets.GENERAL_LAB_HOST_PASSWORD", policy)
+        self.assertIn("secrets.GENERAL_LAB_PGHOST", policy)
+        for term in (
+            "workflow_dispatch",
+            "github.repository_id == '1389293938'",
+            "refs/heads/main",
+            "github.actor_id == '334182461'",
+            "github.run_attempt == '1'",
+            "environment: lab",
+            "permissions: {}",
+            "runs-on: [self-hosted, Windows, X64, general-lab]",
+        ):
+            self.assertIn(term, policy)
+        for term in (
+            "pull_request",
+            "schedule:",
+            "inputs:",
+            "uses:",
+            "OWNER_PASSWORD",
+            "secrets.GITHUB_TOKEN",
+        ):
+            self.assertNotIn(term, wf)
+        src = textwrap.dedent(body)
+        compile(src, "<workflow>", "exec")
+        v = {
+            s.targets[0].id: ast.literal_eval(s.value)
+            for s in ast.parse(src).body
+            if isinstance(s, ast.Assign)
+        }
+        self.assertEqual(
+            sorted(
+                [
+                    *PATHS,
+                    "core/colony_pipe35.py",
+                    "docs/missoes/role_inventory35.json",
+                    "scripts/general35_pair_review.py",
+                    "scripts/general35_session_lab.py",
+                ]
+            ),
+            v["FILES"],
+        )
+        digest = hashlib.sha256()
+        with tempfile.TemporaryDirectory() as d:
+            for path in v["FILES"]:
+                b = (root / path).read_bytes()
+                digest.update(hashlib.sha256(b).digest())
+                dest = Path(d) / path
+                dest.parent.mkdir(exist_ok=True, parents=True)
+                dest.write_bytes(b)
+            self.assertEqual(digest.hexdigest(), v["PIN"])
+            for package in ("core", "general_executor", "scripts"):
+                (Path(d) / package / "__init__.py").touch(exist_ok=False)
+            p = subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    "-B",
+                    "-c",
+                    (
+                        "import sys;sys.path.insert(0,sys.argv[1]);"
+                        "from scripts.general35_session_lab import launch;from general_executor.worker35 import ROOT;"
+                        "from core.colony_pair35 import verify_all;assert len(verify_all(ROOT))==4"
+                    ),
+                    d,
+                ],
+                check=False,
+                cwd=d,
+                env={},
+                timeout=12,
+                capture_output=True,
+            )
+            self.assertEqual(p.returncode, 0, p.stderr)
