@@ -128,6 +128,34 @@ class JournalTests(unittest.TestCase):
         path=extra_dir/j.FILENAME;j.Journal.create(path,self.c,self.before,lambda:True)
         with sqlite3.connect(path) as db:db.execute('CREATE TABLE extra(x)')
         with self.assertRaises(PermissionError):j.inspect(path)
+    def test_orphan_issue_deletion_or_alteration_refused(self):
+        for mutation in ('delete','alter'):
+            directory=Path(self.tmp.name)/mutation;directory.mkdir(mode=0o700)
+            path=directory/j.FILENAME;log=j.Journal.create(path,self.c,self.before,lambda:True)
+            _,ops,attempts=cycle_fixture(self.c,self.before)
+            prefix=ops['micelio'][:-3]
+            for q,o in prefix:
+                n=log._claim(q,'micelio',None);log._settle(n,{'parameter':q,'result':o})
+            stamp=datetime.fromisoformat(attempts['micelio','comprehension'][0]['issued_at'])
+            with patch.object(j,'now',lambda:stamp):log.issue('micelio','comprehension')
+            self.assertEqual(j.inspect(path)['issued'],1)
+            with sqlite3.connect(path) as db:
+                if mutation=='delete':db.execute('DELETE FROM issue')
+                else:db.execute("UPDATE issue SET raw=?",(b'{}',))
+            with self.assertRaises(PermissionError):j.inspect(path)
+    def test_ancestor_writable_and_parent_inode_swap_refused(self):
+        root=Path(self.tmp.name)
+        unsafe=root/'unsafe';unsafe.mkdir(mode=0o700);unsafe.chmod(0o777)
+        leaf=unsafe/'leaf';leaf.mkdir(mode=0o700)
+        with self.assertRaises(PermissionError):
+            j.Journal.create(leaf/j.FILENAME,self.c,self.before,lambda:True)
+        approved=root/'approved';approved.mkdir(mode=0o700);path=approved/j.FILENAME
+        log=j.Journal.create(path,self.c,self.before,lambda:True);inode=path.stat().st_ino
+        displaced=root/'displaced';approved.rename(displaced);approved.mkdir(mode=0o700)
+        (displaced/j.FILENAME).rename(path)
+        self.assertEqual(path.stat().st_ino,inode)  # file pin alone would pass
+        with self.assertRaises(PermissionError):j.inspect(path)
+        with self.assertRaises(PermissionError):log._claim(param(self.c,'micelio','open',{}),'micelio',None)
     def test_private_permissions_and_symlink_rejected(self):
         log=self.create();mode=self.path.stat().st_mode
         self.assertEqual(mode&0o777,0o600)
