@@ -20,6 +20,7 @@ from core import p2_windows_filesystem35 as fs
 AREA = "GENERAL-P2-35"
 PROBE = "storage-proof-v1.sqlite"
 JOURNAL = acl.JOURNAL
+ADMISSION = "p2-admission-c1.sqlite"
 MODIFY = 0x1301BF
 INHERIT = 0x03
 INHERITED = 0x10
@@ -307,6 +308,7 @@ class Store:
         self.refs, self.token = refs, token
         self.volume = refs[-1][1][0][0]
         self.integrity = integrity
+        self.retained = None
         self.active = True
 
     def check(self):
@@ -326,9 +328,18 @@ class Store:
             verify_acl(self.api.read_acl(h), self.sid, kind)
             return ident
 
+    def retained_names(self):
+        if getattr(self, "retained", None) is None:
+            return set()
+        # A retained C receipt is never trusted by filename alone.
+        expected_id, anchor, pin = self.retained
+        need(self.file(self.directory / ADMISSION, "database") == expected_id
+             and admission_pin(self, anchor, expected_id) == pin, "PROOF_BINDING")
+        return {ADMISSION}
+
     def inventory(self, name, rollback):
         need(name in (JOURNAL, PROBE), "PATH")
-        expected = {name}
+        expected = {name} | Store.retained_names(self)
         if name == JOURNAL:
             expected.add(PROBE)
         if rollback:
@@ -340,7 +351,7 @@ class Store:
         need(name in (JOURNAL, PROBE), "PATH")
         self.check()
         with stage("DIRECTORY_CONTENTS"):
-            need(set(os.listdir(self.directory)) == ({PROBE} if name == JOURNAL else set()),
+            need(set(os.listdir(self.directory)) == (({PROBE} | self.retained_names()) if name == JOURNAL else set()),
                  "DIRECTORY_CONTENTS")
         for suffix in ("", "-journal", "-wal", "-shm"):
             self.api.absent(self.directory / (name + suffix), "TARGET_PRESENT")
@@ -513,18 +524,39 @@ def prepare_write(store, db, ident):
     store.verify(JOURNAL, ident, rollback=True)
 
 
+def admission_pin(store, anchor, fid):
+    """Digest of the retained, ACL-verified host claim; never a grant."""
+    import hashlib
+    import json
+    path = store.directory / ADMISSION
+    with store.api.hold(path, "FILE_CHANGE") as h:
+        meta = store.api.metadata(h)
+        need(fs.metadata(meta, directory=False, volume=store.volume) == fid
+             and 0 < meta["size"] <= 1048576, "FILE_CHANGE")
+        with path.open("rb") as file:
+            raw = file.read(1048577)
+        need(len(raw) == meta["size"] and store.file(path, "database") == fid, "FILE_CHANGE")
+    key = ["p2-c1", anchor, fid, hashlib.sha256(raw).hexdigest()]
+    return hashlib.sha256(json.dumps(key, separators=(",", ":")).encode("ascii")).hexdigest()
+
+
 # No ambient activation. Each caller must hold the protected scope on its own
 # thread and must separately authenticate and hold the GEN2 exclusive lease.
 _BOUND = ContextVar("p2_windows_private_store", default=None)
 
 
 @contextmanager
-def bound_area(anchor):
+def bound_area(anchor, *, admission=None):
     need(_BOUND.get() is None, "PATH")
     with storage() as store:
+        if admission is not None:
+            need(type(admission) is str and re.fullmatch("[a-f0-9]{64}", admission), "PROOF_BINDING")
+            fid = store.file(store.directory / ADMISSION, "database")
+            store.retained = (fid, anchor, admission)
+        retained = store.retained_names()
         with stage("DIRECTORY_CONTENTS"):
             files = set(os.listdir(store.directory))
-            need(files in ({PROBE}, {PROBE, JOURNAL}), "DIRECTORY_CONTENTS")
+            need(files in ({PROBE} | retained, {PROBE, JOURNAL} | retained), "DIRECTORY_CONTENTS")
         check_marker(store, anchor=anchor)
         if JOURNAL in files:
             store.verify(JOURNAL)
