@@ -1,0 +1,29 @@
+name: GENERAL P2 synthetic Windows storage
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'core/p2_windows_store35.py'
+      - 'core/p2_journal35.py'
+      - 'tests/fixtures/p2_store35_windows.py'
+      - '.github/workflows/general35-p2-storage-ci.yml'
+      - '.github/workflows/general35-p2-private-store-lab.yml'
+permissions:
+  contents: read
+concurrency:
+  group: general35-storage-ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  isolated:
+    if: github.event.repository.private == false
+    runs-on: windows-2025
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Prove explicit ACL, observed rollback journal and closed reopen on disposable Windows
+        run: python -I -B -S tests/fixtures/p2_store35_windows.py
