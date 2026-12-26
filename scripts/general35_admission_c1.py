@@ -23,7 +23,11 @@ def launch():
         a.need(mode in ("observer", "writer") and sys.orig_argv[-1] == mode)
         host, pw = os.environ.pop("PGHOST"), os.environ.pop("PGPASSWORD")
         # Preserve the same minimal environment and verified Python bootstrap.
-        env = {**os.environ, "PGHOST": host, "PGPASSWORD": pw}
+        keep = {"SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "USERPROFILE", "LOCALAPPDATA",
+                "APPDATA", "TEMP", "TMP", "USERNAME", "COMPUTERNAME", "PATH"}
+        env = {k:v for k,v in os.environ.items() if k.upper() in keep}
+        env.update(EXPECTED)
+        env.update(PGHOST=host, PGPASSWORD=pw, GITHUB_RUN_ID=run, GITHUB_SHA=sha)
         h.stage = "CONNECT"
         with connect_host(host, pw) as conn:
             del host, pw
