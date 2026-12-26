@@ -14,10 +14,10 @@ REPO=Path(__file__).resolve().parents[1]
 CANDIDATE=REPO/"experimentos/general35/gen2_candidate"
 MANIFEST="44c907ab7f66383012bcf323e65e6ec4fd0f65d8cb3eb68dbabefff5555c3941"
 FILES={
-    "scripts/general35_expand_owner.py":"d8eb97dc5eebd858f4f7fa1a7e75cd39877c3a061d7187419b038b448ef5926c",
+    "scripts/general35_expand_owner.py":"2e886cc9793f24b902aef82148532a88f590ca4ed1cab913cf5cc66066a11dec",
     "scripts/general35_expand_plan.py":"709d99c79ededf0092a4cc2318073b10cc7bd7a8ef9730501eeae1c0eb6749d6",
-    "test_general35_expand_owner.py":"28fa8958f0e61e7f9766328be08185032a10666b92691b607d2b210ba34460f2",
-    "test_general35_expand_owner_native.py":"cf5ecdc9a93fe4adc1e46995a33c6116034683c4f9fd2c1267c6761fe7a2776b",
+    "test_general35_expand_owner.py":"4c0f9447a658e5f0100971d0d278f6fa74941074ca3b0e1845f096692d710169",
+    "test_general35_expand_owner_native.py":"53c3694808117015c2117245bf0964db75d7c1c8f6ff35b553d3d116a137a448",
 }
 GENERATED={"core/__init__.py","general_executor/__init__.py","scripts/__init__.py"}
 FIXTURES={

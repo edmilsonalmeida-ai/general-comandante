@@ -43,6 +43,26 @@ SELECT jsonb_build_object(
  'column_acl',(SELECT coalesce(jsonb_agg(jsonb_build_array(c.relname,a.attnum,a.attname,a.attacl::text)
                   ORDER BY c.relname COLLATE "C",a.attnum),'[]'::jsonb)
              FROM pg_attribute a JOIN relations c ON c.oid=a.attrelid WHERE a.attnum>0 AND NOT a.attisdropped),
+ 'column_definition',(SELECT coalesce(jsonb_agg(jsonb_build_array(c.relname,a.attnum,a.attname,a.atttypmod,
+                    format_type(a.atttypid,a.atttypmod),tn.nspname,t.typname,a.attnotnull,a.atthasdef,
+                    a.attidentity,a.attgenerated,a.attndims,a.attstorage,a.attcompression,
+                    cn.nspname,co.collname,pg_get_expr(d.adbin,d.adrelid,false))
+                    ORDER BY c.relname COLLATE "C",a.attnum),'[]'::jsonb)
+             FROM pg_attribute a JOIN relations c ON c.oid=a.attrelid
+             JOIN pg_type t ON t.oid=a.atttypid JOIN pg_namespace tn ON tn.oid=t.typnamespace
+             LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+             LEFT JOIN pg_collation co ON co.oid=a.attcollation LEFT JOIN pg_namespace cn ON cn.oid=co.collnamespace
+             WHERE c.relkind IN ('r','p') AND a.attnum>0 AND NOT a.attisdropped),
+ 'constraints',(SELECT coalesce(jsonb_agg(jsonb_build_array(r.relname,k.conname,k.contype,k.condeferrable,k.condeferred,k.convalidated,
+                   k.conislocal,k.coninhcount,k.connoinherit,k.conkey,k.confkey,fn.nspname,f.relname,
+                   pg_get_constraintdef(k.oid,false)) ORDER BY r.relname COLLATE "C",k.conname COLLATE "C"),'[]'::jsonb)
+             FROM pg_constraint k JOIN relations r ON r.oid=k.conrelid
+             LEFT JOIN pg_class f ON f.oid=k.confrelid LEFT JOIN pg_namespace fn ON fn.oid=f.relnamespace),
+ 'indexes',(SELECT coalesce(jsonb_agg(jsonb_build_array(t.relname,i.relname,pg_get_indexdef(x.indexrelid),
+                  x.indisvalid,x.indisready,x.indislive,x.indisunique,x.indisprimary,x.indisexclusion,
+                  x.indimmediate,x.indnullsnotdistinct,x.indisclustered,x.indisreplident)
+                  ORDER BY t.relname COLLATE "C",i.relname COLLATE "C"),'[]'::jsonb)
+             FROM pg_index x JOIN relations t ON t.oid=x.indrelid JOIN pg_class i ON i.oid=x.indexrelid),
  'policies',(SELECT coalesce(jsonb_agg(jsonb_build_array(tablename,policyname,permissive,roles,cmd,qual,with_check)
                 ORDER BY tablename COLLATE "C",policyname COLLATE "C"),'[]'::jsonb)
             FROM pg_policies WHERE schemaname='general_colony35'),
@@ -57,14 +77,14 @@ SELECT jsonb_build_object(
             FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid=d.defaclnamespace WHERE d.defaclnamespace=0 OR n.nspname='general_colony35')
  )
 """
-SCHEMA_FIELDS={"schema","database","roles","membership","relations","column_acl","policies","functions","triggers","default_acl"}
+SCHEMA_FIELDS={"schema","database","roles","membership","relations","column_acl","column_definition","constraints","indexes","policies","functions","triggers","default_acl"}
 
 def schema_fingerprint(conn):
     """Private catalog digest, not a substitute for an independent review/pin."""
     state=conn.execute(SCHEMA_SQL).fetchone()[0]
     require(type(state) is dict and state.keys()==SCHEMA_FIELDS and
             all(type(v) is list for v in state.values()) and
-            state["schema"] and state["database"] and state["functions"] and state["triggers"])
+            state["schema"] and state["database"] and state["functions"] and state["triggers"] and state["column_definition"] and state["constraints"] and state["indexes"])
     return review.digest(state)
 
 # Snapshot only existing gen1 data; new rows checked independently in full state.

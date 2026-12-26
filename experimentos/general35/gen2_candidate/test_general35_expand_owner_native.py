@@ -74,6 +74,32 @@ class Native(unittest.TestCase):
                         schema_pin=g.schema_fingerprint(db)
                         snapshot=db.execute(g.SNAPSHOT_SQL).fetchone()[0]
                     self.assertEqual({k:r[0] for k,r in snapshot.items()},g.COUNTS)
+                    if not race:
+                        class RollbackDDL(Exception): pass
+                        cases=(
+                           ('column_definition', ('ALTER TABLE general_colony35.memory ALTER COLUMN version SET DEFAULT 1',)),
+                           ('column_definition', ('ALTER TABLE general_colony35.memory ALTER COLUMN payload DROP NOT NULL',)),
+                           ('column_definition', ('ALTER TABLE general_colony35.broker_receipt ALTER COLUMN action TYPE varchar(64)',)),
+                           ('constraints', ('ALTER TABLE general_colony35.memory DROP CONSTRAINT memory_version_check', 'ALTER TABLE general_colony35.memory ADD CONSTRAINT memory_version_check CHECK (version>=0)')),
+                           ('indexes', ('DROP INDEX general_colony35.broker_receipt_actor','CREATE INDEX broker_receipt_actor ON general_colony35.broker_receipt(agent_id,generation)')),
+                        )
+                        for field, statements in cases:
+                            with self.subTest(field=field):
+                                with self.assertRaises(RollbackDDL):
+                                    with db.transaction():
+                                        db.execute('SET LOCAL search_path TO pg_catalog, pg_temp')
+                                        db.execute("SET LOCAL TIME ZONE 'UTC'")
+                                        original=db.execute(g.SCHEMA_SQL).fetchone()[0]
+                                        for stmt in statements: db.execute(stmt)
+                                        changed=db.execute(g.SCHEMA_SQL).fetchone()[0]
+                                        self.assertNotEqual(changed[field],original[field])
+                                        self.assertNotEqual(g.schema_fingerprint(db),schema_pin)
+                                        with self.assertRaises(PermissionError): g._guards(db,schema_pin)
+                                        raise RollbackDDL()
+                                with db.transaction():
+                                    db.execute('SET LOCAL search_path TO pg_catalog, pg_temp')
+                                    db.execute("SET LOCAL TIME ZONE 'UTC'")
+                                    self.assertEqual(g.schema_fingerprint(db),schema_pin)
                     args=dict(read_private=f.read,epoch=f.epoch,proposal_pin=f.proposalpin,snapshot_pin=g.review.digest(snapshot),schema_pin=schema_pin,inventory=f.inventory)
                     if race:
                         # A signed producer commits while rotate is waiting for the

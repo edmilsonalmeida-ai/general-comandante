@@ -114,7 +114,7 @@ class Test(unittest.TestCase):
         self.assertEqual(self.owner.inserts,[])
     def test_schema_pin_denies_definition_and_acl_drift(self):
         args=self.kwargs()
-        for field in ("functions","triggers","membership","column_acl"):
+        for field in ("functions","triggers","membership","column_acl","column_definition","constraints","indexes"):
             with self.subTest(field=field):
                 self.owner.catalog[field].append("changed")
                 with self.assertRaises(PermissionError):self.rotate(**args)
