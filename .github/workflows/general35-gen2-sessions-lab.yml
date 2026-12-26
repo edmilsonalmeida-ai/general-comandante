@@ -1,0 +1,127 @@
+name: GENERAL GEN2 signed sessions LAB
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: general35-local-readiness
+  cancel-in-progress: false
+
+jobs:
+  signed_sessions:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner && github.run_attempt == '1'
+    environment: lab
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 15
+    steps:
+      - name: Execute one authenticated nine-account LAB cycle and readback
+        shell: python.exe -I -B -S {0}
+        env:
+          PGHOST: ${{ secrets.GENERAL_LAB_PGHOST }}
+          PGPASSWORD: ${{ secrets.GENERAL_LAB_HOST_PASSWORD }}
+        run: |
+          import hashlib, io, os, pathlib, re, subprocess, sys, tempfile, urllib.request, zipfile
+          FILES = [
+              "core/br_science_catalog44.py",
+              "core/colony_content_resolver35.py",
+              "core/colony_fontes44.py",
+              "core/colony_fontes_result35.py",
+              "core/colony_lifecycle_reconcile35.py",
+              "core/colony_pair35.py",
+              "core/colony_pipe35.py",
+              "core/colony_postgres_broker.py",
+              "core/colony_registry.py",
+              "core/learning_authority35.py",
+              "core/learning_journal35.py",
+              "core/micelio_fontes_receipt_verify.py",
+              "core/micelio_ledger.py",
+              "core/ring9_actor_session.py",
+              "core/ring9_host_readback.py",
+              "core/ring9_host_session.py",
+              "core/ring9_runtime.py",
+              "docs/missoes/receipts/GENERAL-FONTES-MICELIO-20261224-C2.json",
+              "docs/missoes/receipts/GENERAL-FONTES-MICELIO-20261224-C3.json",
+              "docs/missoes/receipts/GENERAL-FONTES-MICELIO-20261224-C4.json",
+              "docs/missoes/receipts/GENERAL-FONTES-MICELIO-20261224-C5.json",
+              "docs/missoes/role_inventory35.json",
+              "experimentos/general35/gen2_candidate/scripts/general35_expand_plan.py",
+              "general_executor/agent_pair35.py",
+              "general_executor/connectors_ambiental44.py",
+              "general_executor/connectors_biblio44.py",
+              "general_executor/connectors_educacao44.py",
+              "general_executor/connectors_ibge44.py",
+              "general_executor/connectors_legal44.py",
+              "general_executor/fontes44/__init__.py",
+              "general_executor/fontes44/deepseek.py",
+              "general_executor/fontes44/lote.py",
+              "general_executor/fontes44/servidor.py",
+              "general_executor/public_get44.py",
+              "general_executor/tools_registry44.py",
+              "general_executor/worker35.py",
+              "scripts/general35_pair_review.py",
+              "scripts/general35_public_lab.py",
+              "scripts/general35_public_task.py",
+              "scripts/general35_resume_lab.py",
+              "scripts/general35_ring9_actor_cli.py",
+              "scripts/general35_ring9_windows.py",
+              "scripts/general35_session_lab.py",
+          ]
+          PIN = "b4aa6bd801881df8c372446f3ef686f7ef9470e1663bea12de8400e54475f751"
+
+          def check(ok):
+              if not ok:
+                  raise ValueError("condition")
+
+          class Direct(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  raise ValueError("no_redirect")
+
+          def run():
+              host = os.environ.pop("PGHOST")
+              pw = os.environ.pop("PGPASSWORD")
+              expected = {"RUNNER_NAME":"GENERAL-LAB-WINDOWS", "GITHUB_ACTOR":"edmilsonalmeida-ai",
+                          "GITHUB_ACTOR_ID":"334182461", "GITHUB_REF":"refs/heads/main",
+                          "GITHUB_EVENT_NAME":"workflow_dispatch","GITHUB_REPOSITORY":"edmilsonalmeida-ai/general-comandante",
+                          "GITHUB_REPOSITORY_ID":"1389293938","GITHUB_RUN_ATTEMPT":"1"}
+              check(all(os.environ.get(k) == v for k,v in expected.items()))
+              check(host and pw and os.environ.get("RUNNER_DEBUG") != "1")
+              sha = os.environ["GITHUB_SHA"]
+              check(re.fullmatch("[0-9a-f]{40}",sha))
+              python = pathlib.Path(os.environ["LOCALAPPDATA"]) / "GENERAL" / "operador-venv" / "Scripts" / "python.exe"
+              check(python.is_file() and python.resolve() == python)
+              url = "https://codeload.github.com/edmilsonalmeida-ai/general-comandante/zip/"+sha
+              client = urllib.request.build_opener(urllib.request.ProxyHandler({}),Direct())
+              with client.open(url,timeout=35) as response:
+                  check(response.status == 200 and response.geturl() == url)
+                  raw = response.read(8388609)
+              check(len(raw)<=8388608)
+              with zipfile.ZipFile(io.BytesIO(raw)) as bundle:
+                  check(len(bundle.infolist())<4000)
+                  names = ["general-comandante-"+sha+"/"+p for p in FILES]
+                  check(all(bundle.getinfo(n).file_size<131072 and bundle.namelist().count(n)==1 for n in names))
+                  sources = [bundle.read(n) for n in names]
+              check(hashlib.sha256(b"".join(hashlib.sha256(b).digest() for b in sources)).hexdigest()==PIN)
+              with tempfile.TemporaryDirectory(prefix="gen2-ring9-",dir=os.environ["RUNNER_TEMP"]) as temp:
+                  for rel,b in zip(FILES,sources):
+                      out = pathlib.Path(temp)/rel
+                      out.parent.mkdir(parents=True,exist_ok=True)
+                      with out.open("xb") as f:
+                          f.write(b)
+                  for package in ("core","general_executor","scripts"):
+                      (pathlib.Path(temp)/package/"__init__.py").touch(exist_ok=False)
+                  keep={"SYSTEMROOT","WINDIR","SYSTEMDRIVE","USERPROFILE","LOCALAPPDATA","TEMP","TMP","USERNAME","COMPUTERNAME"}
+                  env={k:v for k,v in os.environ.items() if k.upper() in keep}
+                  env.update(expected)
+                  env.update(RING35_MODE="RUN_GEN2_RING9_ONCE",PGHOST=host,PGPASSWORD=pw,PATH=str(pathlib.Path(os.environ["SystemRoot"])/"System32"))
+                  init="import sys;sys.path.insert(0,sys.argv[1]);from scripts.general35_ring9_windows import launch;sys.exit(launch())"
+                  p=subprocess.run([str(python),"-I","-B","-c",init,temp],env=env,cwd=temp,timeout=780,
+                                   stdin=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                  return p.returncode
+
+          try:
+              sys.exit(run())
+          except Exception:
+              sys.exit("GEN2_RING9_BOOTSTRAP_STOP")
