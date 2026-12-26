@@ -17,7 +17,8 @@ from core import p2_assessment35 as assessment
 from core.p2_solver35 import LESSON_PIN
 from core.colony_content_resolver35 import ContentScope, resolve_content
 from core.ring9_runtime import ROLES,Ring,digest,require
-from core.colony_postgres_broker import canonical
+from core.colony_postgres_broker import canonical,Broker,DOMAIN
+from core.learning_authority35 import MAX_TTL,NONCE
 from core.ring9_host_readback import OLD_RECEIPT_PIN
 
 NAMESPACE=UUID('54a25159-a9b9-4769-a455-1c9cc5c9580c')
@@ -60,29 +61,65 @@ class Cycle:
         nonce=digest(['p2-assessment',self.id,role,self.ring.member(role),self.sessions[role],stage])[:32]
         return assessment.make_challenge(role,stage,nonce,issued_at)
 
+FRAME_KEYS={'domain','seal','actor','session','action','args','issued','expires','nonce'}
+PARAM_KEYS=FRAME_KEYS|{'space','role','generation','request_sha256'}
+
 def _scope(cycle,role,parameter,action,args):
-    require(role in ROLES and parameter['actor']==cycle.ring.member(role)
+    require(type(parameter) is dict and parameter.keys()==PARAM_KEYS and role in ROLES
+            and parameter['domain']==DOMAIN and parameter['role']=='general35_'+role
+            and type(parameter['space']) is str and re.fullmatch('[0-9a-f]{64}',parameter['space'])
+            and type(parameter['nonce']) is str and NONCE.fullmatch(parameter['nonce'])
+            and type(parameter['issued']) is int and type(parameter['expires']) is int
+            and 0<parameter['expires']-parameter['issued']<=MAX_TTL
+            and parameter['request_sha256']==digest({k:parameter[k] for k in FRAME_KEYS})
+            and parameter['actor']==cycle.ring.member(role)
             and parameter['session']==cycle.sessions[role] and type(parameter['generation']) is int
             and parameter['generation']==2 and parameter['seal']==cycle.ring.seal
             and parameter['action']==action and canonical(parameter['args'])==canonical(args))
 
 def _result(cycle,role,parameter,result):
-    receipt=result['receipt']
-    require(receipt['request_sha256']==parameter['request_sha256'] and receipt['agent_id']==cycle.ring.member(role)
-            and receipt['session_id']==cycle.sessions[role] and receipt['generation']==2
-            and receipt['action']==parameter['action'] and receipt['repeated'] is False)
-    return result['data']
+    """Pure readback check, not cryptographic authentication. Future trusted
+    transport must preserve Broker.prepare and exact raw PostgreSQL result_text
+    captured privately before normal validation discards it.
+    """
+    require(type(result) is dict and result.keys()=={'receipt','data','result_text'})
+    receipt=result['receipt']; op=parameter['action'];args=parameter['args'];sid=cycle.sessions[role]
+    try:
+        Broker._check_receipt(receipt,cycle.ring.member(role),2)
+    except (KeyError,TypeError,ValueError,AttributeError,OverflowError):
+        raise PermissionError('P2_RECEIPT_REFUSED') from None
+    raw=result['result_text']
+    require(type(raw) is str and len(raw)<=1048576 and len(raw.encode())<=1048576
+            and sha256(raw.encode()).hexdigest()==receipt['result_sha256']
+            and canonical(json.loads(raw))==canonical(result['data'])
+            and receipt['request_sha256']==parameter['request_sha256']
+            and receipt['session_id']==sid and receipt['action']==op
+            and receipt['subject']==args.get('message_id',args.get('key',sid))
+            and receipt['repeated'] is False)
+    data=result['data']
+    if op in ('open','close'):require(data==sid)
+    elif op in ('send','ack'):require(data==args['message_id'])
+    elif op=='put_memory':require(canonical(data)==canonical({'key':args['key'],'version':args['version']}))
+    elif op=='read_messages':
+        require(type(data) is list and len(data)<=64)
+        for row in data:
+            require(type(row) is dict and row.keys()=={'message_id','sender','recipient','reply_to','payload','acknowledged'}
+                    and type(row['acknowledged']) is bool and row['sender']!=row['recipient']
+                    and cycle.ring.member(role) in (row['sender'],row['recipient'])
+                    and row['sender'] in cycle.ring.actors.values() and row['recipient'] in cycle.ring.actors.values()
+                    and type(row['payload']) is dict and row['payload'].keys()=={'ref'}
+                    and type(row['payload']['ref']) is str and re.fullmatch('sha256:[0-9a-f]{64}',row['payload']['ref']))
+            uid(row['message_id'])
+            if row['reply_to'] is not None:uid(row['reply_to'])
+    else:require(False)
+    return data
 
 def lesson_bytes():
     raw=assessment.canonical(assessment.lesson())
     require(sha256(raw).hexdigest()==LESSON_PIN)
     return raw
 
-def resolve_one_delivery(cycle,role,parameter,result,authorize):
-    """Only after a genuine Broker result, under host policy lock until release.
-    Neither this exact scope check nor callback authorizes access on its own.
-    Never resolve or send unrelated digest-only checkpoint rows.
-    """
+def _target_delivery(cycle,role,parameter,result):
     require(role in LEARNERS)
     _scope(cycle,role,parameter,'read_messages',{})
     rows=_result(cycle,role,parameter,result)
@@ -90,8 +127,15 @@ def resolve_one_delivery(cycle,role,parameter,result,authorize):
     target=[r for r in rows if r.get('message_id')==cycle.message_id(role)]
     expected={**cycle.message(role),'acknowledged':False}
     require(len(target)==1 and canonical(target[0])==canonical(expected))
-    scope=ContentScope(cycle.ring.member(role),cycle.sessions[role],2,'read_messages',
-                       cycle.message_id(role),LESSON_REF)
+    return ContentScope(cycle.ring.member(role),cycle.sessions[role],2,'read_messages',
+                        cycle.message_id(role),LESSON_REF)
+
+def resolve_one_delivery(cycle,role,parameter,result,authorize):
+    """Only after a genuine Broker result, under host policy lock until release.
+    Neither this exact scope check nor callback authorizes access on its own.
+    Never resolve or send unrelated digest-only checkpoint rows.
+    """
+    scope=_target_delivery(cycle,role,parameter,result)
     def permitted(s):
         return s==scope and authorize(s) is True
     return resolve_content(scope,permitted,lambda s:lesson_bytes() if s==scope else None)
@@ -114,7 +158,7 @@ def verify_signed_answer(cycle,role,challenge,answer_raw,source_raw,parameter,*,
     expected=cycle.challenge(role,challenge['stage'],datetime.fromisoformat(challenge['issued_at']))
     require(assessment.canonical(expected)==assessment.canonical(challenge))
     require(type(answer_raw) is bytes and 0<len(answer_raw)<=4096 and type(source_raw) is bytes
-            and sha256(source_raw).hexdigest()==LESSON_PIN and len(source_raw)<=4096)
+            and len(source_raw)<=4096 and sha256(source_raw).hexdigest()==LESSON_PIN)
     answer=json.loads(answer_raw)
     source=json.loads(source_raw)
     require(assessment.canonical(answer)==answer_raw and assessment.canonical(source)==source_raw)
@@ -150,6 +194,9 @@ def _index(name,rows):
     require(type(rows) is list)
     out={key(r):r for r in rows};require(len(out)==len(rows));return out
 
+def _same_index(actual,expected):
+    require(actual.keys()==expected.keys() and all(canonical(actual[k])==canonical(expected[k]) for k in expected))
+
 def _validate_counts(snapshot,expected):
     require(type(snapshot) is dict and snapshot.keys()=={'seal','old_receipt_count','old_receipt_digest',*BASE})
     require(snapshot['old_receipt_count']==77 and snapshot['old_receipt_digest']==OLD_RECEIPT_PIN)
@@ -168,9 +215,9 @@ def validate_start(cycle,snapshot):
         for v in (ring.question(r),ring.reply(r)):
             old_msgs[v['message_id']]={'message_id':v['message_id'],'sender':ring.member(r),
                  'recipient':v['peer'],'reply_to':v.get('reply_to'),'payload':{'ref':v['value']}}
-    require(_index('messages',snapshot['messages'])==old_msgs)
-    require(_index('acks',snapshot['acks'])=={mid:{'message_id':mid,'recipient':v['recipient']} for mid,v in old_msgs.items()})
-    require(_index('memories',snapshot['memories'])=={(ring.member(r),ring.task,1):
+    _same_index(_index('messages',snapshot['messages']),old_msgs)
+    _same_index(_index('acks',snapshot['acks']),{mid:{'message_id':mid,'recipient':v['recipient']} for mid,v in old_msgs.items()})
+    _same_index(_index('memories',snapshot['memories']),{(ring.member(r),ring.task,1):
             {'agent_id':ring.member(r),'key':ring.task,'version':1,'ref':ring.memory(r)['value']} for r in ROLES})
     require(not {cycle.message_id(r) for r in LEARNERS}.intersection(_index('messages',snapshot['messages'])))
 
@@ -185,36 +232,68 @@ def append_only(before,after):
         require(len(extra[name])==DELTA[name])
     return extra
 
-def verify_delta(cycle,before,after,receipts,attempts):
+def verify_delta(cycle,before,after,operations,attempts):
     """Independent host readback must NOT be assembled from operation results.
-    attempts[(role,stage)] = (issued challenge, already independently graded Grade).
-    No successful return claims semantic learning/retention or plugin permission.
+    operations[role] is ordered list of (Broker.prepare parameter, privately
+    captured result including exact result_text). These are trusted inputs,
+    not evidence of authentication by themselves. In an eventual live integration
+    actual Broker auth, fenced admission and independent DB readback are required.
+    attempts[(role,stage)] = (prospectively admitted challenge,answer bytes,source bytes).
+    Re-grade all raw answers at authoritative recorded_at; never trust Grade.
     """
     validate_start(cycle,before)
     _validate_counts(after,{k:BASE[k]+DELTA[k] for k in BASE})
     extra=append_only(before,after)
-    require(set(attempts)=={(r,s) for r in ROLES for s in STAGES})
-    answer_map={r:{} for r in ROLES}; ids=set()
-    for (r,s),(challenge,grade) in attempts.items():
-        require(challenge['stage']==s and type(grade) is assessment.Grade
-                and grade.role==r and grade.actor==cycle.ring.member(r) and grade.session==cycle.sessions[r]
-                and grade.stage==s and grade.assessment_id==challenge['assessment_id']
-                and grade.assessment_id not in ids)
-        require(assessment.canonical(cycle.challenge(r,s,datetime.fromisoformat(challenge['issued_at'])))==assessment.canonical(challenge))
-        ids.add(grade.assessment_id);answer_map[r][s]=answer_args(cycle,r,challenge,grade.answer_sha256)
-    require(_index('sessions',extra['sessions'])=={cycle.sessions[r]:{'session_id':cycle.sessions[r],
+    require(type(operations) is dict and set(operations)==set(ROLES)
+            and set(attempts)=={(r,s) for r in ROLES for s in STAGES})
+    answer_map={r:{} for r in ROLES}; used=frozenset(); receipts=[]
+    # Micelio distribution precedes all recipient sessions; all rows are read
+    # independently again after this contract. Never invent grading data.
+    ordered=('micelio',)+LEARNERS
+    last=None; nonces=set()
+    for r in ordered:
+        records=operations[r]
+        require(type(records) is list and len(records)==(13 if r=='micelio' else 7))
+        prefix=steps(cycle,r,{s:{} for s in STAGES})[:-3]
+        prior=()
+        for i,(parameter,result) in enumerate(records):
+            stamp=assessment.utc(datetime.fromisoformat(result['receipt']['recorded_at']))
+            require(last is None or stamp>=last); previous=last; last=stamp
+            if i<len(prefix):
+                action,args=prefix[i]
+                _scope(cycle,r,parameter,action,args)
+                _result(cycle,r,parameter,result)
+                if action=='read_messages':_target_delivery(cycle,r,parameter,result)
+            elif i==len(records)-1:
+                _scope(cycle,r,parameter,'close',{})
+                _result(cycle,r,parameter,result)
+            else:
+                stage=STAGES[i-len(prefix)]
+                challenge,raw,source=attempts[(r,stage)]
+                require(challenge['stage']==stage and source==lesson_bytes()
+                        and previous is not None and assessment.utc(datetime.fromisoformat(challenge['issued_at']))>=previous)
+                grade,answer=verify_signed_answer(cycle,r,challenge,raw,source,parameter,
+                                                 now=stamp,prior=prior,used_ids=used)
+                _result(cycle,r,parameter,result)
+                prior+=(grade,);used|={grade.assessment_id};answer_map[r][stage]=answer
+            require(parameter['issued']<=int(stamp.timestamp())<parameter['expires'])
+            require(parameter['nonce'] not in nonces); nonces.add(parameter['nonce'])
+            receipts.append(result['receipt'])
+        require(len(prior)==2)
+    require(len(used)==18 and len({r['request_sha256'] for r in receipts})==DELTA['receipts'])
+    _same_index(_index('sessions',extra['sessions']),{cycle.sessions[r]:{'session_id':cycle.sessions[r],
             'agent_id':cycle.ring.member(r),'closed':True} for r in ROLES})
-    require(_index('messages',extra['messages'])=={cycle.message_id(r):cycle.message(r) for r in LEARNERS})
-    require(_index('acks',extra['acks'])=={cycle.message_id(r):{'message_id':cycle.message_id(r),
+    _same_index(_index('messages',extra['messages']),{cycle.message_id(r):cycle.message(r) for r in LEARNERS})
+    _same_index(_index('acks',extra['acks']),{cycle.message_id(r):{'message_id':cycle.message_id(r),
             'recipient':cycle.ring.member(r)} for r in LEARNERS})
     memory={}
     for r in ROLES:
         for a in [cycle.memory(),*(answer_map[r][s] for s in STAGES)]:
             row={'agent_id':cycle.ring.member(r),'key':a['key'],'version':1,'ref':a['value']}
             memory[(row['agent_id'],row['key'],1)]=row
-    require(_index('memories',extra['memories'])==memory)
+    _same_index(_index('memories',extra['memories']),memory)
     found=_index('receipts',extra['receipts'])
-    require(found==_index('receipts',receipts))
+    _same_index(found,_index('receipts',receipts))
     from collections import Counter
     for r in ROLES:
         sid=cycle.sessions[r]; own=[q for q in receipts if q['session_id']==sid]
