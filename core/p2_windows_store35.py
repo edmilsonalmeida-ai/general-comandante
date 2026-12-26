@@ -27,7 +27,7 @@ PROTECTED = 0x1000
 # TrustedInstaller is an OS owner, never a grantee on the new objects.
 OS_OWNER = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
 STOPS = frozenset("""
-PLATFORM TOKEN INTEGRITY PROFILE NTFS PATH ANCESTOR_ROOT ANCESTOR_PARENT ANCESTOR_LOCAL
+PROOF_BINDING PLATFORM TOKEN INTEGRITY PROFILE NTFS PATH ANCESTOR_ROOT ANCESTOR_PARENT ANCESTOR_LOCAL
 LEGACY_COLLISION EXISTING_DIRECTORY CREATE_DIRECTORY SECURITY_DESCRIPTOR
 DIRECTORY_ACL DIRECTORY_CHANGE DIRECTORY_CONTENTS TARGET_PRESENT CREATE_FILE
 FILE_ACL FILE_CHANGE SIDECAR_ACL
@@ -408,6 +408,9 @@ def storage(*, initialize=False):
 
 def settings(conn, *, readonly):
     with stage("SQLITE_SETTINGS"):
+        active = _BOUND.get()
+        if active is not None:
+            need(active.active and _runtime(conn) == active.runtime, "PROOF_BINDING")
         conn.execute("PRAGMA trusted_schema=OFF")
         conn.execute("PRAGMA temp_store=MEMORY")
         if not readonly:
@@ -431,38 +434,83 @@ def probe_connection(store, readonly):
         db.close()
 
 
-def check_marker(store, expected=None):
+def _runtime(conn):
+    from hashlib import sha256
+    import json
+    version, source = conn.execute("SELECT sqlite_version(),sqlite_source_id()").fetchone()
+    opts = sorted(x[0] for x in conn.execute("PRAGMA compile_options"))
+    need(version == sqlite3.sqlite_version and 0 < len(opts) <= 512, "SQLITE_SETTINGS")
+    return (version, sha256(source.encode("utf-8")).hexdigest(),
+            sha256(json.dumps(opts, ensure_ascii=True, separators=(",", ":")).encode()).hexdigest(),
+            sys.version, sys.executable)
+
+
+def _principal(run, commit):
+    need(type(run) is str and re.fullmatch("[1-9][0-9]{0,19}", run)
+         and type(commit) is str and re.fullmatch("[a-f0-9]{40}", commit), "PROOF_BINDING")
+
+
+def _anchor(store, fid, runtime, run, commit, salt):
+    """Only this digest is public. The random salt and native rows stay local."""
+    from hashlib import sha256
+    import json
+    _principal(run, commit)
+    need(type(salt) is bytes and len(salt) == 32, "PROOF_BINDING")
+    obj = ["storage-proof-v1", run, commit, salt.hex(), runtime,
+           store.sid, store.integrity, store.token, [ref[1] for ref in store.refs], fid]
+    return sha256(json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def check_marker(store, expected=None, *, anchor):
     with stage("SQLITE_REOPEN"):
+        need(type(anchor) is str and re.fullmatch("[a-f0-9]{64}", anchor), "PROOF_BINDING")
         start = store.file(store.directory / PROBE, "database")
         need(expected is None or start == expected, "FILE_CHANGE")
         with probe_connection(store, True) as db:
             need(db.execute("PRAGMA quick_check").fetchall() == [("ok",)]
-                 and db.execute("SELECT type,name FROM sqlite_schema").fetchall() == [("table", "proof")]
-                 and db.execute("SELECT value FROM proof").fetchall() == [(35,)], "SQLITE_REOPEN")
+                 and db.execute("SELECT type,name FROM sqlite_schema").fetchall() == [("table", "proof")],
+                 "SQLITE_REOPEN")
+            rows = db.execute("SELECT value,run,revision,salt FROM proof LIMIT 2").fetchall()
+            need(len(rows) == 1 and rows[0][0] == 35, "SQLITE_REOPEN")
+            runtime = _runtime(db)
+            need(_anchor(store, start, runtime, *rows[0][1:]) == anchor, "PROOF_BINDING")
+            store.runtime = runtime
         need(store.file(store.directory / PROBE, "database") == start, "FILE_CHANGE")
 
 
-def initialize_probe():
-    """One-time private area. Only the synthetic proof is kept. No cycle data."""
+def initialize_probe(run, commit):
+    """Single admission. Keep only a synthetic proof, never cycle data."""
+    _principal(run, commit)
+    salt = os.urandom(32)
     with storage(initialize=True) as store:
         db_id = store.allocate(PROBE)
         identity = store.verify(PROBE)
         need(identity[0] == db_id, "FILE_CHANGE")
         with stage("SQLITE_TRANSACTION"), probe_connection(store, False) as db:
-            for sql in ("CREATE TABLE proof(value INTEGER NOT NULL)", "INSERT INTO proof VALUES(35)"):
+            for sql, args in (("CREATE TABLE proof(value INTEGER, run TEXT, revision TEXT, salt BLOB)", ()),
+                              ("INSERT INTO proof VALUES(35,?,?,?)", (run, commit, salt))):
                 db.execute("BEGIN IMMEDIATE")
-                db.execute(sql)
+                db.execute(sql, args)
                 store.verify(PROBE, identity, rollback=True)
                 db.commit()
                 store.verify(PROBE, identity)
-        check_marker(store, db_id)
+            anchor = _anchor(store, db_id, _runtime(db), run, commit, salt)
+        check_marker(store, db_id, anchor=anchor)
         store.verify(PROBE, identity)
-    # Second session, independent handles. No live journal admission.
     with storage() as reopened:
         reopened.verify(PROBE, identity)
-        check_marker(reopened, db_id)
+        check_marker(reopened, db_id, anchor=anchor)
         reopened.verify(PROBE, identity)
-    return "P2_PRIVATE_STORAGE_VERIFIED"
+    return anchor
+
+
+def prepare_write(store, db, ident):
+    """Acquire and verify this transaction's rollback file before admitting
+    the private payload. A fixed header update starts SQLite journaling.
+    """
+    need(db.in_transaction and _runtime(db) == store.runtime, "PROOF_BINDING")
+    db.execute("PRAGMA user_version=35")
+    store.verify(JOURNAL, ident, rollback=True)
 
 
 # No ambient activation. Each caller must hold the protected scope on its own
@@ -471,13 +519,13 @@ _BOUND = ContextVar("p2_windows_private_store", default=None)
 
 
 @contextmanager
-def bound_area():
+def bound_area(anchor):
     need(_BOUND.get() is None, "PATH")
     with storage() as store:
         with stage("DIRECTORY_CONTENTS"):
             files = set(os.listdir(store.directory))
             need(files in ({PROBE}, {PROBE, JOURNAL}), "DIRECTORY_CONTENTS")
-        check_marker(store)
+        check_marker(store, anchor=anchor)
         if JOURNAL in files:
             store.verify(JOURNAL)
         handle = _BOUND.set(store)

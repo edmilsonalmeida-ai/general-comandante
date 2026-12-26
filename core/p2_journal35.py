@@ -66,24 +66,28 @@ def ancestors(parent):
     return tuple(chain)
 
 @contextmanager
-def windows_area():
+def windows_area(*, anchor):
     """Hold native directory handles for the entire caller's lease and I/O.
     This never provisions a directory or dispatches a broker operation.
     """
     require(os.name=='nt')
     from core import p2_windows_store35 as nt
-    with nt.bound_area() as path:
+    with nt.bound_area(anchor) as path:
         yield path
 
 def _windows_store(path):
     from core import p2_windows_store35 as nt
     return nt.bound_store(path)
 
+def _prepare_write(db,path,ident):
+    if os.name=='nt':
+        from core.p2_windows_store35 import prepare_write
+        prepare_write(_windows_store(path),db,ident)
+
 def _before_commit(db,path,ident):
     if os.name=='nt':
-        # A writer must have a private DELETE-mode rollback journal. A
-        # read-only transaction has no sidecar. No WAL, SHM or recovery here.
-        _windows_store(path).verify(FILENAME,ident,rollback=db.total_changes>0)
+        # Every Windows writer pre-acquired a private sidecar.
+        _windows_store(path).verify(FILENAME,ident,rollback=True)
     else:
         private(path,ident)
 
@@ -232,6 +236,7 @@ class Journal:
         db=connect(path,ident)
         try:
             db.executescript('BEGIN IMMEDIATE;'+SCHEMA)
+            _prepare_write(db,path,ident)
             db.execute('INSERT INTO control VALUES(1,?,?,?,?,?,NULL,NULL,NULL)',
                        (raw,pin,fence,'ACTIVE',digest(['p2-journal-v1',pin,fence])))
             require(lease() is True);_before_commit(db,path,ident);db.commit();private(path,ident)
@@ -246,6 +251,7 @@ class Journal:
             data=audit(db)
             m,fence,state,*_=data
             require(state=='ACTIVE' and sha(self._fence.encode())==fence and pack(m['plan'])==pack(plan(self.cycle)) and pack(m['identity'])==pack(self.ident))
+            _prepare_write(db,self.path,self.ident)
             yield db,data
             require(self.lease() is True);_before_commit(db,self.path,self.ident);db.commit();private(self.path,self.ident)
         except BaseException:

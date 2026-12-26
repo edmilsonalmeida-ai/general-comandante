@@ -79,6 +79,21 @@ class StorePolicy(unittest.TestCase):
             store.ancestor({**base, "owner": OTHER}, USER)
         store.ancestor({**base, "aces": [ace(OTHER, 0x1200a9, 0)]}, USER)
 
+    def test_proof_is_specific_to_identity_files_and_build(self):
+        example = SimpleNamespace(sid=USER, integrity=("S-1-16-8192", 1), token={"sid": USER},
+                                  refs=[("path", ((4, "id"), sample("directory")), {})])
+        args = [example, (4, "file"), ("3.45.1", "src", "build"), "123", "b"*40, b"x"*32]
+        original = store._anchor(*args)
+        for index, replacement in [(1, (4, "copy")), (2, ("3.45.1", "src", "other")),
+                                   (3, "456"), (4, "f"*40), (5, b"y"*32)]:
+            changed = list(args)
+            changed[index] = replacement
+            self.assertNotEqual(original, store._anchor(*changed))
+        example.refs[0][1][1]["aces"][0]["mask"] = 1
+        self.assertNotEqual(original, store._anchor(*args))
+        with self.assertRaises(store.StoreStop):
+            store._principal("invalid", "b"*40)
+
     def test_integrity(self):
         for sid, bits in [("S-1-16-4096", 1), ("S-1-16-8192", 0), ("S-1-16-8192", True),
                           ("S-1-16-8192", 8), ("S-1-16-8192\n", 1), (USER, 1)]:
@@ -118,7 +133,7 @@ class StorePolicy(unittest.TestCase):
 
     def test_marker_uses_actual_file_checks(self):
         with self.assertRaises(store.StoreStop):
-            store.check_marker(SimpleNamespace())
+            store.check_marker(SimpleNamespace(), anchor="0"*64)
         self.assertEqual(store.reason(ValueError("raw")), "NATIVE_ERROR")
         self.assertEqual(store.reason(store.StoreStop("private or remote")), "NATIVE_ERROR")
 
@@ -144,12 +159,12 @@ class OperatorPolicy(unittest.TestCase):
 
     def test_all_sources_pinned_twice(self):
         expected = {f"core.{name}": sha256((ROOT / "core" / (name + ".py")).read_bytes()).hexdigest()
-                    for name in ("p2_windows_acl35", "p2_windows_filesystem35", "p2_windows_store35")}
+                    for name in ("p2_windows_acl35", "p2_windows_filesystem35", "p2_windows_explicit_diag35", "p2_windows_store35")}
         self.assertEqual(self.ns["PINS"], expected)
         child = ast.parse(self.ns["CHILD"])
         pins = next(x for x in child.body if isinstance(x, ast.Assign) and x.targets[0].id == "PINS")
         self.assertEqual(ast.literal_eval(pins.value), expected)
-        self.assertIn("store.initialize_probe()", self.ns["CHILD"])
+        self.assertIn("store.initialize_probe(sys.argv[1],sys.argv[2])", self.ns["CHILD"])
 
     def test_fixed_receipt_enum(self):
         self.assertEqual(set(self.ns["STOPS"]), store.STOPS)

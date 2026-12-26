@@ -16,6 +16,10 @@ concurrency:
 jobs:
   isolated:
     if: github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        boundary: [complete, claim, settle]
     runs-on: windows-2025
     timeout-minutes: 6
     steps:
@@ -26,4 +30,4 @@ jobs:
         with:
           python-version: '3.12'
       - name: Prove explicit ACL, observed rollback journal and closed reopen on disposable Windows
-        run: python -I -B -S tests/fixtures/p2_store35_windows.py
+        run: python -I -B -S tests/fixtures/p2_store35_windows.py ${{ matrix.boundary }}
