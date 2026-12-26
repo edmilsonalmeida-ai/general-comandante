@@ -7,6 +7,7 @@ Deployment tests contain synthetic data only. No local IDs in public output.
 Trusted boundary excludes a hostile owner, Windows administrators and SYSTEM.
 """
 from contextlib import contextmanager, ExitStack
+from contextvars import ContextVar
 from pathlib import Path
 import os
 import re
@@ -26,10 +27,10 @@ PROTECTED = 0x1000
 # TrustedInstaller is an OS owner, never a grantee on the new objects.
 OS_OWNER = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
 STOPS = frozenset("""
-PLATFORM TOKEN PROFILE NTFS PATH ANCESTOR_ROOT ANCESTOR_PARENT ANCESTOR_LOCAL
+PLATFORM TOKEN INTEGRITY PROFILE NTFS PATH ANCESTOR_ROOT ANCESTOR_PARENT ANCESTOR_LOCAL
 LEGACY_COLLISION EXISTING_DIRECTORY CREATE_DIRECTORY SECURITY_DESCRIPTOR
 DIRECTORY_ACL DIRECTORY_CHANGE DIRECTORY_CONTENTS TARGET_PRESENT CREATE_FILE
-FILE_ACL FILE_CHANGE SIDECAR_ACL SIDECAR_MISSING SIDECAR_UNEXPECTED
+FILE_ACL FILE_CHANGE SIDECAR_ACL
 SQLITE_SETTINGS SQLITE_TRANSACTION SQLITE_REOPEN TOKEN_CHANGED NATIVE_ERROR
 """.split())
 
@@ -119,6 +120,14 @@ def ancestor(row, sid, *, root=False, local=False):
             need(not a["mask"] & ~permitted, code)
 
 
+def check_label(sid, mask):
+    # Unlabeled objects have medium integrity. Explicit labels must enforce
+    # NO_WRITE_UP and be at least medium. Never install or modify a label.
+    need(type(sid) is str and re.fullmatch(r"S-1-16-[0-9]{4,5}", sid)
+         and 8192 <= int(sid.split("-")[-1]) <= 16384
+         and type(mask) is int and mask in (1, 3, 5, 7), "INTEGRITY")
+
+
 class Native(fs.Win32):
     def __init__(self):
         super().__init__()
@@ -179,6 +188,55 @@ class Native(fs.Win32):
             if sd:
                 self.free(sd)
 
+    def process_integrity(self):
+        c, w = self.c, self.w
+        token = w.HANDLE()
+        with stage("INTEGRITY"):
+            self.no_impersonation()
+            need(self.process_token(self.process(), 8, c.byref(token)), "INTEGRITY")
+            try:
+                # TokenIntegrityLevel=25, TokenMandatoryPolicy=27
+                raw = c.create_string_buffer(4096)
+                size, policy = w.DWORD(), w.DWORD()
+                need(self.info(token, 25, raw, len(raw), c.byref(size))
+                     and c.sizeof(c.c_void_p) < size.value <= len(raw), "INTEGRITY")
+                ptr = c.cast(raw, c.POINTER(c.c_void_p)).contents.value
+                need(ptr and c.addressof(raw) <= ptr <= c.addressof(raw) + size.value - 12
+                     and c.c_ubyte.from_address(ptr + 1).value == 1, "INTEGRITY")
+                name = self.sid(ptr)
+                need(self.info(token, 27, c.byref(policy), c.sizeof(policy), c.byref(size))
+                     and size.value == 4 and policy.value in (1, 3), "INTEGRITY")
+                check_label(name, policy.value)
+                return name, policy.value
+            finally:
+                self.close(token)
+
+    def object_integrity(self, h):
+        c = self.c
+        sacl, sd = c.c_void_p(), c.c_void_p()
+        # LABEL_SECURITY_INFORMATION only. No audit entries or privileges.
+        with stage("INTEGRITY"):
+            try:
+                need(self.sec(h, 1, 0x10, None, None, None, c.byref(sacl),
+                              c.byref(sd)) == 0 and sd, "INTEGRITY")
+                if not sacl:
+                    return
+                info = self.AclSize()
+                need(self.acl_info(sacl, c.byref(info), c.sizeof(info), 2)
+                     and info.count in (0, 1) and 8 <= info.used <= 65535, "INTEGRITY")
+                if not info.count:
+                    return
+                ptr = c.c_void_p()
+                need(self.ace(sacl, 0, c.byref(ptr)) and ptr
+                     and sacl.value + 8 <= ptr.value <= sacl.value + info.used - 20, "INTEGRITY")
+                head = self.Header.from_address(ptr.value)
+                need(head.kind == 0x11 and head.size == 20 and not head.flags & acl.INHERIT_ONLY
+                     and c.c_ubyte.from_address(ptr.value + 9).value == 1, "INTEGRITY")
+                check_label(self.sid(ptr.value + 8), c.c_uint32.from_address(ptr.value + 4).value)
+            finally:
+                if sd:
+                    self.free(sd)
+
     def read_acl(self, h):
         c, w = self.c, self.w
         owner_ptr, group, dacl, sd = (c.c_void_p() for _ in range(4))
@@ -222,18 +280,20 @@ class Native(fs.Win32):
                 meta = self.metadata(h)
                 ident = fs.metadata(meta, directory=False, volume=volume)
                 need(meta["size"] == 0, "CREATE_FILE")
+                self.object_integrity(h)
                 verify_acl(self.read_acl(h), sid, "database")
                 return ident
             finally:
                 need(self.close(h), "CREATE_FILE")
 
 
-def _directory(api, path, h, sid, volume, *, root=False, local=False, private=False):
+def _directory(api, h, sid, volume, *, root=False, local=False, private=False):
     code = "DIRECTORY_ACL" if private else "ANCESTOR_LOCAL" if local else "ANCESTOR_ROOT" if root else "ANCESTOR_PARENT"
     with stage(code):
         ident = fs.metadata(api.metadata(h), directory=True, volume=volume)
         row = api.read_acl(h)
         if private:
+            api.object_integrity(h)
             verify_acl(row, sid, "directory")
         else:
             ancestor(row, sid, root=root, local=local)
@@ -242,24 +302,27 @@ def _directory(api, path, h, sid, volume, *, root=False, local=False, private=Fa
 
 class Store:
     """Valid only while its ancestor handles and the directory lock are held."""
-    def __init__(self, api, sid, directory, refs, token):
+    def __init__(self, api, sid, directory, refs, token, integrity):
         self.api, self.sid, self.directory = api, sid, directory
         self.refs, self.token = refs, token
         self.volume = refs[-1][1][0][0]
+        self.integrity = integrity
         self.active = True
 
     def check(self):
         need(self.active and self.api.token() == self.token, "TOKEN_CHANGED")
+        need(self.api.process_integrity() == self.integrity, "INTEGRITY")
         need(self.api.local() == self.directory.parent, "PROFILE")
         for path, expected, options in self.refs:
             with self.api.hold(path, "DIRECTORY_CHANGE") as h:
-                current = _directory(self.api, path, h, self.sid, self.volume, **options)
+                current = _directory(self.api, h, self.sid, self.volume, **options)
             need(current == expected, "DIRECTORY_CHANGE")
 
     def file(self, path, kind):
         code = "SIDECAR_ACL" if kind == "rollback" else "FILE_ACL"
         with stage(code), self.api.handle(path) as h:
             ident = fs.metadata(self.api.metadata(h), directory=False, volume=self.volume)
+            self.api.object_integrity(h)
             verify_acl(self.api.read_acl(h), self.sid, kind)
             return ident
 
@@ -308,6 +371,7 @@ def storage(*, initialize=False):
         api = Native()
         token = api.token()
         sid = owner(token)
+        integrity = api.process_integrity()
     local = api.local()
     leaf = local / AREA
     refs, volume = [], None
@@ -315,7 +379,7 @@ def storage(*, initialize=False):
         for path in list(reversed(local.parents)) + [local]:
             options = {"root": path == Path(local.anchor), "local": path == local}
             handle = stack.enter_context(api.hold(path, "PATH"))
-            entry = _directory(api, path, handle, sid, volume, **options)
+            entry = _directory(api, handle, sid, volume, **options)
             volume = entry[0][0]
             refs.append((path, entry, options))
         # Refuse parallel legacy admission. Never inspect any journal contents.
@@ -328,12 +392,12 @@ def storage(*, initialize=False):
         if initialize:
             api.create_directory(leaf, sid)
         handle = stack.enter_context(api.hold(leaf, "DIRECTORY_ACL"))
-        entry = _directory(api, leaf, handle, sid, volume, private=True)
+        entry = _directory(api, handle, sid, volume, private=True)
         refs.append((leaf, entry, {"private": True}))
         need(len(set(r[1][0] for r in refs)) == len(refs), "DIRECTORY_CHANGE")
         with stage("DIRECTORY_ACL"):
             need(acl._effective_directory_access(leaf, sid) is True, "DIRECTORY_ACL")
-        store = Store(api, sid, leaf, refs, token)
+        store = Store(api, sid, leaf, refs, token, integrity)
         try:
             store.check()
             yield store
@@ -403,7 +467,6 @@ def initialize_probe():
 
 # No ambient activation. Each caller must hold the protected scope on its own
 # thread and must separately authenticate and hold the GEN2 exclusive lease.
-from contextvars import ContextVar
 _BOUND = ContextVar("p2_windows_private_store", default=None)
 
 
