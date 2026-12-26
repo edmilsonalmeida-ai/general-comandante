@@ -66,13 +66,13 @@ def ancestors(parent):
     return tuple(chain)
 
 @contextmanager
-def windows_area(*, anchor):
+def windows_area(*, anchor, admission=None):
     """Hold native directory handles for the entire caller's lease and I/O.
     This never provisions a directory or dispatches a broker operation.
     """
     require(os.name=='nt')
     from core import p2_windows_store35 as nt
-    with nt.bound_area(anchor) as path:
+    with nt.bound_area(anchor, admission=admission) as path:
         yield path
 
 def _windows_store(path):
@@ -135,6 +135,17 @@ def connect(path,ident,read_only=False):
         return db
     except BaseException:
         db.close();raise
+
+def persist_claim(db, chain, n, parameter, raw):
+    """Same durable pending record for a host admission or a scoped action.
+    The caller owns authorization, transaction, lease and file guards.
+    """
+    require(db.in_transaction and type(n) is int and n>=0)
+    obj=unpack(raw)
+    require(obj['ordinal']==n and obj['parameter']==parameter)
+    pin=digest([chain,sha(raw)])
+    db.execute('INSERT INTO operation VALUES(?,?,?,?,?,NULL,NULL,NULL)',
+               (n,parameter['request_sha256'],parameter['nonce'],raw,pin))
 
 def audit(db):
     """Private full hash-chain readback; not an origin signature or anti-rollback."""
@@ -345,9 +356,7 @@ class Journal:
             else:require(attempt is None and n not in issues)
             p._scope(self.cycle,role,parameter,action,args)
             raw=pack({'ordinal':n,'role':role,'parameter':parameter,'challenge':ch,'answer':answer,'source':source})
-            pin=digest([chain,sha(raw)])
-            db.execute('INSERT INTO operation VALUES(?,?,?,?,?,NULL,NULL,NULL)',
-                       (n,parameter['request_sha256'],parameter['nonce'],raw,pin))
+            persist_claim(db,chain,n,parameter,raw)
             if stage:db.execute('UPDATE control SET orphan_issue_pin=NULL WHERE slot=1')
         return n
     def _settle(self,n,captured):

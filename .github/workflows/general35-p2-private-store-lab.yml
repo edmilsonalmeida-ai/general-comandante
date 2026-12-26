@@ -26,11 +26,11 @@ jobs:
                     "GITHUB_ACTOR_ID":"334182461","GITHUB_REF":"refs/heads/main",
                     "GITHUB_EVENT_NAME":"workflow_dispatch","GITHUB_REPOSITORY":"edmilsonalmeida-ai/general-comandante",
                     "GITHUB_REPOSITORY_ID":"1389293938","GITHUB_RUN_ATTEMPT":"1"}
-          PINS={'core.p2_windows_acl35': 'c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f', 'core.p2_windows_filesystem35': '9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25', 'core.p2_windows_explicit_diag35': 'e5edff0613213af77e5c514788684b3405b3b1d7ec909c7b4a551ebde5fba07b', 'core.p2_windows_store35': '30d0c9a04bdb85a0864dfd8b68d067be69e0c738dc1c73877d80c6f8aa6ef178'}
+          PINS={'core.p2_windows_acl35': 'c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f', 'core.p2_windows_filesystem35': '9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25', 'core.p2_windows_explicit_diag35': 'e5edff0613213af77e5c514788684b3405b3b1d7ec909c7b4a551ebde5fba07b', 'core.p2_windows_store35': 'a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4'}
           STOPS=['ANCESTOR_LOCAL', 'ANCESTOR_PARENT', 'ANCESTOR_ROOT', 'CREATE_DIRECTORY', 'CREATE_FILE', 'DIRECTORY_ACL', 'DIRECTORY_CHANGE', 'DIRECTORY_CONTENTS', 'EXISTING_DIRECTORY', 'FILE_ACL', 'FILE_CHANGE', 'INTEGRITY', 'LEGACY_COLLISION', 'NATIVE_ERROR', 'NTFS', 'PATH', 'PLATFORM', 'PROFILE', 'PROOF_BINDING', 'SECURITY_DESCRIPTOR', 'SIDECAR_ACL', 'SQLITE_REOPEN', 'SQLITE_SETTINGS', 'SQLITE_TRANSACTION', 'TARGET_PRESENT', 'TOKEN', 'TOKEN_CHANGED']
           CHILD=r"""
           import base64, hashlib, json, sys, types
-          PINS={'core.p2_windows_acl35': 'c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f', 'core.p2_windows_filesystem35': '9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25', 'core.p2_windows_explicit_diag35': 'e5edff0613213af77e5c514788684b3405b3b1d7ec909c7b4a551ebde5fba07b', 'core.p2_windows_store35': '30d0c9a04bdb85a0864dfd8b68d067be69e0c738dc1c73877d80c6f8aa6ef178'}
+          PINS={'core.p2_windows_acl35': 'c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f', 'core.p2_windows_filesystem35': '9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25', 'core.p2_windows_explicit_diag35': 'e5edff0613213af77e5c514788684b3405b3b1d7ec909c7b4a551ebde5fba07b', 'core.p2_windows_store35': 'a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4'}
           try:
               if sys.platform != "win32" or not (sys.flags.isolated and sys.flags.dont_write_bytecode and sys.flags.no_site):
                   raise PermissionError
