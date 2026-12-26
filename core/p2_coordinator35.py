@@ -110,6 +110,13 @@ def _run(cycle,broker,channel,journal,readback,check_lock):
     check_lock()
     return summary
 
+def stable_snapshot(value):
+    """Private rows have no SQL ORDER BY. Stabilize exact journal comparison
+    without discarding any record or changing the validated multiset."""
+    require(type(value) is dict and value.keys()=={'seal','old_receipt_count','old_receipt_digest',*p.BASE})
+    require(all(type(value[k]) is list for k in p.BASE))
+    return {**value,**{k:sorted(value[k],key=canonical) for k in p.BASE}}
+
 def coordinate(connection,broker,cycle,channel,journal):
     """Only an independently reviewed protected host can call this in live LAB.
     The caller must provide the pre-admitted journal and real WindowsP2Ring
@@ -124,7 +131,7 @@ def coordinate(connection,broker,cycle,channel,journal):
         lock()
         locked=Broker(lambda:BorrowedSession(connection),broker.auth,broker.registry,broker.bindings)
         snapshot=HostReadback(connection,locked,cycle.ring)
-        return _run(cycle,locked,channel,journal,snapshot,lock)
+        return _run(cycle,locked,channel,journal,lambda:stable_snapshot(snapshot()),lock)
     except Exception:
         # A receipt may already have committed before lost reply or close.
         # Never log private data or try to compensate, release or replay.

@@ -7,13 +7,30 @@ from contextlib import contextmanager
 from core.ring9_runtime import digest, require, send_frame
 from scripts.general35_ring9_windows import WindowsRing, ACCOUNTS, APP, BOOT, actor_home, policy_inventory
 
-P2_CLI_PIN='41ebfe65996fc544edf2c996d39582267a25d73781e7ef078d98eda87f24c517'
+P2_CLI_PIN='f8fa4db20e9d3d22eee9ce0e46acf2e303608cd8576c157b1d22a8a0ef1e89be'
 
 class WindowsP2Ring(WindowsRing):
     def __init__(self,app=APP):
         super().__init__(app)
         require(hashlib.sha256((app/'scripts/general35_p2_actor_cli.py').read_bytes()).hexdigest()==P2_CLI_PIN)
         self.p2_actor=self.app+'/scripts/general35_p2_actor_cli.py'
+
+    def p2_inventory(self):
+        """All nine real accounts must load the pinned P2 modules before admission."""
+        require(self.ready is not None)
+        result={}
+        for role in ACCOUNTS:
+            cmd=[self.exe,'--distribution','Ubuntu-24.04','--user',ACCOUNTS[role],
+                 '--cd',actor_home(role),'--exec','/usr/bin/env','-i','LANG=C.UTF-8',
+                 'PATH=/usr/bin:/bin','/usr/bin/python3','-I','-B','-c',BOOT,
+                 self.p2_actor,P2_CLI_PIN,'p2-inventory',role,self.app]
+            p=subprocess.run(cmd,env=self.env,input=b'',capture_output=True,timeout=25,check=True)
+            require(not p.stderr and 0<len(p.stdout)<1024)
+            row=policy_inventory(p.stdout,role)
+            require(row['pid'] not in self.pids and {k:v for k,v in row.items() if k!='pid'}==self.ready[role])
+            self.pids.add(row['pid']);result[role]={k:v for k,v in row.items() if k!='pid'}
+        require(result==self.ready)
+        return result
 
     @contextmanager
     def p2_channel(self,role,cycle):
