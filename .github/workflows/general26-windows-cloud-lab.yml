@@ -1,0 +1,89 @@
+name: GENERAL Windows cloud public checkpoint LAB
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: general35-local-readiness
+  cancel-in-progress: false
+jobs:
+  producer:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner && github.run_attempt == '1'
+    environment: lab
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 4
+    outputs:
+      checkpoint: ${{ steps.checkpoint.outputs.digest }}
+    steps:
+      - id: checkpoint
+        name: Interrupt one local public synthetic task after signed checkpoint
+        shell: python.exe -I -B -S {0}
+        run: |
+          import hashlib,json,os,pathlib,re,subprocess,urllib.request
+          def check(x):
+              if not x: raise ValueError("denied")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args): raise ValueError("redirect")
+          def main():
+              check(os.environ.get("RUNNER_DEBUG")!="1")
+              sha=os.environ["GITHUB_SHA"]
+              check(re.fullmatch("[0-9a-f]{40}",sha))
+              base=pathlib.Path(os.environ["RUNNER_TEMP"])/("g26-handoff-"+os.environ["GITHUB_RUN_ID"])
+              base.mkdir()
+              path=base/"general26_handoff_lab.py"
+              url="https://raw.githubusercontent.com/edmilsonalmeida-ai/general-comandante/"+sha+"/scripts/general26_handoff_lab.py"
+              with urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect()).open(url,timeout=30) as r:
+                  check(r.geturl()==url and r.status==200)
+                  raw=r.read(16385)
+              check(len(raw)<=16384 and hashlib.sha256(raw).hexdigest()=="3fb3bd0a2c913b4e8c9cda94d4a9e39d416638a3dc53de02e9578c487c898e38")
+              path.open("xb").write(raw)
+              python=pathlib.Path(os.environ["LOCALAPPDATA"])/"GENERAL"/"operador-venv"/"Scripts"/"python.exe"
+              check(python.is_file())
+              keep={"SYSTEMROOT","WINDIR","SYSTEMDRIVE","USERPROFILE","LOCALAPPDATA","TEMP","TMP","USERNAME","COMPUTERNAME","GITHUB_REPOSITORY","GITHUB_REF","GITHUB_EVENT_NAME","GITHUB_RUN_ATTEMPT","GITHUB_ACTOR","GITHUB_RUN_ID","GITHUB_SHA","RUNNER_NAME","RUNNER_ENVIRONMENT"}
+              env={k:v for k,v in os.environ.items() if k.upper() in keep}
+              result=subprocess.run([str(python),"-I","-B",str(path),"produce",str(base/"checkpoint")],env=env,capture_output=True,timeout=60,check=True)
+              report=json.loads(result.stdout)
+              check(report.keys()=={"status","checkpoint_sha256","effects","provider_calls"} and report["status"]=="PRODUCER_INTERRUPTED" and report["effects"]==report["provider_calls"]==0 and re.fullmatch("[a-f0-9]{64}",report["checkpoint_sha256"]))
+              with open(os.environ["GITHUB_OUTPUT"],"a") as out: out.write("digest="+report["checkpoint_sha256"]+"\n")
+              print(json.dumps(report,sort_keys=True))
+          try: main()
+          except Exception: raise SystemExit("HANDOFF_BOOTSTRAP_STOP")
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: general26-windows-checkpoint
+          path: ${{ runner.temp }}/g26-handoff-${{ github.run_id }}/checkpoint/
+          retention-days: 7
+          if-no-files-found: error
+  recovery:
+    needs: producer
+    if: github.run_attempt == '1' && needs.producer.result == 'success'
+    runs-on: ubuntu-latest
+    environment: lab
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: general26-windows-checkpoint
+          path: checkpoint
+      - name: Verify and recover without any provider call
+        shell: bash
+        env:
+          EXPECTED: ${{ needs.producer.outputs.checkpoint }}
+        run: |
+          set -eu
+          echo '3fb3bd0a2c913b4e8c9cda94d4a9e39d416638a3dc53de02e9578c487c898e38  scripts/general26_handoff_lab.py' | sha256sum -c -
+          python3 -I -B scripts/general26_handoff_lab.py recover checkpoint ack "$EXPECTED"
+          python3 -I -B scripts/general26_handoff_lab.py verify checkpoint ack "$EXPECTED"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: general26-cloud-ack
+          path: ack/
+          retention-days: 7
+          if-no-files-found: error
