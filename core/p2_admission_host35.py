@@ -55,7 +55,10 @@ def writer(c, anchor, run, sha):
     sys.stdout.buffer.write(f"C1_READY {pid} {fence} {pin}\n".encode("ascii"))
     sys.stdout.buffer.flush()
     # Keep both the process and the session lock alive. EOF is not success.
-    sys.stdin.buffer.read(1)
+    if sys.stdin.buffer.read(1) == b"!":
+        # Abrupt exit of the Python writer, not merely the venv redirector.
+        # No context-manager cleanup and no PostgreSQL unlock on this path.
+        os._exit(73)
     raise admission.Stop("INTERRUPTION_NOT_OBSERVED")
 
 
@@ -95,8 +98,9 @@ def observer(c, anchor, run, sha, command, env):
             fid = admission.read_only(anchor, run, sha, fence, pin)
             need(holds(c, pid) and proc.poll() is None and not expired.is_set())
             stage = "INTERRUPT"
-            proc.kill()
-            need(proc.wait(12) != 0 and not expired.is_set() and not proc.stdout.read(1))
+            proc.stdin.write(b"!")
+            proc.stdin.flush()
+            need(proc.wait(12) == 73 and not expired.is_set() and not proc.stdout.read(1))
         finally:
             timer.cancel()
             timer.join()
