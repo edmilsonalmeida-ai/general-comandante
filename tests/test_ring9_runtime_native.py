@@ -21,13 +21,15 @@ class NativeRing9(unittest.TestCase):
             root = Path(tmp);baseline.materialize(root)
             baseline.write(root,'dependencies/core/ring9_runtime.py',(REPO/'core/ring9_runtime.py').read_bytes())
             baseline.write(root,'dependencies/core/ring9_host_readback.py',(REPO/'core/ring9_host_readback.py').read_bytes())
+            for name in ('ring9_actor_session.py','ring9_host_session.py'):
+                baseline.write(root,'dependencies/core/'+name,(REPO/'core'/name).read_bytes())
             baseline.write(root,'native_ring9.py',(REPO/'experimentos/general35/ring9_candidate/native_fixture.py').read_bytes())
             env = {'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','HOME':tmp,'GENERAL35_TEST_PG_BIN':str(Path(pgbin).resolve(strict=True))}
             result = subprocess.run([sys.executable,'-I','-B','-c',RUN,tmp,str(root/'native_ring9.py')],env=env,cwd=tmp,capture_output=True,text=True,timeout=150)
             report = result.stdout + result.stderr
             self.assertEqual(result.returncode,0,report)
-            self.assertIn('GEN2_RING9_NATIVE_FIXTURE_PASS sessions=27 receipts=162 messages=18 acks=18 memories=9 gen1=77 providers=0 host_readback=verified',report)
+            self.assertIn('GEN2_RING9_NATIVE_FIXTURE_PASS sessions=27 receipts=162 messages=18 acks=18 memories=9 gen1=77 providers=0 host_readback=verified endpoints=verified',report)
             self.assertNotIn('skipped',report.lower(),report)
             self.assertRegex(report,r'(?m)^OK$')
-            print('GEN2_RING9_NATIVE_FIXTURE_PASS sessions=27 receipts=162 messages=18 acks=18 memories=9 gen1=77 providers=0 host_readback=verified')
+            print('GEN2_RING9_NATIVE_FIXTURE_PASS sessions=27 receipts=162 messages=18 acks=18 memories=9 gen1=77 providers=0 host_readback=verified endpoints=verified')
 if __name__=='__main__':unittest.main()

@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from core.colony_registry import ColonyRegistry
 from core.colony_postgres_broker import Authenticator, Binding, Broker, canonical, sign
 from core.ring9_runtime import ROLES, Ring, EXPECTED, drive, worker, recv_frame, send_frame, digest, execute_plan
+from core.ring9_actor_session import serve
 
 class FixtureDB:
     def __init__(self):
@@ -87,12 +88,12 @@ class RingTests(unittest.TestCase):
         incoming,outgoing=queue.Queue(),queue.Queue(); failures=[]
         def run_worker():
             try:
-                command=recv_frame(lambda n:outgoing.get(timeout=2)); self.assertEqual(command,dict(seal=self.ring.seal,actors=dict(self.ring.actors),role=role,phase=phase,session=session))
-                def exchange(signed):
-                    if alter: signed=alter(signed)
-                    send_frame(incoming.put,{'request':signed}); return recv_frame(lambda n:outgoing.get(timeout=2))
-                state=worker(self.ring,role,phase,session,self.keys[role],exchange)
-                send_frame(incoming.put,{'state':state})
+                def actor_send(raw):
+                    if alter:
+                        packet=json.loads(raw)
+                        if "request" in packet:raw=canonical({"request":alter(packet["request"])})+b"\n"
+                    incoming.put(raw)
+                serve(self.ring,role,phase,session,self.keys[role],lambda n:outgoing.get(timeout=2),actor_send)
             except BaseException as exc:failures.append(exc)
         t=threading.Thread(target=run_worker,daemon=True); t.start()
         try: yield (lambda n:incoming.get(timeout=2),outgoing.put)
@@ -138,6 +139,15 @@ class RingTests(unittest.TestCase):
         for r in ROLES:
             mine=[x for x in self.db.sessions.values() if x[0]==self.actors[r]]
             self.assertEqual(len(mine),3)
+    def test_actor_denies_peer_override_before_sign(self):
+        role="general"; sid=str(uuid4()); wrong={"seal":self.ring.seal,"actors":dict(self.ring.actors),"role":"vigia","phase":1,"session":sid};out=[]
+        class NeverSigner:
+            def sign(self,raw):raise AssertionError("must not sign peer override")
+        with self.assertRaises(PermissionError):serve(self.ring,role,1,sid,NeverSigner(),lambda n:canonical(wrong)+b"\n",out.append)
+        self.assertEqual(out,[])
+        wrong["role"]=role; wrong["phase"]=True
+        with self.assertRaises(PermissionError):serve(self.ring,role,1,sid,NeverSigner(),lambda n:canonical(wrong)+b"\n",out.append)
+        self.assertEqual(out,[])
     def test_wrong_identity_rejects_before_db(self):
         r=ROLES[0]; s=str(uuid4()); bad=sign(self.keys[ROLES[1]],self.ring.seal,self.actors[r],s,'open',{})
         with self.assertRaises(PermissionError):self.broker.prepare(bad)

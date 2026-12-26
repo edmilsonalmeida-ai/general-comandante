@@ -1,6 +1,7 @@
 """Disposable native PostgreSQL test; synthetic identities only, no live URL or secrets."""
 import os, subprocess, tempfile, unittest, queue, threading
 from contextlib import contextmanager
+from unittest.mock import patch
 from pathlib import Path
 from uuid import uuid4
 import test_general35_expand_owner as fixture
@@ -9,6 +10,8 @@ from core.colony_postgres_broker import Authenticator, Binding, Broker, sign, ca
 from core.colony_registry import ColonyRegistry
 from core.ring9_runtime import ROLES, Ring, EXPECTED, execute_plan, worker, send_frame, recv_frame
 from core.ring9_host_readback import HostReadback
+from core.ring9_actor_session import serve
+from core.ring9_host_session import coordinate
 from test_general35_expand_owner_native import ROOT, PINS
 
 class NativeRing(unittest.TestCase):
@@ -68,11 +71,7 @@ class NativeRing(unittest.TestCase):
                         to_host,to_worker=queue.Queue(),queue.Queue(); errors=[]
                         def invoke():
                             try:
-                                command=recv_frame(lambda n:to_worker.get(timeout=8))
-                                self.assertEqual(command,dict(seal=ring.seal,actors=dict(ring.actors),role=role,phase=phase,session=session))
-                                def exchange(signed):
-                                    send_frame(to_host.put,{'request':signed});return recv_frame(lambda n:to_worker.get(timeout=8))
-                                send_frame(to_host.put,{'state':worker(ring,role,phase,session,f.keys[role],exchange)})
+                                serve(ring,role,phase,session,f.keys[role],lambda n:to_worker.get(timeout=8),to_host.put)
                             except BaseException as exc:errors.append(exc)
                         thread=threading.Thread(target=invoke,daemon=True);thread.start()
                         try:yield (lambda n:to_host.get(timeout=8),to_worker.put)
@@ -109,6 +108,7 @@ class NativeRing(unittest.TestCase):
                         pin=readback()['old_receipt_digest']
                         snapshotter=HostReadback(host,new,ring,expected_old_receipt_digest=pin)
                         with self.assertRaises(PermissionError):snapshotter()
+                        with self.assertRaises(PermissionError):coordinate(host,new,ring,channel)
                         host.execute('SELECT pg_advisory_lock(350026,350035)')
                         with self.assertRaises(PermissionError):HostReadback(host,new,ring,expected_old_receipt_digest='0'*64)()
                         def verified_snapshot():
@@ -117,13 +117,16 @@ class NativeRing(unittest.TestCase):
                                 if isinstance(own[k],list):self.assertEqual(sorted(own[k],key=canonical),sorted(independent[k],key=canonical))
                                 else:self.assertEqual(own[k],independent[k])
                             return own
-                        summary=execute_plan(new,ring,channel,lambda:str(uuid4()),verified_snapshot)
+                        # Patch exclusively the synthetic historical pin/owner comparison;
+                        # exercise the existing host coordinator and actor endpoints.
+                        with patch("core.ring9_host_session.HostReadback",return_value=verified_snapshot):
+                            summary=coordinate(host,new,ring,channel)
                         self.assertEqual(summary['status'],'TECHNICAL_READBACK_MATCH')
                         self.assertEqual({k:summary[k] for k in EXPECTED},EXPECTED)
                         self.assertEqual(summary['historical_receipts_preserved'],77)
                         self.assertFalse(summary['global_homologation'])
                         with self.assertRaises(PermissionError):execute_plan(new,ring,channel,lambda:str(uuid4()),verified_snapshot)
                         self.assertEqual(len(verified_snapshot()['receipts']),162)
-                    print('GEN2_RING9_NATIVE_FIXTURE_PASS sessions=27 receipts=162 messages=18 acks=18 memories=9 gen1=77 providers=0 host_readback=verified')
+                    print('GEN2_RING9_NATIVE_FIXTURE_PASS sessions=27 receipts=162 messages=18 acks=18 memories=9 gen1=77 providers=0 host_readback=verified endpoints=verified')
             finally:pg('pg_ctl','-D',data,'-m','fast','-w','stop')
 if __name__=='__main__':unittest.main()
