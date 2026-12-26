@@ -5,9 +5,10 @@ from pathlib import Path
 from uuid import uuid4
 import test_general35_expand_owner as fixture
 from scripts import general35_expand_owner as g
-from core.colony_postgres_broker import Authenticator, Binding, Broker, sign
+from core.colony_postgres_broker import Authenticator, Binding, Broker, sign, canonical
 from core.colony_registry import ColonyRegistry
 from core.ring9_runtime import ROLES, Ring, EXPECTED, execute_plan, worker, send_frame, recv_frame
+from core.ring9_host_readback import HostReadback
 from test_general35_expand_owner_native import ROOT, PINS
 
 class NativeRing(unittest.TestCase):
@@ -93,13 +94,36 @@ class NativeRing(unittest.TestCase):
                                 messages=rows("SELECT jsonb_build_object('message_id',m.message_id,'sender',m.sender,'recipient',m.recipient,'reply_to',m.reply_to,'payload',m.payload) FROM general_colony35.message m JOIN general_colony35.session s ON s.session_id=m.sender_session WHERE s.broker_generation=2"),
                                 acks=rows("SELECT jsonb_build_object('message_id',a.message_id,'recipient',a.recipient) FROM general_colony35.ack a JOIN general_colony35.session s ON s.session_id=a.recipient_session WHERE s.broker_generation=2"),
                                 memories=rows("SELECT jsonb_build_object('agent_id',m.agent_id,'key',substr(m.memory_key,66),'version',m.version,'ref',m.payload->>'ref') FROM general_colony35.memory m JOIN general_colony35.session s ON s.session_id=m.session_id WHERE s.broker_generation=2"))
-                    summary=execute_plan(new,ring,channel,lambda:str(uuid4()),readback)
-                    self.assertEqual(summary['status'],'TECHNICAL_READBACK_MATCH')
-                    self.assertEqual({k:summary[k] for k in EXPECTED},EXPECTED)
-                    self.assertEqual(summary['historical_receipts_preserved'],77)
-                    self.assertFalse(summary['global_homologation'])
-                    with self.assertRaises(PermissionError):execute_plan(new,ring,channel,lambda:str(uuid4()),readback)
-                    self.assertEqual(len(readback()['receipts']),162)
-                    print('GEN2_RING9_NATIVE_FIXTURE_PASS sessions=27 receipts=162 messages=18 acks=18 memories=9 gen1=77 providers=0')
+                    # Real restricted host role, same connection-level lock as the
+                    # existing LAB launcher; comparison against independent owner readback.
+                    with connect('general35_host',autocommit=True) as host:
+                        class Borrowed:
+                            def __init__(self,c):self.c=c
+                            def __getattr__(self,k):return getattr(self.c,k)
+                            @property
+                            def autocommit(self):return self.c.autocommit
+                            @autocommit.setter
+                            def autocommit(self,v):self.c.autocommit=v
+                            def close(self):self.c.autocommit=True
+                        new=Broker(lambda:Borrowed(host),new.auth,new.registry,new.bindings)
+                        pin=readback()['old_receipt_digest']
+                        snapshotter=HostReadback(host,new,ring,expected_old_receipt_digest=pin)
+                        with self.assertRaises(PermissionError):snapshotter()
+                        host.execute('SELECT pg_advisory_lock(350026,350035)')
+                        with self.assertRaises(PermissionError):HostReadback(host,new,ring,expected_old_receipt_digest='0'*64)()
+                        def verified_snapshot():
+                            own,independent=snapshotter(),readback()
+                            for k in own:
+                                if isinstance(own[k],list):self.assertEqual(sorted(own[k],key=canonical),sorted(independent[k],key=canonical))
+                                else:self.assertEqual(own[k],independent[k])
+                            return own
+                        summary=execute_plan(new,ring,channel,lambda:str(uuid4()),verified_snapshot)
+                        self.assertEqual(summary['status'],'TECHNICAL_READBACK_MATCH')
+                        self.assertEqual({k:summary[k] for k in EXPECTED},EXPECTED)
+                        self.assertEqual(summary['historical_receipts_preserved'],77)
+                        self.assertFalse(summary['global_homologation'])
+                        with self.assertRaises(PermissionError):execute_plan(new,ring,channel,lambda:str(uuid4()),verified_snapshot)
+                        self.assertEqual(len(verified_snapshot()['receipts']),162)
+                    print('GEN2_RING9_NATIVE_FIXTURE_PASS sessions=27 receipts=162 messages=18 acks=18 memories=9 gen1=77 providers=0 host_readback=verified')
             finally:pg('pg_ctl','-D',data,'-m','fast','-w','stop')
 if __name__=='__main__':unittest.main()
