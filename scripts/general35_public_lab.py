@@ -71,9 +71,9 @@ def project(broker, journal, actors, session, actor, messages):
     selected = {}
     for row in messages:
         mid = row["message_id"]
-        if mid not in task.IDS:
+        if mid not in task.ids():
             continue
-        which = task.IDS.index(mid)
+        which = task.ids().index(mid)
         ref = row["payload"]["ref"]
         require(
             actors[which] == row["sender"]
@@ -100,6 +100,11 @@ def project(broker, journal, actors, session, actor, messages):
 
 
 def perform(broker, tools, journal, actors, index, session, packet, op, args):
+    if index >= 5:
+        require(
+            op in ("open", "read_memory", "read_messages", "close") and tools is None,
+            "read_only",
+        )
     checked = broker.prepare(packet)
     me = task.ORDER[index]
     actor = actors[me]
@@ -123,7 +128,11 @@ def perform(broker, tools, journal, actors, index, session, packet, op, args):
     r = broker.execute(packet)
     require(not r["receipt"]["repeated"], "repeat")
     if op == "read_memory":
-        selected = [(k, v, value["ref"]) for k, v, value in r["data"] if k in task.KEYS]
+        selected = [
+            (k, v, value["ref"])
+            for k, v, value in r["data"]
+            if k in task.keys_for_city()
+        ]
         require(
             len(selected) == len({k for k, _, _ in selected})
             and all(v == 1 for _, v, _ in selected),
@@ -148,6 +157,7 @@ def interaction(broker, tools, journal, actors, index, channel):
             canonical(
                 {
                     "actors": actors,
+                    "municipality": str(task.city()),
                     "index": index,
                     "session": session,
                     "seal": broker.seal,
@@ -206,11 +216,25 @@ def interaction(broker, tools, journal, actors, index, channel):
             )
             else "public_get_failed"
         )
-    require(len(receipts) == (7, 9, 6, 5, 5)[index], "incomplete")
+    require(len(receipts) == (7, 9, 6, 5, 5, 4, 4)[index], "incomplete")
     return receipts
 
 
-def verify_outcome(conn, broker, journal, actors, receipts):
+def verify_outcome(
+    conn,
+    broker,
+    journal,
+    actors,
+    receipts,
+    base=None,
+    *,
+    recovered=False,
+    preflight=False,
+):
+    total, nsess, nmsg, nack, prior = base or (37, 6, 2, 2, PRIOR)
+    expected = total + (0 if preflight else (8 if recovered else 32))
+    changes = 0 if recovered else 2
+    new_sessions = 0 if preflight else (2 if recovered else 5)
     records = [snapshot(journal, n, actors)["result"] for n in (0, 1)]
     summary = task.lesson(*records)
     retained = task.reference(
@@ -224,9 +248,9 @@ def verify_outcome(conn, broker, journal, actors, receipts):
         events = conn.execute("""SELECT receipt_id::text,session_id::text,agent_id,action,request_sha256,result_sha256
         FROM general_colony35.broker_receipt WHERE generation=1 AND NOT repeated ORDER BY recorded_at,receipt_id""").fetchall()
         require(
-            len(events) == 69
-            and receipt_digest(events[:37]) == PRIOR
-            and events[37:] == receipts,
+            len(events) == expected
+            and receipt_digest(events[:total]) == prior
+            and events[total:] == receipts,
             "event_history",
         )
         require(
@@ -235,7 +259,7 @@ def verify_outcome(conn, broker, journal, actors, receipts):
                 (SELECT count(*) FROM general_colony35.broker_receipt),
                 (SELECT count(*) FROM general_colony35.message),
                 (SELECT count(*) FROM general_colony35.ack)""").fetchone()
-            == (11, 0, 69, 4, 4),
+            == (nsess + new_sessions, 0, expected, nmsg + changes, nack + changes),
             "totals",
         )
     for i, role in enumerate(("general35_general", "general35_micelio")):
@@ -249,25 +273,27 @@ def verify_outcome(conn, broker, journal, actors, receipts):
                 (actors[i],),
             ).fetchall()
             require(
-                len(rows) == 6
+                len(rows) >= 6
                 and set(
                     zip(
-                        task.KEYS,
+                        task.keys_for_city(),
                         (task.reference(records[i]), task.reference(summary), retained),
                         strict=True,
                     )
                 ).issubset(set(rows)),
                 "retention",
             )
+    if preflight:
+        return None
     return {
-        "state": "PUBLIC35_REUSED",
+        "state": "PUBLIC35_RECALLED" if recovered else "PUBLIC35_REUSED",
         "generation": 1,
-        "receipts": 69,
-        "new_sessions": 5,
-        "new_messages": 2,
-        "new_acks": 2,
+        "receipts": expected,
+        "new_sessions": new_sessions,
+        "new_messages": changes,
+        "new_acks": changes,
         "restored_by": 2,
-        "public_gets": 2,
+        "public_gets": changes,
         "provider_calls": 0,
         "receipt_digest": receipt_digest(events),
         "comparison": summary,
@@ -279,6 +305,10 @@ def mission(conn, broker, pins, channel, filename):
     actors = [pins[r]["actor"] for r in task.ROLES]
     t = Task.load(*actors, MISSION, broker.seal, ROOT)
     require(receipt_digest(verify_db(conn, broker, t, complete=True)) == PRIOR, "prior")
+    return collect(conn, broker, actors, channel, filename)
+
+
+def collect(conn, broker, actors, channel, filename, base=None):
     require(
         not filename.exists()
         and not filename.is_symlink()
@@ -304,4 +334,86 @@ def mission(conn, broker, pins, channel, filename):
             raise
         except Exception as exc:  # noqa: BLE001 - fixed stage and exception type only
             raise Stop(f"public_step_{i}_{type(exc).__name__}") from None
-    return verify_outcome(conn, broker, journal, actors, receipts)
+    return verify_outcome(conn, broker, journal, actors, receipts, base)
+
+
+ANCHOR = "208888dafe9845e19fb4a2b3a1028169fd8a36b2789a64e47bc7ba2ab1e2d6ee"
+
+
+def continuity(conn, broker, actors):
+    """Only run from a verified generation, with no pending session or duplicate effects."""
+    with inspect_db(conn, broker):
+        rows = conn.execute("""SELECT receipt_id::text,subject,agent_id,action
+          FROM general_colony35.broker_receipt WHERE generation=1 AND NOT repeated
+          ORDER BY recorded_at,receipt_id""").fetchall()
+        require(len(rows) >= 69 and receipt_digest(rows[:69]) == ANCHOR, "continuity")
+        total, sessions, opened, messages, acks = conn.execute("""SELECT
+           (SELECT count(*) FROM general_colony35.broker_receipt),
+           (SELECT count(*) FROM general_colony35.session),
+           (SELECT count(*) FROM general_colony35.session WHERE closed_at IS NULL),
+           (SELECT count(*) FROM general_colony35.message),
+           (SELECT count(*) FROM general_colony35.ack)""").fetchone()
+        require(len(rows) == total and opened == 0 and messages == acks, "unsettled")
+        wanted = task.ids()
+        reserved = tuple(reservation(*task.request(n))["key"] for n in (0, 1))
+        relevant = {*wanted, *reserved, *task.keys_for_city()}
+        effects = [(sub, actor, op) for _, sub, actor, op in rows if sub in relevant]
+        existing = bool(effects)
+        if existing:
+            require(
+                sorted(effects)
+                == sorted(
+                    [
+                        (key, actor, "put_memory")
+                        for i, actor in enumerate(actors)
+                        for key in (*task.keys_for_city(), reserved[i])
+                    ]
+                    + [
+                        (wanted[0], actors[0], "send"),
+                        (wanted[1], actors[1], "reply"),
+                        (wanted[0], actors[1], "ack"),
+                        (wanted[1], actors[0], "ack"),
+                    ]
+                ),
+                "incomplete_mission",
+            )
+        elif task.city() == 5107040:
+            raise Stop("missing_first_mission")
+    return (total, sessions, messages, acks, receipt_digest(rows)), existing
+
+
+def authorized(conn, broker, pins, channel, folder, code):
+    """One reviewed code per run. A previous completed assignment is read-only."""
+    selected = task.validated(code)
+    token = task._CITY.set(selected)
+    try:
+        actors = [pins[r]["actor"] for r in task.ROLES]
+        base, existing = continuity(conn, broker, actors)
+        filename = folder / (
+            "territory35-20261226.sqlite"
+            if selected == 5107040
+            else f"territory35-census2022-{selected}.sqlite"
+        )
+        require(
+            folder.resolve(strict=True) == folder and not filename.is_symlink(), "path"
+        )
+        if not existing:
+            return collect(conn, broker, actors, channel, filename, base)
+        require(
+            filename.is_file()
+            and filename.resolve() == filename
+            and filename.stat().st_nlink == 1,
+            "missing_host_journal",
+        )
+        journal = PublicResultJournal(filename)
+        verify_outcome(
+            conn, broker, journal, actors, [], base, recovered=True, preflight=True
+        )
+        receipts = []
+        for i in (5, 6):
+            receipts.extend(interaction(broker, None, journal, actors, i, channel))
+        return verify_outcome(
+            conn, broker, journal, actors, receipts, base, recovered=True
+        )
+    finally:
+        task._CITY.reset(token)

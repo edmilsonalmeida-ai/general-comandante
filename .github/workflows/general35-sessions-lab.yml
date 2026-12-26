@@ -1,6 +1,12 @@
 name: GENERAL LAB signed sessions
 on:
   workflow_dispatch:
+    inputs:
+      municipio:
+        description: "Código IBGE com 7 dígitos. Reutiliza o resultado já completo."
+        required: true
+        type: string
+        default: "5107040"
 permissions: {}
 concurrency:
   group: general35-local-readiness
@@ -20,6 +26,7 @@ jobs:
       - name: Signed municipal lookup, census check and retrieval by fresh processes
         shell: python.exe -I -B -S {0}
         env:
+          CITY35: ${{ inputs.municipio }}
           PGHOST: ${{ secrets.GENERAL_LAB_PGHOST }}
           PGPASSWORD: ${{ secrets.GENERAL_LAB_HOST_PASSWORD }}
         run: |
@@ -62,7 +69,7 @@ jobs:
               "scripts/general35_resume_lab.py",
               "scripts/general35_session_lab.py",
           ]
-          PIN = "47f70a4ec0b64ac063ad179dcb798d3ae12318eb670b4c5cc1256c5d673dabb7"
+          PIN = "ce3915aef0e94d5965ceccd0a6afe8befc8cafdbb4808a422b01c01a23a3509e"
 
           def check(ok):
               if not ok:
@@ -73,6 +80,8 @@ jobs:
                   raise ValueError("no_redirect")
 
           def run():
+              city = os.environ.pop("CITY35")
+              check(re.fullmatch("[1-9][0-9]{6}",city))
               host = os.environ.pop("PGHOST")
               pw = os.environ.pop("PGPASSWORD")
               expected = {"RUNNER_NAME":"GENERAL-LAB-WINDOWS", "GITHUB_ACTOR":"edmilsonalmeida-ai",
@@ -106,7 +115,7 @@ jobs:
                       (pathlib.Path(temp)/package/"__init__.py").touch(exist_ok=False)
                   keep={"SYSTEMROOT","WINDIR","SYSTEMDRIVE","USERPROFILE","LOCALAPPDATA","TEMP","TMP","USERNAME","COMPUTERNAME"}
                   env={k:v for k,v in os.environ.items() if k.upper() in keep}
-                  env.update(PGHOST=host,PGPASSWORD=pw,PATH=str(pathlib.Path(os.environ["SystemRoot"])/"System32"))
+                  env.update(CITY35=city,PGHOST=host,PGPASSWORD=pw,PATH=str(pathlib.Path(os.environ["SystemRoot"])/"System32"))
                   init="import sys;sys.path.insert(0,sys.argv[1]);from scripts.general35_session_lab import launch;sys.exit(launch())"
                   p=subprocess.run([str(python),"-I","-B","-c",init,temp],env=env,cwd=temp,timeout=360,
                                    stdin=subprocess.DEVNULL,stderr=subprocess.DEVNULL)

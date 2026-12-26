@@ -21,6 +21,21 @@ from scripts import general35_session_lab as lab
 
 
 class Gates(unittest.TestCase):
+    def test_no_freeform_arguments(self):
+        self.assertEqual(public.task.validated("5107040"), 5107040)
+        for raw in (
+            "5107040\n",
+            "0",
+            "../5107040",
+            "5107040; echo",
+            "５１０７０４０",
+            "9900000",
+            5107040,
+            None,
+        ):
+            with self.assertRaises((ValueError, ibge.ibge.ConnectorError)):
+                public.task.validated(raw)
+
     def test_unknown_endpoint_rejected_before_login(self):
         for endpoint in ("localhost", "wrong.neon.tech", ""):
             with self.assertRaises(lab.Stop):
@@ -173,7 +188,7 @@ class LiveProtocolFixture(native.PostgreSQLTests):
                                 raise ibge.ibge.ConnectorError("transport_tls")
                             return ibge.fixture(url, responses[url])
 
-                        path = root / "test.sqlite"
+                        path = root / "territory35-20261226.sqlite"
                         with (
                             patch.object(public, "PRIOR", recovery["receipt_digest"]),
                             patch.object(
@@ -209,6 +224,56 @@ class LiveProtocolFixture(native.PostgreSQLTests):
                                 (12,),
                             )
                             self.assertEqual(len(pids), 12)
+                            with patch.object(public, "ANCHOR", got["receipt_digest"]):
+                                reread = public.authorized(
+                                    conn, broker, pins, channel, root, "5107040"
+                                )
+                                self.assertEqual(reread["state"], "PUBLIC35_RECALLED")
+                                self.assertEqual(reread["receipts"], 77)
+                                self.assertEqual(
+                                    reread["comparison"], got["comparison"]
+                                )
+                                self.assertEqual(reread["public_gets"], 0)
+                                self.assertEqual(fake.call_count, 2)
+                                with self.assertRaisesRegex(
+                                    lab.Stop, "missing_host_journal"
+                                ):
+                                    public.authorized(
+                                        conn,
+                                        broker,
+                                        pins,
+                                        channel,
+                                        root / "general",
+                                        "5107040",
+                                    )
+                                self.assertEqual(fake.call_count, 2)
+                                responses[ibge.ibge.LOCAL + "5103403"] = {
+                                    **ibge.LOCAL,
+                                    "id": 5103403,
+                                    "nome": "Cuiabá",
+                                }
+                                responses[
+                                    ibge.ibge.SIDRA + "5103403" + ibge.ibge.SIDRA_END
+                                ] = [
+                                    ibge.ibge.SIDRA_HEADER,
+                                    {
+                                        **ibge.SIDRA_ROW,
+                                        "D1C": "5103403",
+                                        "D1N": "Cuiabá (MT)",
+                                        "V": "123",
+                                    },
+                                ]
+                                other = public.authorized(
+                                    conn, broker, pins, channel, root, "5103403"
+                                )
+                                self.assertEqual(other["comparison"]["residents"], 123)
+                                self.assertEqual(other["public_gets"], 2)
+                                after = public.authorized(
+                                    conn, broker, pins, channel, root, "5107040"
+                                )
+                                self.assertEqual(after["comparison"], got["comparison"])
+                                self.assertEqual(after["public_gets"], 0)
+                                self.assertEqual(fake.call_count, 4)
                             return
                 self.assertEqual(len(pids), 7)
                 self.assertEqual(
@@ -290,12 +355,13 @@ class PackagedWorkflow(unittest.TestCase):
         for term in (
             "pull_request",
             "schedule:",
-            "inputs:",
             "uses:",
             "OWNER_PASSWORD",
             "secrets.GITHUB_TOKEN",
         ):
             self.assertNotIn(term, wf)
+        self.assertIn("CITY35: " + chr(36) + "{{ inputs.municipio }}", policy)
+        self.assertNotIn(chr(36) + "{{", body)
         src = textwrap.dedent(body)
         compile(src, "<workflow>", "exec")
         v = {

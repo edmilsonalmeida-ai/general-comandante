@@ -1,23 +1,48 @@
-"""Fixed public LAB assignment. The same bounded plan runs on each side of the private pipe."""
+"""Municipal public LAB assignment. The same bounded plan runs on each side of the private pipe."""
 
 import re
+from contextvars import ContextVar
 from hashlib import sha256
 from uuid import UUID, uuid5
 
 from core.colony_fontes44 import reservation
 from core.colony_postgres_broker import canonical
-from general_executor.public_get44 import GetSpec
+from general_executor.public_get44 import UF, GetSpec, municipality_code
 from general_executor.tools_registry44 import TOOLS
 
-CITY = 5107040
+_CITY = ContextVar("authorized_municipality", default=5107040)
 OPS = ("ibge_municipality_get", "sidra_population_2022_get")
 ROLES = ("general", "micelio")
-ORDER = (0, 1, 0, 1, 0)
+ORDER = (0, 1, 0, 1, 0, 0, 1)
 MISSION = "b91545ad-cee8-4bee-aed4-dd2b21bccc2d"
-IDS = tuple(str(uuid5(UUID(MISSION), op)) for op in OPS)
-KEYS = tuple(
-    "public35." + s + "." + MISSION for s in ("source", "comparison", "retained")
-)
+
+
+def validated(raw):
+    if type(raw) is not str or not re.fullmatch("[1-9][0-9]{6}", raw):
+        raise ValueError("municipality")
+    return municipality_code(int(raw))
+
+
+def city():
+    return _CITY.get()
+
+
+def scope():
+    return (
+        MISSION
+        if city() == 5107040
+        else str(uuid5(UUID(MISSION), "municipality:" + str(city())))
+    )
+
+
+def ids():
+    return tuple(str(uuid5(UUID(scope()), op)) for op in OPS)
+
+
+def keys_for_city():
+    return tuple(
+        "public35." + s + "." + scope() for s in ("source", "comparison", "retained")
+    )
 
 
 def ensure(ok):
@@ -30,8 +55,8 @@ def reference(value):
 
 
 def request(which):
-    task = "territory35." + MISSION + "." + ROLES[which]
-    return task, OPS[which], {"municipality": CITY}
+    task = "territory35." + scope() + "." + ROLES[which]
+    return task, OPS[which], {"municipality": city()}
 
 
 def verified(which, record):
@@ -42,7 +67,7 @@ def verified(which, record):
     ensure(
         e["transport"] == "live_http"
         and e["status_code"] == 200
-        and e["source_url"] == GetSpec(cap, CITY).url
+        and e["source_url"] == GetSpec(cap, city()).url
         and e["operation"] == cap.value
         and e["cost_mode"] == "unmetered_public_get"
         and 0 < e["raw_bytes"] <= 65536
@@ -52,12 +77,18 @@ def verified(which, record):
     ensure(reference(value) == "sha256:" + e["normalized_sha256"])
     if which == 0:
         ensure(
-            value
-            == {"code": CITY, "name": "Primavera do Leste", "uf": "MT", "uf_code": 51}
+            set(value) == {"code", "name", "uf_code", "uf"}
+            and value["code"] == city()
+            and value["uf_code"] == city() // 100000
+            and value["uf"] == UF[city() // 100000]
+            and isinstance(value["name"], str)
+            and value["name"].isprintable()
+            and 0 < len(value["name"]) <= 200
+            and (city() != 5107040 or value["name"] == "Primavera do Leste")
         )
     else:
         ensure(
-            value["municipality_code"] == CITY
+            value["municipality_code"] == city()
             and value["source_table"] == 4714
             and value["year"] == 2022
             and value["source_variable"] == 93
@@ -99,17 +130,19 @@ def plan(index, actors):
     yield "open", {}
     memory = yield "read_memory", {}
     messages = yield "read_messages", {}
-    keys = set() if index < 2 else {KEYS[0]}
+    keys = set() if index < 2 else {keys_for_city()[0]}
     if index > 2:
-        keys.add(KEYS[1])
+        keys.add(keys_for_city()[1])
+    if index >= 5:
+        keys.add(keys_for_city()[2])
     ensure(set(memory) == keys and len(messages) == min(index, 2))
     records = [None, None]
     for k in range(min(index, 2)):
-        msg = messages[IDS[k]]
+        msg = messages[ids()[k]]
         ensure(
             msg["sender"] == actors[k]
             and msg["recipient"] == actors[1 - k]
-            and msg["reply_to"] == (IDS[0] if k else None)
+            and msg["reply_to"] == (ids()[0] if k else None)
             and msg["acknowledged"] == (index >= k + 2)
         )
         records[k] = msg["record"]
@@ -118,29 +151,41 @@ def plan(index, actors):
     if index < 2:
         # Only Micélio can reach the second tool, after accepting the matching city.
         if index == 1:
-            ensure(verified(0, records[0])["code"] == CITY)
+            ensure(verified(0, records[0])["code"] == city())
         records[me] = yield "put_memory", reservation(*request(me))
         if records[me].get("ok") is False:
             yield "close", {}
             return
         verified(me, records[me])
-        yield "put_memory", save(KEYS[0], records[me])
+        yield "put_memory", save(keys_for_city()[0], records[me])
     else:
-        ensure(memory[KEYS[0]] == reference(records[me]))
+        ensure(memory[keys_for_city()[0]] == reference(records[me]))
     if index > 0:
         summary = lesson(*records)
-        if index < 3:
-            yield "put_memory", save(KEYS[1], summary)
+        if index >= 5:
+            ensure(memory[keys_for_city()[1]] == reference(summary))
+            ensure(
+                memory[keys_for_city()[2]]
+                == reference(
+                    {
+                        "from": reference(summary),
+                        "benchmark": 100000,
+                        "difference": 100000 - summary["residents"],
+                    }
+                )
+            )
+        elif index < 3:
+            yield "put_memory", save(keys_for_city()[1], summary)
         else:
-            ensure(memory[KEYS[1]] == reference(summary))
+            ensure(memory[keys_for_city()[1]] == reference(summary))
             # Both sides independently use the verified prior comparison to
             # calculate the same distance from a synthetic 100k benchmark.
             yield (
                 "put_memory",
                 save(
-                    KEYS[2],
+                    keys_for_city()[2],
                     {
-                        "from": memory[KEYS[1]],
+                        "from": memory[keys_for_city()[1]],
                         "benchmark": 100000,
                         "difference": 100000 - summary["residents"],
                     },
@@ -148,15 +193,15 @@ def plan(index, actors):
             )
     if index < 2:
         msg = {
-            "message_id": IDS[me],
+            "message_id": ids()[me],
             "peer": actors[peer],
             "value": reference(records[me]),
         }
         if me == 1:
-            msg["reply_to"] = IDS[0]
+            msg["reply_to"] = ids()[0]
         yield ("reply" if me else "send"), msg
     if index in (1, 2):
-        yield "ack", {"message_id": IDS[peer]}
+        yield "ack", {"message_id": ids()[peer]}
     yield "close", {}
 
 
@@ -173,10 +218,11 @@ def work(role):
         os.close(fd)
     job = _read()
     ensure(
-        job.keys() == {"actors", "index", "session", "seal"}
+        job.keys() == {"actors", "index", "session", "seal", "municipality"}
         and type(job["index"]) is int
-        and 0 <= job["index"] < 5
+        and 0 <= job["index"] < len(ORDER)
     )
+    _CITY.set(validated(job["municipality"]))
     me = ORDER[job["index"]]
     ensure(role == ROLES[me] and actor == job["actors"][me])
     steps = plan(job["index"], job["actors"])

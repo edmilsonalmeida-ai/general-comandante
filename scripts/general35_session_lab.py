@@ -499,17 +499,16 @@ def launch():
             exclusive(conn)
             stage = "binding"
             broker = host_broker(lambda: Lease(conn), pins, users)
-            from scripts.general35_public_lab import mission
+            from scripts.general35_public_lab import authorized
 
             stage = "public"
-            report = mission(
+            report = authorized(
                 conn,
                 broker,
                 pins,
                 pair.channel,
-                Path(os.environ["LOCALAPPDATA"])
-                / "GENERAL"
-                / "territory35-20261226.sqlite",
+                Path(os.environ["LOCALAPPDATA"]) / "GENERAL",
+                os.environ["CITY35"],
             )
             require(pair.read() == (pins, users), "registry_changed")
             print(json.dumps(report, sort_keys=True), flush=True)
