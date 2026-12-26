@@ -399,3 +399,33 @@ def initialize_probe():
         check_marker(reopened, db_id)
         reopened.verify(PROBE, identity)
     return "P2_PRIVATE_STORAGE_VERIFIED"
+
+
+# No ambient activation. Each caller must hold the protected scope on its own
+# thread and must separately authenticate and hold the GEN2 exclusive lease.
+from contextvars import ContextVar
+_BOUND = ContextVar("p2_windows_private_store", default=None)
+
+
+@contextmanager
+def bound_area():
+    need(_BOUND.get() is None, "PATH")
+    with storage() as store:
+        with stage("DIRECTORY_CONTENTS"):
+            files = set(os.listdir(store.directory))
+            need(files in ({PROBE}, {PROBE, JOURNAL}), "DIRECTORY_CONTENTS")
+        check_marker(store)
+        if JOURNAL in files:
+            store.verify(JOURNAL)
+        handle = _BOUND.set(store)
+        try:
+            yield store.directory / JOURNAL
+        finally:
+            _BOUND.reset(handle)
+
+
+def bound_store(path):
+    store = _BOUND.get()
+    need(type(store) is Store and store.active
+         and str(path) == str(store.directory / JOURNAL), "PATH")
+    return store

@@ -1,11 +1,11 @@
-"""Inactive GENERAL #35 P2 local admission journal, POSIX-private LAB only.
+"""Inactive GENERAL #35 P2 local admission journal, POSIX and private NTFS LAB only.
 
-No live SQL, credentials, grants or host path creation. Operator must supply an
+No live SQL, credentials or grants. Operator must supply an
 existing authorized private directory and verified exclusive GEN2 host lease.
 A single process owns a new journal; never reopen it for execution. No retry
 after a possible PostgreSQL commit or journal failure, including process loss.
 Hash chain detects accidental corruption, NOT rollback or hostile owner/admin.
-Windows ACL validation, cross-host fencing, and independently reviewed recovery
+The Windows guard requires an explicit protected area. Cross-host fencing and recovery
 are separate gates. Never publish raw SQL, answers, private IDs or fence.
 """
 from contextlib import contextmanager
@@ -65,8 +65,33 @@ def ancestors(parent):
     require(chain[-1][3:]==(os.geteuid(),0o700))
     return tuple(chain)
 
+@contextmanager
+def windows_area():
+    """Hold native directory handles for the entire caller's lease and I/O.
+    This never provisions a directory or dispatches a broker operation.
+    """
+    require(os.name=='nt')
+    from core import p2_windows_store35 as nt
+    with nt.bound_area() as path:
+        yield path
+
+def _windows_store(path):
+    from core import p2_windows_store35 as nt
+    return nt.bound_store(path)
+
+def _before_commit(db,path,ident):
+    if os.name=='nt':
+        # A writer must have a private DELETE-mode rollback journal. A
+        # read-only transaction has no sidecar. No WAL, SHM or recovery here.
+        _windows_store(path).verify(FILENAME,ident,rollback=db.total_changes>0)
+    else:
+        private(path,ident)
+
 def private(path,expected=None,sidecars=True):
-    """Refuse aliases and insecure POSIX path; never infer Windows ACL from mode."""
+    """Refuse aliases; on Windows require an active native storage context."""
+    if os.name=='nt':
+        require(sidecars is True)
+        return _windows_store(path).verify(FILENAME,expected)
     require(os.name=='posix')
     path=Path(path).absolute()
     require(path.name==FILENAME)
@@ -94,6 +119,10 @@ def connect(path,ident,read_only=False):
                        uri=True,timeout=5,isolation_level=None)
     try:
         private(path,ident)
+        if os.name=='nt':
+            from core.p2_windows_store35 import settings
+            settings(db,readonly=read_only)
+            return db
         db.execute('PRAGMA trusted_schema=OFF')
         db.execute('PRAGMA busy_timeout=5000')
         db.execute('PRAGMA temp_store=MEMORY')
@@ -159,6 +188,26 @@ def inspect(path):
     finally:
         if db is not None:db.close()
 
+def _allocate_posix(path,parent):
+    require(os.name=='posix')
+    chain=ancestors(parent)
+    # Directory-relative exclusive creation prevents a renamed parent pathname
+    # from redirecting create. Recheck the complete ancestor chain after.
+    pfd=os.open(parent,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:
+        d=os.fstat(pfd)
+        require((d.st_dev,d.st_ino,d.st_uid,stat.S_IMODE(d.st_mode))==chain[-1][1:])
+        for ending in ('-journal','-wal','-shm'):
+            try:os.stat(path.name+ending,dir_fd=pfd,follow_symlinks=False)
+            except FileNotFoundError:continue
+            raise PermissionError('P2_JOURNAL_SIDECAR_EXISTS')
+        fd=os.open(path.name,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=pfd)
+        try:ident=((os.fstat(fd).st_dev,os.fstat(fd).st_ino),chain);os.fsync(fd)
+        finally:os.close(fd)
+        os.fsync(pfd)
+    finally:os.close(pfd)
+    return ident
+
 class Journal:
     def __init__(self,path,cycle,lease,ident,fence):
         self.path=Path(path).absolute();self.cycle=cycle;self.lease=lease;self.ident=ident
@@ -166,26 +215,17 @@ class Journal:
     @classmethod
     def create(cls,path,cycle,before,lease):
         """Exclusive allocation only; existing files are NEVER opened for claims."""
-        require(type(cycle) is p.Cycle and callable(lease) and lease() is True and os.name=='posix')
+        require(type(cycle) is p.Cycle and callable(lease) and lease() is True and os.name in ('posix','nt'))
         p.validate_start(cycle,before)
         path=Path(path).absolute();parent=path.parent
         require(path.name==FILENAME)
-        chain=ancestors(parent)
-        # Directory-relative exclusive creation prevents a renamed parent pathname
-        # from redirecting create. Recheck the complete ancestor chain after.
-        pfd=os.open(parent,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
-        try:
-            d=os.fstat(pfd)
-            require((d.st_dev,d.st_ino,d.st_uid,stat.S_IMODE(d.st_mode))==chain[-1][1:])
-            for ending in ('-journal','-wal','-shm'):
-                try:os.stat(path.name+ending,dir_fd=pfd,follow_symlinks=False)
-                except FileNotFoundError:continue
-                raise PermissionError('P2_JOURNAL_SIDECAR_EXISTS')
-            fd=os.open(path.name,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=pfd)
-            try:ident=((os.fstat(fd).st_dev,os.fstat(fd).st_ino),chain);os.fsync(fd)
-            finally:os.close(fd)
-            os.fsync(pfd)
-        finally:os.close(pfd)
+        if os.name=='nt':
+            store=_windows_store(path)
+            fid=store.allocate(FILENAME)
+            ident=store.verify(FILENAME)
+            require(ident[0]==fid)
+        else:
+            ident=_allocate_posix(path,parent)
         private(path,ident)
         token=token_hex(32); fence=sha(token.encode())
         raw=pack({'plan':plan(cycle),'before':before,'identity':ident});pin=sha(raw)
@@ -194,7 +234,7 @@ class Journal:
             db.executescript('BEGIN IMMEDIATE;'+SCHEMA)
             db.execute('INSERT INTO control VALUES(1,?,?,?,?,?,NULL,NULL,NULL)',
                        (raw,pin,fence,'ACTIVE',digest(['p2-journal-v1',pin,fence])))
-            require(lease() is True);private(path,ident);db.commit();private(path,ident)
+            require(lease() is True);_before_commit(db,path,ident);db.commit();private(path,ident)
         finally:db.close()
         return cls(path,cycle,lease,ident,token)
     @contextmanager
@@ -207,7 +247,7 @@ class Journal:
             m,fence,state,*_=data
             require(state=='ACTIVE' and sha(self._fence.encode())==fence and pack(m['plan'])==pack(plan(self.cycle)) and pack(m['identity'])==pack(self.ident))
             yield db,data
-            require(self.lease() is True);private(self.path,self.ident);db.commit();private(self.path,self.ident)
+            require(self.lease() is True);_before_commit(db,self.path,self.ident);db.commit();private(self.path,self.ident)
         except BaseException:
             db.rollback();raise
         finally:db.close()
