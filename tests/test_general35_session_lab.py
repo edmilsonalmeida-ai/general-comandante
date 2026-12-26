@@ -14,6 +14,7 @@ from test_colony_pair35 import WORKER, provision
 
 from scripts import general35_pair_owner as owner
 from scripts import general35_pair_review as review
+from scripts import general35_resume_lab as resume
 from scripts import general35_session_lab as lab
 
 
@@ -95,9 +96,27 @@ class LiveProtocolFixture(native.PostgreSQLTests):
             pids = []
 
             @contextmanager
-            def channel(role):
+            def channel(role, worker=None):
+                cmd = [*WORKER, "step", role, "."]
+                if worker is not None:
+                    self.assertEqual(worker, resume.FINISH)
+                    self.assertEqual(role, "general")
+                    code = worker.replace(
+                        "os.geteuid()==0 or os.getgroups() or os.access(peer,os.X_OK)",
+                        "False",
+                    )
+                    cmd = [
+                        sys.executable,
+                        "-I",
+                        "-B",
+                        "-c",
+                        code,
+                        str(Path(__file__).resolve().parents[1]),
+                        role,
+                        "unused",
+                    ]
                 with subprocess.Popen(
-                    [*WORKER, "step", role, "."],
+                    cmd,
                     cwd=root / role,
                     env={},
                     stdin=subprocess.PIPE,
@@ -108,6 +127,13 @@ class LiveProtocolFixture(native.PostgreSQLTests):
                         pids.append(p.pid)
 
                         def send(frame):
+                            if (
+                                getattr(self, "interrupt", False)
+                                and len(pids) == 3
+                                and json.loads(frame).get("receipt", {}).get("action")
+                                == "read_memory"
+                            ):
+                                raise InterruptedError("after_commit_19")
                             p.stdin.write(frame)
                             p.stdin.flush()
 
@@ -117,6 +143,35 @@ class LiveProtocolFixture(native.PostgreSQLTests):
                         if p.poll() is None:
                             p.kill()
 
+            if getattr(self, "interrupt", False):
+                with self.assertRaisesRegex(InterruptedError, "after_commit_19"):
+                    lab.cycle(conn, broker, pins, channel)
+                rows = admin.execute(
+                    "SELECT receipt_id::text FROM general_colony35.broker_receipt"
+                ).fetchall()
+                self.assertEqual(len(rows), 19)
+                with self.assertRaisesRegex(lab.Stop, "wrong_prefix"):
+                    resume.run_recovery(conn, broker, pins, channel)
+                with patch.object(resume, "PREFIX", resume.receipt_digest(rows)):
+                    recovery = resume.run_recovery(conn, broker, pins, channel)
+                    self.assertEqual(recovery["receipts"], 37)
+                    self.assertEqual(recovery["new_preparations"], 0)
+                    with self.assertRaisesRegex(lab.Stop, "wrong_prefix"):
+                        resume.run_recovery(conn, broker, pins, channel)
+                self.assertEqual(len(pids), 7)
+                self.assertEqual(
+                    admin.execute(
+                        "SELECT count(*) FROM general_colony35.session WHERE closed_at IS NULL"
+                    ).fetchone(),
+                    (0,),
+                )
+                self.assertEqual(
+                    admin.execute(
+                        "SELECT count(*) FROM general_colony35.broker_receipt WHERE repeated"
+                    ).fetchone(),
+                    (0,),
+                )
+                return
             out = lab.cycle(conn, broker, pins, channel)
             self.assertEqual(len(set(pids)), 5)
             self.assertEqual(out["receipts"], 33)
@@ -141,6 +196,10 @@ class LiveProtocolFixture(native.PostgreSQLTests):
             )
             sql = "SELECT encode(sha256(convert_to(string_agg(receipt_id::text,'' ORDER BY receipt_id),'UTF8')),'hex') FROM general_colony35.broker_receipt"
             self.assertEqual(admin.execute(sql).fetchone()[0], out["receipt_digest"])
+
+
+class InterruptedExchange(LiveProtocolFixture):
+    interrupt = True
 
 
 class PackagedWorkflow(unittest.TestCase):
@@ -189,6 +248,8 @@ class PackagedWorkflow(unittest.TestCase):
                 [
                     *PATHS,
                     "core/colony_pipe35.py",
+                    "scripts/general35_resume_lab.py",
+                    "core/colony_lifecycle_reconcile35.py",
                     "docs/missoes/role_inventory35.json",
                     "scripts/general35_pair_review.py",
                     "scripts/general35_session_lab.py",

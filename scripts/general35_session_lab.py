@@ -499,8 +499,10 @@ def launch():
             exclusive(conn)
             stage = "binding"
             broker = host_broker(lambda: Lease(conn), pins, users)
-            stage = "cycle"
-            report = cycle(conn, broker, pins, pair.channel)
+            from scripts.general35_resume_lab import run_recovery
+
+            stage = "recovery"
+            report = run_recovery(conn, broker, pins, pair.channel)
             require(pair.read() == (pins, users), "registry_changed")
             print(json.dumps(report, sort_keys=True), flush=True)
         return 0

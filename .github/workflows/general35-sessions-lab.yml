@@ -17,7 +17,7 @@ jobs:
     runs-on: [self-hosted, Windows, X64, general-lab]
     timeout-minutes: 8
     steps:
-      - name: Validate the source bundle and run the generation-one broker on the restricted host
+      - name: Reconcile the recorded interruption and complete signed acknowledgements without new calls
         shell: python.exe -I -B -S {0}
         env:
           PGHOST: ${{ secrets.GENERAL_LAB_PGHOST }}
@@ -27,6 +27,7 @@ jobs:
           FILES = [
               "core/br_science_catalog44.py",
               "core/colony_fontes44.py",
+              "core/colony_lifecycle_reconcile35.py",
               "core/colony_pair35.py",
               "core/colony_pipe35.py",
               "core/colony_postgres_broker.py",
@@ -54,9 +55,10 @@ jobs:
               "general_executor/tools_registry44.py",
               "general_executor/worker35.py",
               "scripts/general35_pair_review.py",
+              "scripts/general35_resume_lab.py",
               "scripts/general35_session_lab.py",
           ]
-          PIN = "57045b1765558920386661300b2a81fdb061ad3bde4a1f55b087add570e4acfc"
+          PIN = "2c443e780819a265081fc4e56934c69272ab3c357eda2336be64d41c57497033"
 
           def check(ok):
               if not ok:
