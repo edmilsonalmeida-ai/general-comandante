@@ -499,10 +499,18 @@ def launch():
             exclusive(conn)
             stage = "binding"
             broker = host_broker(lambda: Lease(conn), pins, users)
-            from scripts.general35_resume_lab import run_recovery
+            from scripts.general35_public_lab import mission
 
-            stage = "recovery"
-            report = run_recovery(conn, broker, pins, pair.channel)
+            stage = "public"
+            report = mission(
+                conn,
+                broker,
+                pins,
+                pair.channel,
+                Path(os.environ["LOCALAPPDATA"])
+                / "GENERAL"
+                / "territory35-20261226.sqlite",
+            )
             require(pair.read() == (pins, users), "registry_changed")
             print(json.dumps(report, sort_keys=True), flush=True)
         return 0

@@ -17,7 +17,7 @@ jobs:
     runs-on: [self-hosted, Windows, X64, general-lab]
     timeout-minutes: 8
     steps:
-      - name: Reconcile the recorded interruption and complete signed acknowledgements without new calls
+      - name: Signed municipal lookup, census check and retrieval by fresh processes
         shell: python.exe -I -B -S {0}
         env:
           PGHOST: ${{ secrets.GENERAL_LAB_PGHOST }}
@@ -26,7 +26,9 @@ jobs:
           import hashlib, io, os, pathlib, re, subprocess, sys, tempfile, urllib.request, zipfile
           FILES = [
               "core/br_science_catalog44.py",
+              "core/colony_content_resolver35.py",
               "core/colony_fontes44.py",
+              "core/colony_fontes_result35.py",
               "core/colony_lifecycle_reconcile35.py",
               "core/colony_pair35.py",
               "core/colony_pipe35.py",
@@ -55,10 +57,12 @@ jobs:
               "general_executor/tools_registry44.py",
               "general_executor/worker35.py",
               "scripts/general35_pair_review.py",
+              "scripts/general35_public_lab.py",
+              "scripts/general35_public_task.py",
               "scripts/general35_resume_lab.py",
               "scripts/general35_session_lab.py",
           ]
-          PIN = "2c443e780819a265081fc4e56934c69272ab3c357eda2336be64d41c57497033"
+          PIN = "47f70a4ec0b64ac063ad179dcb798d3ae12318eb670b4c5cc1256c5d673dabb7"
 
           def check(ok):
               if not ok:
