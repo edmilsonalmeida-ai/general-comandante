@@ -1,0 +1,111 @@
+name: GENERAL P2 private storage LAB
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: general35-local-readiness
+  cancel-in-progress: false
+
+jobs:
+  private_storage:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner && github.run_attempt == '1'
+    environment: lab
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 3
+    steps:
+      - name: Create private area and test a synthetic transaction only
+        shell: python.exe -I -B -S {0}
+        run: |
+          # Fixed, owner-only setup. No user paths or credentials are accepted.
+          import base64, hashlib, json, os, pathlib, re, subprocess, sys, urllib.request
+          EXPECTED={"RUNNER_NAME":"GENERAL-LAB-WINDOWS","GITHUB_ACTOR":"edmilsonalmeida-ai",
+                    "GITHUB_ACTOR_ID":"334182461","GITHUB_REF":"refs/heads/main",
+                    "GITHUB_EVENT_NAME":"workflow_dispatch","GITHUB_REPOSITORY":"edmilsonalmeida-ai/general-comandante",
+                    "GITHUB_REPOSITORY_ID":"1389293938","GITHUB_RUN_ATTEMPT":"1"}
+          PINS={'core.p2_windows_acl35': 'c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f', 'core.p2_windows_filesystem35': '9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25', 'core.p2_windows_store35': 'ac4cd1f97cf2f19674bee8a148ff2147c48bd16aaabd5f95073c6843842082b1'}
+          STOPS=['ANCESTOR_LOCAL', 'ANCESTOR_PARENT', 'ANCESTOR_ROOT', 'CREATE_DIRECTORY', 'CREATE_FILE', 'DIRECTORY_ACL', 'DIRECTORY_CHANGE', 'DIRECTORY_CONTENTS', 'EXISTING_DIRECTORY', 'FILE_ACL', 'FILE_CHANGE', 'INTEGRITY', 'LEGACY_COLLISION', 'NATIVE_ERROR', 'NTFS', 'PATH', 'PLATFORM', 'PROFILE', 'SECURITY_DESCRIPTOR', 'SIDECAR_ACL', 'SQLITE_REOPEN', 'SQLITE_SETTINGS', 'SQLITE_TRANSACTION', 'TARGET_PRESENT', 'TOKEN', 'TOKEN_CHANGED']
+          CHILD=r"""
+          import base64, hashlib, json, sys, types
+          PINS={'core.p2_windows_acl35': 'c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f', 'core.p2_windows_filesystem35': '9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25', 'core.p2_windows_store35': 'ac4cd1f97cf2f19674bee8a148ff2147c48bd16aaabd5f95073c6843842082b1'}
+          try:
+              if sys.platform != "win32" or not (sys.flags.isolated and sys.flags.dont_write_bytecode and sys.flags.no_site):
+                  raise PermissionError
+              data = json.loads(sys.stdin.buffer.read(140001))
+              if type(data) is not dict or data.keys()!=PINS.keys():
+                  raise PermissionError
+              verified={}
+              for name,pin in PINS.items():
+                  raw=base64.b64decode(data[name],validate=True)
+                  if len(raw)>40000 or hashlib.sha256(raw).hexdigest()!=pin:
+                      raise PermissionError
+                  verified[name]=raw
+              pkg=types.ModuleType("core")
+              pkg.__path__=[]
+              sys.modules["core"]=pkg
+              for name,raw in verified.items():
+                  module=types.ModuleType(name)
+                  sys.modules[name]=module
+                  setattr(pkg,name.split(".")[1],module)
+                  exec(compile(raw,"<verified>","exec"),module.__dict__)
+              store=pkg.p2_windows_store35
+          except BaseException:
+              sys.exit("SOURCE_PIN")
+          try:
+              if store.initialize_probe()!="P2_PRIVATE_STORAGE_VERIFIED":
+                  raise PermissionError
+              print("P2_PRIVATE_STORAGE_VERIFIED")
+          except BaseException as exc:
+              sys.exit(store.reason(exc))
+          """
+          def require(value):
+              if not value:raise PermissionError
+          class Direct(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):
+                  raise PermissionError
+          def parse_failure(raw):
+              for reason in STOPS+["SOURCE_PIN"]:
+                  if raw in ((reason+"\r\n").encode("ascii"),(reason+"\n").encode("ascii")):
+                      return reason
+              return "CHILD"
+          STAGE="ENVIRONMENT"
+          def run():
+              global STAGE
+              require(sys.platform=="win32" and sys.flags.isolated and sys.flags.dont_write_bytecode and sys.flags.no_site)
+              require(all(os.environ.get(k)==v for k,v in EXPECTED.items()) and os.environ.get("RUNNER_DEBUG")!="1")
+              sha=os.environ.get("GITHUB_SHA")
+              require(type(sha) is str and re.fullmatch("[0-9a-f]{40}",sha))
+              root=pathlib.Path(os.environ["LOCALAPPDATA"])
+              python=root/"GENERAL"/"operador-venv"/"Scripts"/"python.exe"
+              require(root.is_absolute() and python.is_file() and python.resolve(strict=True)==python)
+              STAGE="SOURCE_PIN"
+              client=urllib.request.build_opener(urllib.request.ProxyHandler({}),Direct())
+              data={}
+              for name,pin in PINS.items():
+                  url="https://raw.githubusercontent.com/edmilsonalmeida-ai/general-comandante/"+sha+"/"+name.replace(".","/")+".py"
+                  with client.open(url,timeout=15) as reply:
+                      require(reply.status==200 and reply.geturl()==url)
+                      raw=reply.read(40001)
+                  require(0<len(raw)<=40000 and hashlib.sha256(raw).hexdigest()==pin)
+                  data[name]=base64.b64encode(raw).decode("ascii")
+              STAGE="CHILD"
+              allowed={"SYSTEMROOT","WINDIR","SYSTEMDRIVE","USERPROFILE","LOCALAPPDATA","APPDATA","TEMP","TMP","USERNAME","COMPUTERNAME"}
+              env={k:v for k,v in os.environ.items() if k.upper() in allowed}
+              env["PATH"]=str(pathlib.Path(os.environ["SYSTEMROOT"])/"System32")
+              payload=json.dumps(data,separators=(",",":")).encode("ascii")
+              require(len(payload)<140000)
+              proc=subprocess.run([str(python),"-I","-B","-S","-c",CHILD],env=env,input=payload,
+                                  capture_output=True,timeout=60,check=False)
+              if proc.returncode!=0:
+                  STAGE=parse_failure(proc.stderr)
+                  require(False)
+              STAGE="RECEIPT"
+              require(not proc.stderr and proc.stdout in (b"P2_PRIVATE_STORAGE_VERIFIED\r\n",b"P2_PRIVATE_STORAGE_VERIFIED\n"))
+              print("P2_PRIVATE_STORAGE_VERIFIED source_sha="+sha+" explicit_acl=1 integrity=1 rollback_acl=1 reopen=1 live_journal=0 broker_calls=0")
+          if __name__=="__main__":
+              try:run()
+              except BaseException:
+                  sys.exit("P2_PRIVATE_STORAGE_STOP stage="+STAGE+" live_journal=0")
