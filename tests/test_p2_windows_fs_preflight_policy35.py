@@ -53,7 +53,8 @@ class PreflightPolicy(unittest.TestCase):
         sources=literal(self.tree,"SOURCES")
         self.assertEqual({name:rel for name,(rel,pin) in sources.items()},
                          {"core.p2_windows_acl35":"core/p2_windows_acl35.py",
-                          "core.p2_windows_filesystem35":"core/p2_windows_filesystem35.py"})
+                          "core.p2_windows_filesystem35":"core/p2_windows_filesystem35.py",
+                          "core.p2_windows_explicit_diag35":"core/p2_windows_explicit_diag35.py"})
         self.assertEqual(literal(self.child_tree,"PINS"),{n:p for n,(r,p) in sources.items()})
         for name,(relative,pin) in sources.items():
             self.assertEqual(hashlib.sha256((REPO/relative).read_bytes()).hexdigest(),pin)
@@ -71,24 +72,45 @@ class PreflightPolicy(unittest.TestCase):
         self.assertIn('response.read(131072)',self.outer)
         self.assertIn('timeout=55',self.outer)
         self.assertIn('proc.stderr',self.outer)
-        self.assertIn('native_filesystem_preflight()',self.child)
-        self.assertIn('sqlite3.connect(":memory:")',self.child)
-        self.assertIn('SELECT sqlite_version(), sqlite_source_id()',self.child)
-        self.assertNotIn("CREATE TABLE",self.child)
-        self.assertNotIn("ATTACH",self.child)
-        self.assertNotIn("sqlite_vfs_name",self.child)
-        self.assertIn('"sqlite_vfs":"UNVERIFIED_DEFAULT"',self.child)
+        self.assertIn('native_diagnostic()',self.child)
+        source=(REPO/"core/p2_windows_explicit_diag35.py").read_text()
+        self.assertIn('sqlite3.connect(":memory:")',source)
+        self.assertIn('SELECT sqlite_version(), sqlite_source_id()',source)
+        self.assertIn('PRAGMA database_list',source)
+        self.assertNotIn("CREATE TABLE",source)
+        self.assertNotIn("ATTACH",source)
+        self.assertIn('"sqlite_vfs":"UNVERIFIED_DEFAULT"',source)
     def test_child_sanitizes_and_denies_extra_fields(self):
-        ns={"__name__":"fixture_only"}
-        exec(compile(self.child,"<fixture>","exec"),ns)
-        result={"status":"P2_WINDOWS_FS_READBACK_ONLY","directory_count":5,"targets_absent":True,
-                "token_default_dacl_matches_policy":True,"native_execution_proven":True,
-                "create_new_proven":False,"actual_new_file_acl_verified":False,
-                "sidecar_acl_proven":False,"journal_write_authorized":False,"writes":0}
-        self.assertEqual(ns["validate"](result),result)
-        for altered in [dict(result,journal_write_authorized=True),dict(result,writes=False),
-                        dict(result,directory_count=999),dict(result,raw_sid="private"),dict(result,native_execution_proven=False)]:
-            with self.assertRaises(PermissionError):ns["validate"](altered)
+        from core import p2_windows_explicit_diag35 as diag
+        child={"__name__":"fixture_only"};outer={"__name__":"fixture_only"}
+        exec(compile(self.child,"<fixture>","exec"),child)
+        exec(compile(self.outer,"<fixture>","exec"),outer)
+        result={**diag.result_base(),**diag.sqlite_metadata(),
+                "diagnostic_native_completed":True,"identity_observed":True,
+                "default_dacl_reason":"FS_TOKEN_UNTRUSTED_ALLOW","path_reason":"ACL_ANCESTOR_MUTABLE_ALLOW"}
+        for ns in (child,outer):
+            self.assertEqual(ns["validate"](result),result)
+            prefix="2020-01-01 01:02:03 "
+            for source in (prefix+"a"*60+"alt1",prefix+"a"*64,prefix+"a"*60+"alt3",None):
+                form=diag.source_id_evidence(source)
+                candidate=dict(result,**form)
+                self.assertEqual(ns["validate"](candidate),candidate)
+            hidden=dict(result,**diag.source_id_evidence("PRIVATE_PATH_OR_SID"))
+            for altered in (dict(hidden,sqlite_source_id="PRIVATE_PATH_OR_SID"),
+                            dict(hidden,sqlite_source_id_format="CANONICAL_SHAPE"),
+                            dict(hidden,sqlite_source_id_sha256=None),
+                            dict(dict(result,**diag.source_id_evidence(prefix+"a"*64)),sqlite_source_id_sha256="0"*64)):
+                with self.assertRaises(PermissionError):ns["validate"](altered)
+            match=dict(result,path_reason="NONE",path_observation_matches_policy=True,
+                       directory_count=5,targets_absent=True)
+            self.assertEqual(ns["validate"](match),match)
+            for altered in [dict(result,journal_write_authorized=True),dict(result,writes=False),
+                            dict(result,directory_count=999),dict(result,raw_sid="private"),
+                            dict(result,native_execution_proven=True),dict(result,default_dacl_reason="private"),
+                            dict(result,default_dacl_matches_policy=True),dict(result,identity_observed=False),
+                            dict(result,path_reason="NONE"),dict(result,targets_absent=True),
+                            dict(result,sqlite_compile_options_sha256="private")]:
+                with self.assertRaises(PermissionError):ns["validate"](altered)
     def test_exact_diagnostic_enum_and_stop_marker(self):
         from core import p2_windows_filesystem35 as fs
         outer={"__name__":"fixture_only"};child={"__name__":"fixture_only"}

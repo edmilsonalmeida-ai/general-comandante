@@ -96,6 +96,17 @@ def verify_preflight_observation(doc):
     """Pure validation of private native rows, not caller-supplied authority."""
     require(type(doc) is dict and doc.keys()=={"token","directories","rechecked_directories","targets"})
     current=verify_default_dacl(doc["token"])
+    count=verify_path_observation(current,{k:doc[k] for k in ("directories","rechecked_directories","targets")})
+    return {"status":"P2_WINDOWS_FS_READBACK_ONLY","directory_count":count,
+            "targets_absent":True,"token_default_dacl_matches_policy":True,
+            "native_execution_proven":False,"create_new_proven":False,
+            "actual_new_file_acl_verified":False,"sidecar_acl_proven":False,
+            "journal_write_authorized":False,"writes":0}
+
+def verify_path_observation(current,doc):
+    """Shared path predicates only; never creation or token-default authority."""
+    acl._sid(current)
+    require(type(doc) is dict and doc.keys()=={"directories","rechecked_directories","targets"},"FS_READBACK_POLICY")
     dirs=doc["directories"];again=doc["rechecked_directories"]
     require(type(dirs) is list and type(again) is list and 2<=len(dirs)<=32 and len(again)==len(dirs))
     require(all(type(row) is dict and row.keys()=={"path","metadata","owner","dacl_present","aces"} for row in dirs))
@@ -120,11 +131,7 @@ def verify_preflight_observation(doc):
     require(canon(again)==canon(dirs))
     require(type(doc["targets"]) is dict and doc["targets"].keys()==set(TARGETS)
             and all(x=="ABSENT_FILE_NOT_FOUND" for x in doc["targets"].values()))
-    return {"status":"P2_WINDOWS_FS_READBACK_ONLY","directory_count":len(dirs),
-            "targets_absent":True,"token_default_dacl_matches_policy":True,
-            "native_execution_proven":False,"create_new_proven":False,
-            "actual_new_file_acl_verified":False,"sidecar_acl_proven":False,
-            "journal_write_authorized":False,"writes":0}
+    return len(dirs)
 
 class Win32:
     """No writes: only OPEN_EXISTING metadata handles and native access reads."""
