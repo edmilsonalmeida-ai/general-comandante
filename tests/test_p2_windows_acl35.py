@@ -23,7 +23,7 @@ def sample():
                 dirs=dirs,present_targets=[])
 class AclTests(unittest.TestCase):
     def ok(self,d):
-        self.assertEqual(p.verify_observation(d)['status'],'P2_WINDOWS_ACL_PREFLIGHT_MATCH')
+        self.assertEqual(p.verify_observation(d)['status'],'P2_WINDOWS_ACL_PREFLIGHT_MATCH_NOT_CREATION')
     def bad(self,d):
         with self.assertRaises(PermissionError):p.verify_observation(d)
     def test_expected_snapshot(self):self.ok(sample())
@@ -63,8 +63,26 @@ class AclTests(unittest.TestCase):
         d=sample();d['dirs'].pop();self.bad(d)
         d=sample();d['env_local']=r'C:\Users\Other\AppData\Local';self.bad(d)
     def test_deny_no_inference_of_safe_allow(self):
-        d=sample();d['dirs'][-1]['aces'].append(ace(OTHER,0x1f01ff,3,'deny'));self.ok(d)
-        d['dirs'][-1]['aces'].append(ace(OTHER,1));self.bad(d)
+        d=sample();d['dirs'][-1]['aces'].append(ace(OTHER,0x1f01ff,3,'deny'));self.bad(d)
+        d=sample();d['dirs'][-1]['aces'].append(ace(OTHER,1));self.bad(d)
+    def test_four_independent_counterexamples(self):
+        for aces in ([ace(p.ADMIN,1,3)], [ace(USER,1,3)], [ace(USER,0x1f01ff,0)],
+                     [ace(USER),ace(USER,0x1f01ff,3,'deny')]):
+            d=sample();d['dirs'][-1]['aces']=aces
+            with self.subTest(aces=aces):self.bad(d)
+    def test_directory_and_inheritable_file_requirements(self):
+        d=sample()
+        d['dirs'][-1]['aces']=[ace(USER,p.DIR_REQUIRED,0),ace(USER,p.FILE_REQUIRED,9)]
+        self.ok(d)
+        d['dirs'][-1]['aces'][1]['mask']&=~0x10000
+        self.bad(d)
+        d=sample();d['dirs'][-1]['aces']=[ace(USER,0x10000000,3)]
+        self.ok(d)
+    def test_fixture_only_cannot_claim_effective_or_creation(self):
+        result=p.verify_observation(sample())
+        self.assertFalse(result['effective_directory_access_verified'])
+        self.assertFalse(result['creation_proven'])
+        self.assertFalse(result['future_file_acl_verified'])
     def test_native_refuses_non_windows_before_launch(self):
         with patch.object(p.sys,'platform','linux'):
             with self.assertRaises(PermissionError):p.native_preflight()
