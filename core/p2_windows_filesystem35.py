@@ -15,34 +15,55 @@ TARGETS = acl.TARGETS
 DIR = 0x10
 REPARSE = 0x400
 
-def require(ok):
-    if not ok: raise PermissionError("P2_WINDOWS_FS_STOP_READ_ONLY")
+FS_REASONS=frozenset((
+    "FS_GENERIC","FS_PLATFORM","FS_NATIVE_API","FS_THREAD_TOKEN","FS_TOKEN_QUERY",
+    "FS_TOKEN_USER","FS_TOKEN_DEFAULT_DACL","FS_TOKEN_ACE_SCHEMA",
+    "FS_TOKEN_DENY","FS_TOKEN_UNTRUSTED_ALLOW","FS_TOKEN_CURRENT_RIGHTS",
+    "FS_PATH","FS_HANDLE_OPEN","FS_TARGET_EXISTS","FS_TARGET_ABSENCE_UNVERIFIED",
+    "FS_FILE_METADATA","FS_FILE_ID","FS_HANDLE_ACL","FS_HANDLE_RECHECK",
+    "FS_TOKEN_RECHECK","FS_READBACK_POLICY","FS_UNKNOWN"
+))
+# Re-use the ACL module fixed enum. Never derive a label from exception text.
+REASONS=FS_REASONS|acl.REASONS
+class FsStop(PermissionError):
+    def __init__(self,reason):
+        self.reason=reason if type(reason) is str and reason in REASONS else "FS_UNKNOWN"
+        super().__init__("P2_WINDOWS_FS_STOP_READ_ONLY")
+def diagnostic_reason(exc,default="FS_UNKNOWN"):
+    if type(exc) is FsStop and type(exc.reason) is str and exc.reason in REASONS:
+        return exc.reason
+    if type(exc) is acl.AclStop:
+        return acl.diagnostic_reason(exc)
+    return default if type(default) is str and default in REASONS else "FS_UNKNOWN"
+def require(ok,reason="FS_GENERIC"):
+    if not ok:raise FsStop(reason)
 
 def uint(v,bits):
     return type(v) is int and 0 <= v < 2**bits
 
 def strict_file_aces(aces,current,*,default=False):
-    require(type(aces) is list and 0 < len(aces) <= 256)
+    require(type(aces) is list and 0 < len(aces) <= 256,'FS_TOKEN_ACE_SCHEMA')
     trusted={current,acl.SYSTEM,acl.ADMIN}; held=0
     for a in aces:
-        require(type(a) is dict and a.keys()=={"kind","sid","mask","flags"})
+        require(type(a) is dict and a.keys()=={"kind","sid","mask","flags"},'FS_TOKEN_ACE_SCHEMA')
         sid=acl._sid(a["sid"]);kind=a["kind"];mask=a["mask"];flags=a["flags"]
         require(kind in ("allow","deny") and uint(mask,32) and uint(flags,8)
-                and flags & ~acl.ACE_FLAGS == 0)
-        if default:require(flags==0)
+                and flags & ~acl.ACE_FLAGS == 0,'FS_TOKEN_ACE_SCHEMA')
+        if default:require(flags==0,'FS_TOKEN_ACE_SCHEMA')
         rights=acl._expand_mask(mask)
         if kind=="deny":
-            require(not rights & acl.FILE_REQUIRED)
+            require(not rights & acl.FILE_REQUIRED,'FS_TOKEN_DENY')
         else:
-            require(sid in trusted or mask==0)
+            require(sid in trusted or mask==0,'FS_TOKEN_UNTRUSTED_ALLOW')
             if sid==current and not flags & acl.INHERIT_ONLY:held|=rights
-    require(held & acl.FILE_REQUIRED == acl.FILE_REQUIRED)
+    require(held & acl.FILE_REQUIRED == acl.FILE_REQUIRED,'FS_TOKEN_CURRENT_RIGHTS')
 
 def verify_default_dacl(token):
-    require(type(token) is dict and token.keys()=={"sid","thread_impersonating","dacl_present","aces"})
+    require(type(token) is dict and token.keys()=={"sid","thread_impersonating","dacl_present","aces"},'FS_TOKEN_QUERY')
     sid=acl._sid(token["sid"])
-    require(sid.startswith("S-1-5-21-") and token["thread_impersonating"] is False
-            and token["dacl_present"] is True)
+    require(sid.startswith("S-1-5-21-"),'FS_TOKEN_USER')
+    require(token["thread_impersonating"] is False,'FS_THREAD_TOKEN')
+    require(token["dacl_present"] is True,'FS_TOKEN_DEFAULT_DACL')
     strict_file_aces(token["aces"],sid,default=True)
     return sid
 
@@ -148,8 +169,8 @@ class Win32:
         t=self.w.HANDLE()
         if self.thread_token(self.thread(),0x0008,True,self.c.byref(t)):
             if t:self.close(t)
-            require(False)
-        require(self.c.get_last_error()==1008)  # ERROR_NO_TOKEN only
+            require(False,'FS_THREAD_TOKEN')
+        require(self.c.get_last_error()==1008,'FS_THREAD_TOKEN')  # ERROR_NO_TOKEN only
 
     def sid(self,ptr):
         c=self.c;out=self.w.LPWSTR()
@@ -186,24 +207,24 @@ class Win32:
     def token(self):
         c=self.c;w=self.w; self.no_impersonation();t=w.HANDLE()
         try:
-            require(self.process_token(self.process(),0x0008,c.byref(t)))
+            require(self.process_token(self.process(),0x0008,c.byref(t)),'FS_TOKEN_QUERY')
             def buffer(kind):
                 size=w.DWORD()
-                require(not self.info(t,kind,None,0,c.byref(size)) and 0<size.value<=65536)
+                require(not self.info(t,kind,None,0,c.byref(size)) and 0<size.value<=65536,'FS_TOKEN_QUERY')
                 raw=c.create_string_buffer(size.value)
-                require(self.info(t,kind,raw,size,c.byref(size)))
+                require(self.info(t,kind,raw,size,c.byref(size)),'FS_TOKEN_QUERY')
                 return raw,size.value
             # TokenUser=1, TokenDefaultDacl=6. Both buffers remain alive.
             u,un=buffer(1);d,dn=buffer(6)
             psid=c.cast(u,c.POINTER(c.c_void_p)).contents
             pdacl=c.cast(d,c.POINTER(c.c_void_p)).contents
-            require(bool(psid) and bool(pdacl))
-            require(c.addressof(d)<=pdacl.value<=c.addressof(d)+dn-8)
+            require(bool(psid),'FS_TOKEN_USER');require(bool(pdacl),'FS_TOKEN_DEFAULT_DACL')
+            require(c.addressof(d)<=pdacl.value<=c.addressof(d)+dn-8,'FS_TOKEN_DEFAULT_DACL')
             size=c.c_ushort.from_address(pdacl.value+2).value
-            require(8<=size<=dn and pdacl.value+size<=c.addressof(d)+dn)
-            require(c.addressof(u)<=psid.value<=c.addressof(u)+un-8)
+            require(8<=size<=dn and pdacl.value+size<=c.addressof(d)+dn,'FS_TOKEN_DEFAULT_DACL')
+            require(c.addressof(u)<=psid.value<=c.addressof(u)+un-8,'FS_TOKEN_USER')
             count=c.c_ubyte.from_address(psid.value+1).value
-            require(count<=15 and psid.value+8+4*count<=c.addressof(u)+un and self.sid_valid(psid))
+            require(count<=15 and psid.value+8+4*count<=c.addressof(u)+un and self.sid_valid(psid),'FS_TOKEN_USER')
             return {"sid":self.sid(psid),"thread_impersonating":False,
                     "dacl_present":True,"aces":self.parse_aces(pdacl)}
         finally:
@@ -217,14 +238,14 @@ class Win32:
         h=self.open(str(path),0x20000|0x80,7,None,3,0x00200000|0x02000000,None)
         if h==self.invalid or h is None:
             if absent_ok and c.get_last_error()==2:yield None;return
-            require(False)
+            require(False,'FS_TARGET_ABSENCE_UNVERIFIED' if absent_ok else 'FS_HANDLE_OPEN')
         try:yield h
         finally:require(bool(self.close(h)))
 
     def metadata(self,h):
         c=self.c;m=self.Info();fid=self.FileIdInfo()
-        require(self.handle_info(h,c.byref(m)))
-        require(self.ex_info(h,18,c.byref(fid),c.sizeof(fid))) # FileIdInfo
+        require(self.handle_info(h,c.byref(m)),'FS_FILE_METADATA')
+        require(self.ex_info(h,18,c.byref(fid),c.sizeof(fid)),'FS_FILE_ID') # FileIdInfo
         return {"attributes":m.attributes,"volume":fid.serial,"file_id":bytes(fid.file_id).hex(),
                 "nlink":m.links,"size":(m.high<<32)|m.low}
 
@@ -234,7 +255,7 @@ class Win32:
         try:
             # SE_FILE_OBJECT=1; OWNER|GROUP|DACL_SECURITY_INFORMATION=7.
             require(self.sec(h,1,7,c.byref(owner),c.byref(group),c.byref(dacl),None,c.byref(sd))==0
-                    and bool(sd) and bool(owner) and bool(group) and bool(dacl))
+                    and bool(sd) and bool(owner) and bool(group) and bool(dacl),'FS_HANDLE_ACL')
             return {"owner":self.sid(owner),"dacl_present":True,"aces":self.parse_aces(dacl)}
         finally:
             if sd:self.free(sd)
@@ -247,29 +268,43 @@ class Win32:
 def native_filesystem_preflight():
     """Explicitly read-only. No actual native execution in offline tests."""
     import os
-    require(sys.platform=="win32" and sys.flags.isolated and sys.flags.dont_write_bytecode)
+    stage="FS_PLATFORM"
     try:
+        require(sys.platform=="win32" and sys.flags.isolated and sys.flags.dont_write_bytecode,stage)
+        stage="FS_PATH"
         local=acl.strict_path(os.environ.get("LOCALAPPDATA"));leaf=local/"GENERAL"
-        native=Win32();first_token=native.token();verify_default_dacl(first_token)
+        stage="FS_NATIVE_API"
+        native=Win32()
+        stage="FS_TOKEN_QUERY"
+        first_token=native.token();verify_default_dacl(first_token)
+        stage="ACL_EFFECTIVE_ACCESS"
         verified=acl.native_preflight()
         require(verified["effective_directory_access_verified"] is True
-                and verified["creation_proven"] is False)
+                and verified["creation_proven"] is False,stage)
         wanted=list(reversed(leaf.parents))+[leaf]
+        stage="FS_HANDLE_OPEN"
         dirs=[native.directory(p) for p in wanted]
+        stage="FS_TARGET_ABSENCE_UNVERIFIED"
         out={}
         for name in TARGETS:
             with native.handle(leaf/name,absent_ok=True) as h:
-                require(h is None);out[name]="ABSENT_FILE_NOT_FOUND"
+                require(h is None,"FS_TARGET_EXISTS");out[name]="ABSENT_FILE_NOT_FOUND"
+        stage="FS_HANDLE_RECHECK"
         again=[native.directory(p) for p in wanted]
+        stage="FS_TOKEN_RECHECK"
         require(first_token==native.token()
-                and str(local).casefold()==str(acl.strict_path(os.environ.get("LOCALAPPDATA"))).casefold())
+                and str(local).casefold()==str(acl.strict_path(os.environ.get("LOCALAPPDATA"))).casefold(),stage)
+        stage="FS_READBACK_POLICY"
         result=verify_preflight_observation({"token":first_token,"directories":dirs,
                                               "rechecked_directories":again,"targets":out})
         result["native_execution_proven"]=True
         return result
-    except Exception:raise PermissionError("P2_WINDOWS_FS_STOP_READ_ONLY") from None
+    except Exception as exc:
+        reason=diagnostic_reason(exc,stage)
+        if reason in ("FS_GENERIC","ACL_GENERIC"):reason=stage
+        raise FsStop(reason) from None
 
 if __name__=="__main__":
     import json
     try:print(json.dumps(native_filesystem_preflight(),sort_keys=True))
-    except BaseException:sys.exit("P2_WINDOWS_FS_STOP_READ_ONLY")
+    except BaseException as exc:sys.exit("P2_WINDOWS_FS_STOP_READ_ONLY reason="+diagnostic_reason(exc))
