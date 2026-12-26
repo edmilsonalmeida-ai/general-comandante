@@ -90,6 +90,17 @@ class PreflightPolicy(unittest.TestCase):
                 "default_dacl_reason":"FS_TOKEN_UNTRUSTED_ALLOW","path_reason":"ACL_ANCESTOR_MUTABLE_ALLOW"}
         for ns in (child,outer):
             self.assertEqual(ns["validate"](result),result)
+            prefix="2020-01-01 01:02:03 "
+            for source in (prefix+"a"*60+"alt1",prefix+"a"*64,prefix+"a"*60+"alt3",None):
+                form=diag.source_id_evidence(source)
+                candidate=dict(result,**form)
+                self.assertEqual(ns["validate"](candidate),candidate)
+            hidden=dict(result,**diag.source_id_evidence("PRIVATE_PATH_OR_SID"))
+            for altered in (dict(hidden,sqlite_source_id="PRIVATE_PATH_OR_SID"),
+                            dict(hidden,sqlite_source_id_format="CANONICAL_SHAPE"),
+                            dict(hidden,sqlite_source_id_sha256=None),
+                            dict(dict(result,**diag.source_id_evidence(prefix+"a"*64)),sqlite_source_id_sha256="0"*64)):
+                with self.assertRaises(PermissionError):ns["validate"](altered)
             match=dict(result,path_reason="NONE",path_observation_matches_policy=True,
                        directory_count=5,targets_absent=True)
             self.assertEqual(ns["validate"](match),match)

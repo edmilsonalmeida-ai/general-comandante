@@ -32,6 +32,47 @@ class SplitDiagnosticTests(unittest.TestCase):
         self.assertTrue(r["sqlite_database_paths_empty"]); self.assertFalse(r["sqlite_disk_opened"])
         self.assertFalse(r["vfs_measurement_proven"])
         self.assertRegex(r["sqlite_compile_options_sha256"],r"^[a-f0-9]{64}$")
+    def test_source_id_documented_alt_and_unknown_shape(self):
+        import hashlib
+        prefix="2020-01-01 01:02:03 "
+        for n in (40,64):
+            canonical=prefix+"a"*n
+            self.assertEqual(diag.source_id_evidence(canonical)["sqlite_source_id_format"],"CANONICAL_SHAPE")
+            for suffix in ("alt1","alt2"):
+                value=prefix+"a"*(n-4)+suffix
+                r=diag.source_id_evidence(value)
+                self.assertEqual(r["sqlite_source_id_format"],"PATCHED_ALT4_SHAPE")
+                self.assertEqual(r["sqlite_source_id"],value)
+                self.assertEqual(r["sqlite_source_id_sha256"],hashlib.sha256(value.encode()).hexdigest())
+        for value in (prefix+"a"*60+"alt3",prefix+"a"*60+"alt1\nprivate", "PRIVATE_PATH_OR_SID"):
+            r=diag.source_id_evidence(value)
+            self.assertEqual(r["sqlite_source_id_format"],"NONCANONICAL_HASH_ONLY")
+            self.assertIsNone(r["sqlite_source_id"])
+            self.assertEqual(r["sqlite_source_id_sha256"],hashlib.sha256(value.encode()).hexdigest())
+        for value in ("", "x"*257, "\ud800", 123, None):
+            self.assertEqual(diag.source_id_evidence(value),{"sqlite_source_id":None,
+                "sqlite_source_id_sha256":None,"sqlite_source_id_format":"REJECTED"})
+    def test_noncanonical_sqlite_metadata_does_not_abort_independent_path(self):
+        class Cursor:
+            def __init__(self,rows):self.rows=rows
+            def fetchone(self):return self.rows[0]
+            def __iter__(self):return iter(self.rows)
+        class Conn:
+            closed=False
+            def execute(self,q):
+                if q=="SELECT sqlite_version(), sqlite_source_id()":
+                    return Cursor([(diag.sqlite3.sqlite_version,"PRIVATE_PATH_OR_SID")])
+                if q=="PRAGMA compile_options":return Cursor([("OPT",)])
+                if q=="PRAGMA database_list":return Cursor([(0,"main","")])
+                raise AssertionError("unexpected SQL")
+            def close(self):self.closed=True
+        conn=Conn()
+        with patch.object(diag.sqlite3,"connect",return_value=conn) as connect:
+            r,count=self.run_mock(sample())
+        self.assertEqual(count,1);self.assertTrue(r["path_observation_matches_policy"])
+        self.assertEqual(r["sqlite_source_id_format"],"NONCANONICAL_HASH_ONLY")
+        self.assertIsNone(r["sqlite_source_id"]);self.assertTrue(conn.closed)
+        connect.assert_called_once_with(":memory:")
     def run_mock(self,doc,acl_error=None,token_recheck=None):
         class Native:
             def __init__(self):self.i=0;self.t=0

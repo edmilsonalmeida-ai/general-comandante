@@ -18,7 +18,27 @@ from core import p2_windows_acl35 as acl
 from core import p2_windows_filesystem35 as fs
 
 VERSION=re.compile(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}",re.ASCII)
-SOURCE=re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} [a-f0-9]{40,64}(?: alt[0-9]+)?",re.ASCII)
+SOURCE_PREFIX=r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} "
+SOURCE=re.compile(SOURCE_PREFIX+r"(?:[a-f0-9]{40}|[a-f0-9]{64})",re.ASCII)
+# SQLite documents the final-four replacement for modified amalgamations.
+# https://sqlite.org/releaselog/3_21_0.html
+SOURCE_PATCHED=re.compile(SOURCE_PREFIX+r"(?:[a-f0-9]{36}|[a-f0-9]{60})alt[12]",re.ASCII)
+
+def source_id_evidence(value):
+    """Allowlist printable forms; unknown bounded strings are digest-only."""
+    encoded=None
+    if type(value) is str and 0<len(value)<=256:
+        try:encoded=value.encode("utf-8")
+        except UnicodeError:pass
+    if encoded is None or not 0<len(encoded)<=1024:
+        return {"sqlite_source_id":None,"sqlite_source_id_sha256":None,
+                "sqlite_source_id_format":"REJECTED"}
+    digest=hashlib.sha256(encoded).hexdigest()
+    if SOURCE.fullmatch(value):kind="CANONICAL_SHAPE"
+    elif SOURCE_PATCHED.fullmatch(value):kind="PATCHED_ALT4_SHAPE"
+    else:kind="NONCANONICAL_HASH_ONLY"
+    return {"sqlite_source_id":None if kind=="NONCANONICAL_HASH_ONLY" else value,
+            "sqlite_source_id_sha256":digest,"sqlite_source_id_format":kind}
 
 def sqlite_metadata():
     """Memory-only linked SQLite evidence, not proof of DLL/VFS origin."""
@@ -26,13 +46,13 @@ def sqlite_metadata():
     try:
         version,source=conn.execute("SELECT sqlite_version(), sqlite_source_id()").fetchone()
         fs.require(type(version) is str and VERSION.fullmatch(version)
-                   and version==sqlite3.sqlite_version and type(source) is str and SOURCE.fullmatch(source))
+                   and version==sqlite3.sqlite_version)
         opts=[x[0] for x in conn.execute("PRAGMA compile_options")]
         fs.require(len(opts)<=512 and all(type(x) is str and 0<len(x)<=256 for x in opts))
         databases=list(conn.execute("PRAGMA database_list"))
         fs.require(databases and all(type(x) is tuple and len(x)==3 and x[2]=="" for x in databases))
         digest=hashlib.sha256(json.dumps(sorted(opts),ensure_ascii=True,separators=(",",":")).encode("ascii")).hexdigest()
-        return {"sqlite_version":version,"sqlite_source_id":source,
+        return {"sqlite_version":version,**source_id_evidence(source),
                 "sqlite_compile_options_sha256":digest,"sqlite_database_paths_empty":True,
                 "sqlite_vfs":"UNVERIFIED_DEFAULT","vfs_measurement_proven":False,
                 "sqlite_disk_opened":False}
