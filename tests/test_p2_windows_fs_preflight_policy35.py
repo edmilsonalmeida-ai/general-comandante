@@ -89,6 +89,22 @@ class PreflightPolicy(unittest.TestCase):
         for altered in [dict(result,journal_write_authorized=True),dict(result,writes=False),
                         dict(result,directory_count=999),dict(result,raw_sid="private"),dict(result,native_execution_proven=False)]:
             with self.assertRaises(PermissionError):ns["validate"](altered)
+    def test_exact_diagnostic_enum_and_stop_marker(self):
+        from core import p2_windows_filesystem35 as fs
+        outer={"__name__":"fixture_only"};child={"__name__":"fixture_only"}
+        exec(compile(self.outer,"<fixture>","exec"),outer)
+        exec(compile(self.child,"<fixture>","exec"),child)
+        self.assertEqual(set(outer["DIAG_CODES"]),fs.REASONS)
+        self.assertEqual(outer["DIAG_CODES"],child["DIAG_CODES"])
+        parser=outer["parse_stop"]
+        for code in outer["DIAG_CODES"]:
+            marker=("P2_FS_PREFLIGHT_STOP_READ_ONLY stage=NATIVE_ACL reason="+code+" native_execution_proven=false").encode("ascii")
+            self.assertEqual(parser(marker+b"\n"),("NATIVE_ACL",code))
+            self.assertEqual(parser(marker+b"\r\n"),("NATIVE_ACL",code))
+            self.assertEqual(parser(marker+b"\nraw private data"),("CHILD_PREFLIGHT",None))
+        for raw in (b"private SID",b"P2_FS_PREFLIGHT_STOP_READ_ONLY stage=NATIVE_ACL reason=RAW_SECRET native_execution_proven=false\n",b""):
+            self.assertEqual(parser(raw),("CHILD_PREFLIGHT",None))
+        self.assertEqual(parser(b"P2_FS_PREFLIGHT_STOP_READ_ONLY stage=SOURCE_PIN native_execution_proven=false\n"),("SOURCE_PIN",None))
     def test_outer_gate_denies_non_owner_before_network(self):
         ns={"__name__":"fixture_only"}
         exec(compile(self.outer,"<fixture>","exec"),ns)
