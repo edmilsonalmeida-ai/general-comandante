@@ -10,10 +10,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 import test_broker35_native as native
+import test_connectors_ibge44 as ibge
 from test_colony_pair35 import WORKER, provision
 
 from scripts import general35_pair_owner as owner
 from scripts import general35_pair_review as review
+from scripts import general35_public_lab as public
 from scripts import general35_resume_lab as resume
 from scripts import general35_session_lab as lab
 
@@ -99,8 +101,10 @@ class LiveProtocolFixture(native.PostgreSQLTests):
             def channel(role, worker=None):
                 cmd = [*WORKER, "step", role, "."]
                 if worker is not None:
-                    self.assertEqual(worker, resume.FINISH)
-                    self.assertEqual(role, "general")
+                    if worker == resume.FINISH:
+                        self.assertEqual(role, "general")
+                    else:
+                        self.assertEqual(worker, public.executable())
                     code = worker.replace(
                         "os.geteuid()==0 or os.getgroups() or os.access(peer,os.X_OK)",
                         "False",
@@ -158,6 +162,54 @@ class LiveProtocolFixture(native.PostgreSQLTests):
                     self.assertEqual(recovery["new_preparations"], 0)
                     with self.assertRaisesRegex(lab.Stop, "wrong_prefix"):
                         resume.run_recovery(conn, broker, pins, channel)
+                    if getattr(self, "use_sources", False):
+                        responses = {
+                            ibge.LOCAL_URL: ibge.LOCAL,
+                            ibge.SIDRA_URL: [ibge.ibge.SIDRA_HEADER, ibge.SIDRA_ROW],
+                        }
+
+                        def fetch(url):
+                            if getattr(self, "transport_error", False):
+                                raise ibge.ibge.ConnectorError("transport_tls")
+                            return ibge.fixture(url, responses[url])
+
+                        path = root / "test.sqlite"
+                        with (
+                            patch.object(public, "PRIOR", recovery["receipt_digest"]),
+                            patch.object(
+                                ibge.ibge, "_https_get", side_effect=fetch
+                            ) as fake,
+                        ):
+                            if getattr(self, "transport_error", False):
+                                with self.assertRaisesRegex(
+                                    lab.Stop, "public_get_transport_tls"
+                                ):
+                                    public.mission(conn, broker, pins, channel, path)
+                                self.assertEqual(fake.call_count, 1)
+                                self.assertEqual(
+                                    admin.execute(
+                                        "SELECT count(*) FROM general_colony35.session WHERE closed_at IS NULL"
+                                    ).fetchone(),
+                                    (0,),
+                                )
+                                return
+                            got = public.mission(conn, broker, pins, channel, path)
+                            self.assertEqual(got["receipts"], 69)
+                            self.assertEqual(got["comparison"]["residents"], 85146)
+                            with self.assertRaises(lab.Stop):
+                                public.mission(conn, broker, pins, channel, path)
+                            self.assertEqual(
+                                [a.args[0] for a in fake.call_args_list],
+                                [ibge.LOCAL_URL, ibge.SIDRA_URL],
+                            )
+                            self.assertEqual(
+                                admin.execute(
+                                    "SELECT count(*) FROM general_colony35.memory"
+                                ).fetchone(),
+                                (12,),
+                            )
+                            self.assertEqual(len(pids), 12)
+                            return
                 self.assertEqual(len(pids), 7)
                 self.assertEqual(
                     admin.execute(
@@ -200,6 +252,14 @@ class LiveProtocolFixture(native.PostgreSQLTests):
 
 class InterruptedExchange(LiveProtocolFixture):
     interrupt = True
+
+
+class PublicExchange(InterruptedExchange):
+    use_sources = True
+
+
+class UnavailableSource(PublicExchange):
+    transport_error = True
 
 
 class PackagedWorkflow(unittest.TestCase):
@@ -249,6 +309,10 @@ class PackagedWorkflow(unittest.TestCase):
                     *PATHS,
                     "core/colony_pipe35.py",
                     "scripts/general35_resume_lab.py",
+                    "scripts/general35_public_lab.py",
+                    "scripts/general35_public_task.py",
+                    "core/colony_content_resolver35.py",
+                    "core/colony_fontes_result35.py",
                     "core/colony_lifecycle_reconcile35.py",
                     "docs/missoes/role_inventory35.json",
                     "scripts/general35_pair_review.py",
