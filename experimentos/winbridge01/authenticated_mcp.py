@@ -60,6 +60,7 @@ class ReceiptVerifier:
                     or type(frozen["signature"]) is not str
                     or not HEX.fullmatch(frozen["signature"])
                     or snapshot["state"] != "complete"
+                    or snapshot["worker"] != self.worker
                     or snapshot["id"] != job["id"]
                     or snapshot["request_digest"] != job["request_digest"]
                     or snapshot["receipt_digest"] != receipt_digest(frozen)):
