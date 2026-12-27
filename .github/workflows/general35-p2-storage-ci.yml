@@ -8,6 +8,7 @@ on:
       - 'core/p2_retention35.py'
       - 'core/p2_retention_journal35.py'
       - 'core/p2_retention_storage35.py'
+      - 'core/p2_retention_inspect35.py'
       - 'tests/fixtures/p2_retention_windows35.py'
       - 'tests/fixtures/p2_store35_windows.py'
       - '.github/workflows/general35-p2-storage-ci.yml'
@@ -23,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        boundary: [complete, claim, settle, d2_complete, d2_claim, d2_settle]
+        boundary: [complete, claim, settle, d2_complete, d2_claim, d2_settle, d2_pending_read]
     runs-on: windows-2025
     timeout-minutes: 15
     steps:

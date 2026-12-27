@@ -21,7 +21,7 @@ jobs:
         run: |
           import hashlib, io, json, os, pathlib, re, subprocess, sys, tempfile, urllib.request, zipfile
           FILES=['core/colony_content_resolver35.py', 'core/colony_postgres_broker.py', 'core/colony_registry.py', 'core/learning_authority35.py', 'core/learning_journal35.py', 'core/micelio_ledger.py', 'core/p2_assessment35.py', 'core/p2_capture35.py', 'core/p2_delivery35.py', 'core/p2_journal35.py', 'core/p2_retention35.py', 'core/p2_retention_inspect35.py', 'core/p2_retention_journal35.py', 'core/p2_retention_storage35.py', 'core/p2_solver35.py', 'core/p2_windows_acl35.py', 'core/p2_windows_filesystem35.py', 'core/p2_windows_store35.py', 'core/ring9_host_readback.py', 'core/ring9_runtime.py']
-          PIN='44843b2eba510947892a8453db4093af01669c5742a329c5078e03ce971868bc'
+          PIN='c1c26e1402aaefe6aa928b5f91635625805abdbbf6b03ff6f26b1f3e73328ee0'
           EXPECTED={'RUNNER_NAME':'GENERAL-LAB-WINDOWS','GITHUB_ACTOR':'edmilsonalmeida-ai','GITHUB_ACTOR_ID':'334182461','GITHUB_REF':'refs/heads/main','GITHUB_EVENT_NAME':'workflow_dispatch','GITHUB_REPOSITORY':'edmilsonalmeida-ai/general-comandante','GITHUB_REPOSITORY_ID':'1389293938','GITHUB_RUN_ATTEMPT':'1'}
           def check(ok):
               if not ok: raise PermissionError()
