@@ -1,0 +1,24 @@
+name: GENERAL E26 restrictive ACL disposable fixture
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experimentos/general26/cache_acl_fixture/native_fixture.ps1'
+      - '.github/workflows/general26-cache-acl-fixture.yml'
+permissions:
+  contents: read
+concurrency:
+  group: general26-acl-fixture-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  isolated:
+    if: github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'lab/e26-acl-restrictive-fixture-20261227'
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prove nonpropagating restrictive fixture and rollback
+        shell: powershell
+        run: '& .\experimentos\general26\cache_acl_fixture\native_fixture.ps1'
