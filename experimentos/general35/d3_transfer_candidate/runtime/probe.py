@@ -68,6 +68,36 @@ def prompt(case):
             +pack(question).decode()+'<|im_end|>\n<|im_start|>assistant\n')
 
 
+def amended_prompt(case):
+    # Separate labelled diagnostic, never substitute for the original pair.
+    return prompt(case).replace('Devolva um objeto JSON.', (
+        'Devolva um objeto JSON. O ano diz quando os dados foram colhidos, o local diz '
+        'seu alcance, a unidade indica o que foi contado e a variável identifica o fenômeno. '
+        'São quatro afirmações distintas. A justificativa deve ser um parágrafo em português '
+        'com pelo menos quatro palavras e 20 caracteres. Mencione a evidência para cada '
+        'decisão e confira a capacidade total para as duas quantidades de unidades.'))
+
+
+def failure_category(stdout):
+    """Diagnose malformed controls without releasing free text or awarding credit."""
+    try:
+        v = json.loads(stdout.strip().removesuffix(b'[end of text]').strip().decode())
+    except (TypeError,ValueError):
+        return 'json_invalid'
+    if not isinstance(v,dict):
+        return 'object_missing'
+    prose = v.get('justificativa')
+    if type(prose) is not str:
+        return 'explanation_missing'
+    if not 20 <= len(prose.strip()) <= 1200:
+        return 'explanation_length'
+    if len(prose.split()) < 4:
+        return 'explanation_words'
+    if not prose.isprintable():
+        return 'explanation_characters'
+    return 'other_schema_requirement'
+
+
 def grade(case, stdout):
     population, capacity, _, key = case
     raw = stdout.strip().removesuffix(b'[end of text]').strip()
@@ -188,8 +218,9 @@ def command(model, identifier, question):
             '/bin/ld-linux-x86-64.so.2','/bin/'+PROGRAM,*ARGS,'-p',question]
 
 
-def run_case(identifier, model, number, case):
-    question = prompt(case)
+def run_case(identifier, model, number, case, variant):
+    require(variant in ('original','explicit'))
+    question = prompt(case) if variant=='original' else amended_prompt(case)
     cid = checked(command(model,identifier,question)).decode().strip()
     require(re.fullmatch('[0-9a-f]{64}',cid))
     peak = 0
@@ -215,7 +246,7 @@ def run_case(identifier, model, number, case):
             err.seek(0)
             raw, diagnostic = out.read(4097),err.read(65536)
         status = json.loads(checked(['docker','inspect','--format','{{json .State}}',cid]))
-        record = dict(case=number, seconds=round(time.monotonic()-started,2),
+        record = dict(case=number, variant=variant, seconds=round(time.monotonic()-started,2),
                       peak_mib=(peak+2**20-1)//2**20 if peak else None,
                       exit_code=code,oom=status['OOMKilled'],stdout_bytes=len(raw),
                       prompt_sha256=sha256(question.encode()).hexdigest(),
@@ -230,13 +261,25 @@ def run_case(identifier, model, number, case):
             try:
                 record.update(grade(case,raw),valid_json_contract=True)
             except (TypeError,ValueError):
-                record.update(starts_object=raw.strip().startswith(b'{'),
+                record.update(failure=failure_category(raw),starts_object=raw.strip().startswith(b'{'),
                               ends_object=raw.strip().removesuffix(b'[end of text]').strip().endswith(b'}'))
         print(pack(record).decode(),flush=True)
-        require(record['valid_json_contract'] and not record['oom'] and status['ExitCode']==0)
+        require(code==0 and not record['oom'] and status['ExitCode']==0 and 0<len(raw)<=4096)
         return record
     finally:
         checked(['docker','rm','-f',cid])
+
+
+def summary(rows,variant):
+    group = [r for r in rows if r['variant']==variant]
+    require([x['case'] for x in group]==[1,2])
+    valid = [x for x in group if x['valid_json_contract'] is True]
+    return dict(status='CPU_PROBE_ONLY',variant=variant,attempts=len(group),
+                schema_valid=len(valid),unscored=len(group)-len(valid),
+                concepts=sum(x['correct_concepts'] for x in valid),scored_concepts=4*len(valid),
+                arithmetic=sum(x['minimum_correct'] and x['deficit_correct'] for x in valid),
+                paid_usd=0,provider_calls=0,windows_tested=False,actor_sessions=0,
+                operational_go=False,semantic_learning_proven=False,approved_for_actors=False)
 
 
 def main():
@@ -264,14 +307,11 @@ def main():
                                 runtime_files_sha256=root,options_sha256=sha256(pack(ARGS)).hexdigest(),
                                 memory_cap_mib=CAP)).decode(),flush=True)
                 stage = 'INFERENCE'
-                rows = [run_case(identifier,model,n,case) for n,case in enumerate(EXAMPLES,1)]
+                for variant in ('original','explicit'):
+                    rows = [run_case(identifier,model,n,case,variant) for n,case in enumerate(EXAMPLES,1)]
+                    print(pack(summary(rows,variant)).decode(),flush=True)
             finally:
                 checked(['docker','image','rm',identifier])
-        print(pack(dict(status='CPU_PROBE_ONLY',schema_valid=len(rows),
-                        concepts=sum(x['correct_concepts'] for x in rows),
-                        arithmetic=sum(x['minimum_correct'] and x['deficit_correct'] for x in rows),
-                        paid_usd=0,provider_calls=0,windows_tested=False,actor_sessions=0,
-                        operational_go=False,semantic_learning_proven=False)).decode())
     except Exception as err:
         code = getattr(err,'code',None)
         print(pack(dict(status='CPU_PROBE_STOP',stage=stage,error=type(err).__name__,

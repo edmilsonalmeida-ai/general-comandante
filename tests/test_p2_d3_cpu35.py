@@ -67,3 +67,21 @@ class CapacityTests(unittest.TestCase):
                         b'{"minimo": 1,'+p.pack(fake)[1:],b'not JSON'):
                 with self.assertRaises(ValueError):
                     p.grade(ex,raw)
+
+    def test_invalid_answer_remains_unscored_and_variants_separate(self):
+        for value,category in (('ok','length'),('umaexplicacaodemasiadamentecurta','words')):
+            self.assertEqual(p.failure_category(p.pack(dict(justificativa=value))),
+                             'explanation_'+category)
+        bad = dict(variant='original',case=1,valid_json_contract=False)
+        good = dict(variant='original',case=2,valid_json_contract=True,minimum_correct=True,
+                    deficit_correct=True,correct_concepts=3)
+        other = dict(good,variant='explicit')
+        result = p.summary([bad,good,other],'original')
+        self.assertEqual([result[k] for k in ('attempts','schema_valid','unscored','concepts',
+                                               'scored_concepts','arithmetic')],[2,1,1,3,4,1])
+        self.assertFalse(result['approved_for_actors'])
+        with self.assertRaises(ValueError):
+            p.summary([good,other],'explicit')
+        for case in p.EXAMPLES:
+            self.assertNotEqual(p.prompt(case),p.amended_prompt(case))
+            self.assertNotIn(str(list(case[-1])),p.amended_prompt(case))
