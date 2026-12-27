@@ -1,0 +1,74 @@
+name: GENERAL P2 D2 stopped journal inspection LAB
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: general35-local-readiness
+  cancel-in-progress: false
+jobs:
+  inspect:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner && github.run_attempt == '1'
+    environment: lab
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 5
+    steps:
+      - name: Inspect existing D2 journal without any write
+        shell: python.exe -I -B -S {0}
+        run: |
+          import hashlib, io, json, os, pathlib, re, subprocess, sys, tempfile, urllib.request, zipfile
+          FILES=['core/colony_content_resolver35.py', 'core/colony_postgres_broker.py', 'core/colony_registry.py', 'core/learning_authority35.py', 'core/learning_journal35.py', 'core/micelio_ledger.py', 'core/p2_assessment35.py', 'core/p2_capture35.py', 'core/p2_delivery35.py', 'core/p2_journal35.py', 'core/p2_retention35.py', 'core/p2_retention_inspect35.py', 'core/p2_retention_journal35.py', 'core/p2_retention_storage35.py', 'core/p2_solver35.py', 'core/p2_windows_acl35.py', 'core/p2_windows_filesystem35.py', 'core/p2_windows_store35.py', 'core/ring9_host_readback.py', 'core/ring9_runtime.py']
+          PIN='44843b2eba510947892a8453db4093af01669c5742a329c5078e03ce971868bc'
+          EXPECTED={'RUNNER_NAME':'GENERAL-LAB-WINDOWS','GITHUB_ACTOR':'edmilsonalmeida-ai','GITHUB_ACTOR_ID':'334182461','GITHUB_REF':'refs/heads/main','GITHUB_EVENT_NAME':'workflow_dispatch','GITHUB_REPOSITORY':'edmilsonalmeida-ai/general-comandante','GITHUB_REPOSITORY_ID':'1389293938','GITHUB_RUN_ATTEMPT':'1'}
+          def check(ok):
+              if not ok: raise PermissionError()
+          class Direct(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args): raise PermissionError()
+          def verify(x):
+              check(type(x) is dict and set(x)=={'status','journal_state','chain_sha256','file_identity_sha256','claims','settled','issued','pending','last_settled','d1_chain_verified','d1_receipt_set_verified','pg_readback_verified','recovery_authorized','writes','journal_sha256','d1_unchanged','explicit_acl'})
+              check(x['status']=='D2_LOCAL_INSPECTION_ONLY' and x['journal_state'] in ('ACTIVE','STOP'))
+              for k in ('chain_sha256','file_identity_sha256','journal_sha256'):
+                  check(type(x[k]) is str and re.fullmatch('[0-9a-f]{64}',x[k]))
+              check(all(type(x[k]) is int for k in ('claims','settled','issued','writes')))
+              check((x['claims'],x['settled'],x['issued']) in ((2,1,0),(2,2,0),(2,2,1),(3,2,1)))
+              check(x['pending'] is (x['claims']!=x['settled']) and x['last_settled']==('open' if x['settled']==1 else 'read_memory'))
+              check(all(x[k] is True for k in ('d1_chain_verified','d1_receipt_set_verified','d1_unchanged','explicit_acl')))
+              check(x['pg_readback_verified'] is False and x['recovery_authorized'] is False and x['writes']==0)
+          def main():
+              check(sys.platform=='win32' and sys.flags.isolated and sys.flags.dont_write_bytecode and sys.flags.no_site)
+              check(all(os.environ.get(k)==v for k,v in EXPECTED.items()) and os.environ.get('RUNNER_DEBUG')!='1')
+              sha=os.environ['GITHUB_SHA']; check(re.fullmatch('[a-f0-9]{40}',sha))
+              python=pathlib.Path(os.environ['LOCALAPPDATA'])/'GENERAL'/'operador-venv'/'Scripts'/'python.exe'
+              check(python.is_file() and python.resolve(strict=True)==python)
+              url='https://codeload.github.com/edmilsonalmeida-ai/general-comandante/zip/'+sha
+              client=urllib.request.build_opener(urllib.request.ProxyHandler({}),Direct())
+              with client.open(url,timeout=35) as response:
+                  check(response.status==200 and response.geturl()==url)
+                  raw=response.read(8388609)
+              check(0<len(raw)<=8388608)
+              with zipfile.ZipFile(io.BytesIO(raw)) as bundle:
+                  names=['general-comandante-'+sha+'/'+p for p in FILES]
+                  check(len(bundle.infolist())<4000 and all(bundle.getinfo(n).file_size<131072 and bundle.namelist().count(n)==1 for n in names))
+                  blobs=[bundle.read(n) for n in names]
+              check(hashlib.sha256(b''.join(hashlib.sha256(b).digest() for b in blobs)).hexdigest()==PIN)
+              with tempfile.TemporaryDirectory(prefix='general35-inspect-ro-',dir=os.environ['RUNNER_TEMP']) as tmp:
+                  root=pathlib.Path(tmp)
+                  for rel,b in zip(FILES,blobs):
+                      p=root/rel;p.parent.mkdir(parents=True,exist_ok=True)
+                      with p.open('xb') as f:f.write(b)
+                  (root/'core'/'__init__.py').touch(exist_ok=False)
+                  keep={'SYSTEMROOT','WINDIR','SYSTEMDRIVE','USERPROFILE','LOCALAPPDATA','TEMP','TMP','USERNAME','COMPUTERNAME'}
+                  env={k:v for k,v in os.environ.items() if k.upper() in keep}
+                  code='import sys,json;sys.path.insert(0,sys.argv[1]);from core.p2_retention_inspect35 import inspect_scope\nwith inspect_scope() as result: pass\nprint(json.dumps(result,sort_keys=True))'
+                  proc=subprocess.run([str(python),'-I','-B','-c',code,tmp],env=env,cwd=tmp,stdout=subprocess.PIPE,stderr=subprocess.PIPE,stdin=subprocess.DEVNULL,timeout=150,check=False)
+                  check(proc.returncode==0 and not proc.stderr and 0<len(proc.stdout)<2000)
+                  def unique(pairs):
+                      out=dict(pairs);check(len(out)==len(pairs));return out
+                  result=json.loads(proc.stdout,object_pairs_hook=unique);verify(result)
+                  print(json.dumps({**result,'source_sha':sha,'source_package_sha256':PIN},sort_keys=True))
+          if __name__=='__main__':
+              try:main()
+              except BaseException:sys.exit('D2_INSPECT_STOP_PRESERVE_ALL')
