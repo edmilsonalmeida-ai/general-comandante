@@ -5,6 +5,10 @@ on:
     paths:
       - 'core/p2_windows_store35.py'
       - 'core/p2_journal35.py'
+      - 'core/p2_retention35.py'
+      - 'core/p2_retention_journal35.py'
+      - 'core/p2_retention_storage35.py'
+      - 'tests/fixtures/p2_retention_windows35.py'
       - 'tests/fixtures/p2_store35_windows.py'
       - '.github/workflows/general35-p2-storage-ci.yml'
       - '.github/workflows/general35-p2-private-store-lab.yml'
@@ -19,9 +23,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        boundary: [complete, claim, settle]
+        boundary: [complete, claim, settle, d2_complete, d2_claim, d2_settle]
     runs-on: windows-2025
-    timeout-minutes: 6
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -30,4 +34,11 @@ jobs:
         with:
           python-version: '3.12'
       - name: Prove explicit ACL, observed rollback journal and closed reopen on disposable Windows
+        if: ${{ !startsWith(matrix.boundary, 'd2_') }}
         run: python -I -B -S tests/fixtures/p2_store35_windows.py ${{ matrix.boundary }}
+      - name: Prove D2 sibling storage and closed reopen on disposable Windows
+        if: ${{ startsWith(matrix.boundary, 'd2_') }}
+        shell: pwsh
+        run: |
+          $mode = '${{ matrix.boundary }}'.Substring(3)
+          python -I -B -S tests/fixtures/p2_retention_windows35.py $mode
