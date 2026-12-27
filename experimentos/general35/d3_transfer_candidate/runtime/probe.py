@@ -244,19 +244,44 @@ FIRST_GRAMMAR = r'''root ::= "{\"justificativa\":\"" prose "\",\"decisoes\":[" c
 FIRST_ARGS = [*ARGS[:-1],FIRST_GRAMMAR]
 
 
-def command(model, identifier, question):
+TEMPLATE_CONTROLS = (
+    (1499, 100, ['O ano de referência é 2018.', 'A área de referência é todo o estado.', 'A unidade de medida é pessoas.', 'O indicador mede visitantes.'], ('sustentada','territorio','sustentada','variavel')),
+    (1501, 100, ['O ano de referência é 2019.', 'A área de referência é todo o estado.', 'A unidade de medida é pessoas.', 'O indicador mede visitantes.'], ('periodo','territorio','sustentada','variavel')),
+)
+NONTHINK = '<think>\n\n</think>\n\n'
+TEMPLATE_VARIANTS = ('template_control', 'template_nonthink')
+
+
+def diagnostic_input(case,name,variant):
+    require(name=='q3' and variant in TEMPLATE_VARIANTS and case in TEMPLATE_CONTROLS)
+    raw = prose_first(case)
+    require(raw.endswith('<|im_start|>assistant\n'))
+    if variant=='template_nonthink': raw += NONTHINK
+    return raw, [*FIRST_ARGS,'--verbose-prompt']
+
+
+def prompt_tokens(diagnostic):
+    require(len(diagnostic)<65536)
+    counts = re.findall(rb'number of tokens in prompt = ([0-9]+)\r?\n', diagnostic)
+    ids = re.findall(rb"(?m)^[ \t]*([0-9]+) -> '", diagnostic)
+    require(len(counts)==1 and int(counts[0])==len(ids) and 0<len(ids)<=1688)
+    require(all(0<=int(x)<2000000 for x in ids))
+    return len(ids), sha256(pack([int(x) for x in ids])).hexdigest()
+
+
+def command(model, identifier, question, args=None):
     return ['docker','create','--pull=never','--read-only','--network=none','--cap-drop=ALL',
             '--security-opt=no-new-privileges','--user=65534:65534','--pids-limit=64',
             '--memory='+str(CAP)+'m','--memory-swap='+str(CAP)+'m','--cpus=2',
             '--mount','type=bind,source='+str(model)+',target=/model.gguf,readonly',
             '--env','LC_ALL=C','--env','LD_LIBRARY_PATH=/bin',identifier,
-            '/bin/ld-linux-x86-64.so.2','/bin/'+PROGRAM,*FIRST_ARGS,'-p',question]
+            '/bin/ld-linux-x86-64.so.2','/bin/'+PROGRAM,*(FIRST_ARGS if args is None else args),'-p',question]
 
 
 def run_case(identifier, model, name, number, case, variant):
-    require(variant in ('development','holdout'))
-    question = prose_first(case)
-    cid = checked(command(model,identifier,question)).decode().strip()
+    require(variant in ('development','holdout',*TEMPLATE_VARIANTS))
+    question,args = (diagnostic_input(case,name,variant) if variant in TEMPLATE_VARIANTS else (prose_first(case),FIRST_ARGS))
+    cid = checked(command(model,identifier,question,args)).decode().strip()
     require(re.fullmatch('[0-9a-f]{64}',cid))
     peak = 0
     started = time.monotonic()
@@ -286,6 +311,9 @@ def run_case(identifier, model, name, number, case, variant):
                       exit_code=code,oom=status['OOMKilled'],stdout_bytes=len(raw),
                       prompt_sha256=sha256(question.encode()).hexdigest(),
                       stdout_sha256=sha256(raw).hexdigest(),valid_json_contract=False)
+        if variant in TEMPLATE_VARIANTS and not code and not status['ExitCode'] and not status['OOMKilled']:
+            count,token_pin=prompt_tokens(diagnostic)
+            record.update(prompt_token_count=count,prompt_token_sha256=token_pin,options_sha256=sha256(pack(args)).hexdigest())
         if code or status['ExitCode'] or status['OOMKilled'] or not 0<len(raw)<=4096:
             # Never emit free text from the process, URL, exception or any environment values.
             record['diagnosis'] = [marker for marker in
@@ -336,16 +364,22 @@ def main():
             identifier,exe,root = image(bundle,base)
             try:
                 for name,url,pin,size in MODELS:
+                    if name!='q3':continue
                     stage = 'MODEL'
                     download(url,pin,model,size,True)
                     model.chmod(0o444)
                     print(pack(dict(model=name,model_sha256=pin,model_bytes=size,exe_sha256=exe,
-                                    runtime_files_sha256=root,options_sha256=sha256(pack(FIRST_ARGS)).hexdigest(),
+                                    runtime_files_sha256=root,options_sha256=sha256(pack([*FIRST_ARGS,'--verbose-prompt'])).hexdigest(),
                                     memory_cap_mib=CAP)).decode(),flush=True)
                     stage = 'INFERENCE'
-                    for variant, cases in (('development',EXAMPLES),('holdout',HOLDOUT)):
-                        rows = [run_case(identifier,model,name,n,case,variant) for n,case in enumerate(cases,1)]
-                        print(pack(dict(model=name,**summary(rows,variant))).decode(),flush=True)
+                    baseline_pins=None
+                    for variant in TEMPLATE_VARIANTS:
+                        rows=[run_case(identifier,model,name,n,case,variant) for n,case in enumerate(TEMPLATE_CONTROLS,1)]
+                        pins=tuple(x['prompt_token_sha256'] for x in rows)
+                        require(len(set(pins))==2)
+                        if baseline_pins is None:baseline_pins=pins
+                        else:require(all(a!=b for a,b in zip(baseline_pins,pins)))
+                        print(pack(dict(model=name,**summary(rows,variant),repeated_output=rows[0]['stdout_sha256']==rows[1]['stdout_sha256'],diagnostic_only=True)).decode(),flush=True)
                     model.unlink()
             finally:
                 checked(['docker','image','rm',identifier])

@@ -98,3 +98,26 @@ class CapacityTests(unittest.TestCase):
             self.assertEqual(len(c[-1]),4)
             self.assertTrue(all(x in p.CODES for x in c[-1]))
             self.assertNotIn('85146',p.prose_first(c))
+
+    def test_template_controls_and_prefix_only(self):
+        self.assertEqual(len(p.TEMPLATE_CONTROLS),2)
+        for case,minimum,deficit in zip(p.TEMPLATE_CONTROLS,(15,16),(99,1)):
+            prompt,args=p.diagnostic_input(case,'q3','template_control')
+            changed,other=p.diagnostic_input(case,'q3','template_nonthink')
+            self.assertEqual(changed,prompt+p.NONTHINK)
+            self.assertEqual(args,other)
+            self.assertEqual(args[:-1],p.FIRST_ARGS)
+            self.assertNotIn(str(list(case[-1])),prompt)
+            fake=dict(decisoes=list(case[-1]),justificativa='Texto fictício para o teste dos campos.',minimo=minimum,deficit=deficit)
+            self.assertTrue(p.grade(case,p.pack(fake))['deficit_correct'])
+        with self.assertRaises(ValueError):
+            p.diagnostic_input(p.EXAMPLES[0],'q3','template_control')
+        with self.assertRaises(ValueError):
+            p.diagnostic_input(p.TEMPLATE_CONTROLS[0],'q25','template_control')
+
+    def test_prompt_tokens_fail_closed(self):
+        example=b"number of tokens in prompt = 2\n 1 -> 'a'\n 2 -> 'b'\n"
+        self.assertEqual(p.prompt_tokens(example),(2,p.sha256(p.pack([1,2])).hexdigest()))
+        for bad in (b'',example+example,example.replace(b"2 ->",b"9999999 ->"),example.replace(b"= 2",b"= 3")):
+            with self.assertRaises(ValueError):
+                p.prompt_tokens(bad)
