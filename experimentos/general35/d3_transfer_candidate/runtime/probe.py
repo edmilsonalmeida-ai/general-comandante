@@ -271,7 +271,7 @@ def prompt_tokens(diagnostic):
     # Bounded and private; no token text or prompt is returned.
     if len(diagnostic)>=65536:
         raise PromptEvidenceError('diagnostic_bound')
-    counts = re.findall(rb"(?m)^main: number of tokens in prompt = ([0-9]+)\r?\n", diagnostic)
+    counts = re.findall(rb"(?m)^llama_completion: number of tokens in prompt = ([0-9]+)\r?\n", diagnostic)
     if len(counts)!=1:
         raise PromptEvidenceError('count_header')
     ids = re.findall(rb"(?m)^[ \t]*([0-9]+) -> '", diagnostic)

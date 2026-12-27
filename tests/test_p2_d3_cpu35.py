@@ -117,8 +117,8 @@ class CapacityTests(unittest.TestCase):
             p.diagnostic_input(p.TEMPLATE_CONTROLS[0],'q25','template_control')
 
     def test_prompt_tokens_fail_closed(self):
-        example=b"main: number of tokens in prompt = 2\n 1 -> 'a'\n 2 -> 'b'\n"
+        example=b"llama_completion: number of tokens in prompt = 2\n 1 -> 'a'\n 2 -> 'b'\n"
         self.assertEqual(p.prompt_tokens(example),(2,p.sha256(p.pack([1,2])).hexdigest()))
-        for bad in (b'',b"0.00.003.421 I main: number of tokens in prompt = 2\n0.00.003.422 I 1 -> 'a'\n0.00.003.423 I 2 -> 'b'\n",example+example,example.replace(b"2 ->",b"9999999 ->"),example.replace(b"= 2",b"= 3")):
+        for bad in (b'',example.replace(b'llama_completion:',b'main:'),b"0.00.003.421 I llama_completion: number of tokens in prompt = 2\n0.00.003.422 I 1 -> 'a'\n0.00.003.423 I 2 -> 'b'\n",example+example,example.replace(b"2 ->",b"9999999 ->"),example.replace(b"= 2",b"= 3")):
             with self.assertRaises(ValueError):
                 p.prompt_tokens(bad)
