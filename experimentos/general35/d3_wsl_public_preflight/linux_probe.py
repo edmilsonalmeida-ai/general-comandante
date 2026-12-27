@@ -18,7 +18,7 @@ DEPS={
 DENY='socket socketpair connect bind listen accept accept4 sendto recvfrom sendmsg recvmsg sendmmsg recvmmsg shutdown getsockname getpeername getsockopt setsockopt io_uring_setup io_uring_enter io_uring_register bpf ptrace process_vm_readv process_vm_writev pidfd_getfd open_by_handle_at name_to_handle_at mount umount2 move_mount fsopen fsconfig fsmount open_tree mount_setattr setns unshare pivot_root chroot'.split()
 def require(ok):
     if not ok:raise ValueError('PREFLIGHT_STOP')
-def trusted_file(path,expected_dir):
+def trusted_file(path,expected_dir,require_no_capability=False):
     try:
         # Only direct files in these fixed system directories. Resolve symlinked
         # library aliases to a trusted sibling, never a user-controlled target.
@@ -27,7 +27,14 @@ def trusted_file(path,expected_dir):
         for d in (expected_dir,*expected_dir.parents):
             s=d.lstat();require(stat.S_ISDIR(s.st_mode) and s.st_uid==0 and not s.st_mode&0o022)
         s=p.lstat()
-        return stat.S_ISREG(s.st_mode) and s.st_uid==0 and not s.st_mode&0o022
+        require(stat.S_ISREG(s.st_mode) and s.st_uid==0 and not s.st_mode&(0o022|stat.S_ISUID|stat.S_ISGID))
+        if require_no_capability:
+            try:
+                os.getxattr(p,'security.capability',follow_symlinks=False)
+                return False  # A present xattr, even empty, is not proof of absence.
+            except OSError as exc:
+                require(exc.errno==errno.ENODATA)
+        return True
     except (OSError,ValueError):return False
 def dependency_match(name,expected):
     try:
@@ -97,7 +104,7 @@ def observe():
     require(ubuntu_2404(pathlib.Path('/etc/os-release').read_text('utf-8')))
     version=sys.version_info>=(3,11)
     cpu=len(os.sched_getaffinity(0))>=2
-    bwrap=trusted_file(pathlib.Path('/usr/bin/bwrap'),pathlib.Path('/usr/bin'));readelf=trusted_file(pathlib.Path('/usr/bin/readelf'),pathlib.Path('/usr/bin'))
+    bwrap=trusted_file(pathlib.Path('/usr/bin/bwrap'),pathlib.Path('/usr/bin'),require_no_capability=True);readelf=trusted_file(pathlib.Path('/usr/bin/readelf'),pathlib.Path('/usr/bin'))
     seccomp=trusted_file(SYSTEM/'libseccomp.so.2',SYSTEM)
     matches=sum(dependency_match(n,h) for n,h in DEPS.items())
     isolated=isolation() if version and bwrap and seccomp else False

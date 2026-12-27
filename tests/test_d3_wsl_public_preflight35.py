@@ -1,5 +1,5 @@
 """Pure policy and fixture tests only; real Windows/WSL not invoked."""
-import base64,copy,hashlib,importlib.util,io,json,pathlib,re,types,unittest
+import base64,copy,errno,hashlib,importlib.util,io,json,pathlib,re,stat,types,unittest
 from contextlib import redirect_stdout
 from unittest import mock
 ROOT=pathlib.Path(__file__).resolve().parent
@@ -77,6 +77,27 @@ class TestPolicy(unittest.TestCase):
         # A mock resolved target outside the expected directory is never used.
         target=mock.MagicMock();target.is_absolute.return_value=True;target.parent=pathlib.Path('/usr/bin');target.resolve.return_value=pathlib.Path('/tmp/readelf')
         self.assertFalse(l.trusted_file(target,pathlib.Path('/usr/bin')))
+    def test_bwrap_no_elevated_file_privilege(self):
+        directory=pathlib.Path('/usr/bin')
+        target=directory/'bwrap'
+        mode={'file':stat.S_IFREG|0o755}
+        def metadata(path):
+            return types.SimpleNamespace(st_uid=0,st_mode=mode['file'] if path==target else stat.S_IFDIR|0o755)
+        with mock.patch.object(pathlib.Path,'resolve',lambda self,strict=False:self),mock.patch.object(pathlib.Path,'lstat',metadata):
+            with mock.patch.object(l.os,'getxattr',side_effect=OSError(errno.ENODATA,'absent')) as x:
+                self.assertTrue(l.trusted_file(target,directory,require_no_capability=True))
+                x.assert_called_once_with(target,'security.capability',follow_symlinks=False)
+            for value in (b'capability',b''):
+                with mock.patch.object(l.os,'getxattr',return_value=value):
+                    self.assertFalse(l.trusted_file(target,directory,require_no_capability=True))
+            with mock.patch.object(l.os,'getxattr',side_effect=OSError(errno.EACCES,'denied')):
+                self.assertFalse(l.trusted_file(target,directory,require_no_capability=True))
+            for bit in (stat.S_ISUID,stat.S_ISGID):
+                mode['file']=stat.S_IFREG|0o755|bit
+                with mock.patch.object(l.os,'getxattr',side_effect=OSError(errno.ENODATA,'absent')) as x:
+                    self.assertFalse(l.trusted_file(target,directory,require_no_capability=True))
+                    self.assertFalse(l.trusted_file(target,directory))
+                    x.assert_not_called()
     def test_fixed_system_pins(self):
         self.assertEqual(len(l.DEPS),10)
         self.assertTrue(all(re.fullmatch('[0-9a-f]{64}',x) for x in l.DEPS.values()))

@@ -1,6 +1,6 @@
 """Fixed GENERAL Windows -> WSL public-readiness transport only."""
 import hashlib,json,os,pathlib,re,subprocess,sys
-LINUX_SHA='1fe4f776492a6d9298473e9a7233486485fea38ce224834ea2210ac4d0cfc4e5'
+LINUX_SHA='b5db96f472aaa3ce00673067f185654a3cedda37fa6aca9c9a4f41e5b0011011'
 EXPECTED={'RUNNER_NAME':'GENERAL-LAB-WINDOWS','GITHUB_ACTOR':'edmilsonalmeida-ai','GITHUB_ACTOR_ID':'334182461',
           'GITHUB_TRIGGERING_ACTOR':'edmilsonalmeida-ai','GITHUB_REF':'refs/heads/main','GITHUB_EVENT_NAME':'workflow_dispatch',
           'GITHUB_REPOSITORY':'edmilsonalmeida-ai/general-comandante','GITHUB_REPOSITORY_ID':'1389293938','GITHUB_RUN_ATTEMPT':'1',
