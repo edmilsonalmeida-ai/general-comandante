@@ -106,7 +106,8 @@ class CapacityTests(unittest.TestCase):
             changed,other=p.diagnostic_input(case,'q3','template_nonthink')
             self.assertEqual(changed,prompt+p.NONTHINK)
             self.assertEqual(args,other)
-            self.assertEqual(args[:-1],p.FIRST_ARGS)
+            self.assertEqual(args,p.DIAGNOSTIC_ARGS)
+            self.assertEqual(args[:-5],p.FIRST_ARGS)
             self.assertNotIn(str(list(case[-1])),prompt)
             fake=dict(decisoes=list(case[-1]),justificativa='Texto fictício para o teste dos campos.',minimo=minimum,deficit=deficit)
             self.assertTrue(p.grade(case,p.pack(fake))['deficit_correct'])
@@ -116,8 +117,8 @@ class CapacityTests(unittest.TestCase):
             p.diagnostic_input(p.TEMPLATE_CONTROLS[0],'q25','template_control')
 
     def test_prompt_tokens_fail_closed(self):
-        example=b"number of tokens in prompt = 2\n 1 -> 'a'\n 2 -> 'b'\n"
+        example=b"main: number of tokens in prompt = 2\n 1 -> 'a'\n 2 -> 'b'\n"
         self.assertEqual(p.prompt_tokens(example),(2,p.sha256(p.pack([1,2])).hexdigest()))
-        for bad in (b'',example+example,example.replace(b"2 ->",b"9999999 ->"),example.replace(b"= 2",b"= 3")):
+        for bad in (b'',b"0.00.003.421 I main: number of tokens in prompt = 2\n0.00.003.422 I 1 -> 'a'\n0.00.003.423 I 2 -> 'b'\n",example+example,example.replace(b"2 ->",b"9999999 ->"),example.replace(b"= 2",b"= 3")):
             with self.assertRaises(ValueError):
                 p.prompt_tokens(bad)

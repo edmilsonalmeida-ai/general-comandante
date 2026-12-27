@@ -250,6 +250,9 @@ TEMPLATE_CONTROLS = (
 )
 NONTHINK = '<think>\n\n</think>\n\n'
 TEMPLATE_VARIANTS = ('template_control', 'template_nonthink')
+# b13733 common_init enables prefix/timestamps before CLI parsing.
+DIAGNOSTIC_ARGS = [*FIRST_ARGS,'--verbose-prompt','--no-log-prefix',
+                   '--no-log-timestamps','--log-colors','off']
 
 
 def diagnostic_input(case,name,variant):
@@ -257,15 +260,25 @@ def diagnostic_input(case,name,variant):
     raw = prose_first(case)
     require(raw.endswith('<|im_start|>assistant\n'))
     if variant=='template_nonthink': raw += NONTHINK
-    return raw, [*FIRST_ARGS,'--verbose-prompt']
+    return raw, DIAGNOSTIC_ARGS.copy()
+
+
+class PromptEvidenceError(ValueError):
+    pass
 
 
 def prompt_tokens(diagnostic):
-    require(len(diagnostic)<65536)
-    counts = re.findall(rb'number of tokens in prompt = ([0-9]+)\r?\n', diagnostic)
+    # Bounded and private; no token text or prompt is returned.
+    if len(diagnostic)>=65536:
+        raise PromptEvidenceError('diagnostic_bound')
+    counts = re.findall(rb"(?m)^main: number of tokens in prompt = ([0-9]+)\r?\n", diagnostic)
+    if len(counts)!=1:
+        raise PromptEvidenceError('count_header')
     ids = re.findall(rb"(?m)^[ \t]*([0-9]+) -> '", diagnostic)
-    require(len(counts)==1 and int(counts[0])==len(ids) and 0<len(ids)<=1688)
-    require(all(0<=int(x)<2000000 for x in ids))
+    if not 0<len(ids)<=1688 or int(counts[0])!=len(ids):
+        raise PromptEvidenceError('token_count_mismatch')
+    if not all(0<=int(x)<2000000 for x in ids):
+        raise PromptEvidenceError('token_id_range')
     return len(ids), sha256(pack([int(x) for x in ids])).hexdigest()
 
 
@@ -312,8 +325,15 @@ def run_case(identifier, model, name, number, case, variant):
                       prompt_sha256=sha256(question.encode()).hexdigest(),
                       stdout_sha256=sha256(raw).hexdigest(),valid_json_contract=False)
         if variant in TEMPLATE_VARIANTS and not code and not status['ExitCode'] and not status['OOMKilled']:
-            count,token_pin=prompt_tokens(diagnostic)
-            record.update(prompt_token_count=count,prompt_token_sha256=token_pin,options_sha256=sha256(pack(args)).hexdigest())
+            try:
+                count,token_pin=prompt_tokens(diagnostic)
+            except PromptEvidenceError as err:
+                record.update(prompt_token_verified=False,token_diagnostic=err.args[0],
+                              options_sha256=sha256(pack(args)).hexdigest())
+                print(pack(record).decode(),flush=True)
+                raise
+            record.update(prompt_token_verified=True,prompt_token_count=count,prompt_token_sha256=token_pin,
+                          options_sha256=sha256(pack(args)).hexdigest())
         if code or status['ExitCode'] or status['OOMKilled'] or not 0<len(raw)<=4096:
             # Never emit free text from the process, URL, exception or any environment values.
             record['diagnosis'] = [marker for marker in
@@ -369,7 +389,7 @@ def main():
                     download(url,pin,model,size,True)
                     model.chmod(0o444)
                     print(pack(dict(model=name,model_sha256=pin,model_bytes=size,exe_sha256=exe,
-                                    runtime_files_sha256=root,options_sha256=sha256(pack([*FIRST_ARGS,'--verbose-prompt'])).hexdigest(),
+                                    runtime_files_sha256=root,options_sha256=sha256(pack(DIAGNOSTIC_ARGS)).hexdigest(),
                                     memory_cap_mib=CAP)).decode(),flush=True)
                     stage = 'INFERENCE'
                     baseline_pins=None
