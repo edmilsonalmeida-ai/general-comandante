@@ -172,6 +172,12 @@ class CollectionTests(unittest.TestCase):
             self.assertFalse({'role', 'session', 'nonce', 'phase', 'codes', 'score'}.intersection(v))
             self.assertNotIn('licao', v['question'])
         self.assertNotIn(f.batch._salt, str(f.inputs))
+        self.assertNotIn(f.batch._salt, str(review))
+        self.assertNotIn(f.batch._salt.encode(), b''.join(f.log.records[:-1]))
+        opening = json.loads(f.log.records[-1])[-1]
+        self.assertEqual(len(opening['receipts']), 45)
+        cards = tuple(d3.rubric.Card(bytes.fromhex(q), bytes.fromhex(a)) for q, a in opening['cards'])
+        self.assertEqual(d3._keys(cards, opening['salt']), json.loads(f.log.records[0])[-1]['commitment'])
         pending = {(v['id'], v['seal'], v['answer_sha256'], v['question_sha256']) for v in review}
         def verdict(*binding):
             pending.remove(binding)

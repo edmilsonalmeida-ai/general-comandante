@@ -1,5 +1,5 @@
 """Analytical controls for D3. These checks do not exercise any identities."""
-from itertools import product
+from itertools import combinations, product
 import json
 import unittest
 
@@ -58,6 +58,23 @@ class RubricTests(unittest.TestCase):
             outcomes = tuple(n == -(-p//k) for n in (q, q+1, round(p/k), round(p/k, -1)))
             tag = rubric._profile(p, k)
             self.assertEqual(profiles.setdefault(tag, outcomes), outcomes)
+
+    def test_regression_nearest_ten_across_all_admissible_pairs(self):
+        pop = lesson()['population']
+        table = []
+        for k in range(200, 801):
+            q, r = divmod(pop, k)
+            if r and 2*r != k:
+                table.append((rubric._profile(pop, k), round(pop/k) == q+1, round(pop/k, -1) == q+1))
+        prior = flips = matched = wrong = 0
+        for (a, x, y), (b, u, v) in combinations(table, 2):
+            if a[:-1] == b[:-1]:
+                prior += 1
+                flips += y != v
+            if a == b:
+                matched += 1
+                wrong += (x, y) != (u, v)
+        self.assertEqual((prior, flips, matched, wrong), (89473, 15438, 74035, 0))
 
     def test_wrong_type_duplicate_key_and_old_format(self):
         data = dict(decisoes=['sustentada']*4, justificativa='Uma justificativa enviada para revisão cega.',

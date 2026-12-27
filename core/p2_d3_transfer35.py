@@ -257,8 +257,15 @@ class Collection:
         if len(self._evidence) == 2*COUNT:
             self._check_archive()
             self._reconcile()
-            self._record('sealed', digest([[k, sha256(v).hexdigest()] for k, v in self._evidence]))
+            # Only the protected audit store receives the opening, after
+            # reconciliation and the last signature. Never include it in review.
+            self._record('sealed', self._opening())
             self._sealed = True
+
+    def _opening(self):
+        return {'evidence': [[k, sha256(v).hexdigest()] for k, v in self._evidence],
+                'salt': self._salt, 'cards': [[c.public.hex(), c.key.hex()] for c in self._cards],
+                'receipts': [json.loads(x) for x in self._receipts]}
 
     def collect_next(self, host):
         with self._lock:
@@ -271,8 +278,11 @@ class Collection:
     def _complete(self):
         require(self._sealed and len(self._evidence) == 2*COUNT)
         self._check_archive()
-        expected = digest([[k, sha256(v).hexdigest()] for k, v in self._evidence])
-        require(json.loads(self._journal.read(self._batch, len(self._log)-1))[-1] == expected)
+        raw = self._journal.read(self._batch, len(self._log)-1)
+        require(type(raw) is bytes and sha256(raw).hexdigest() == self._log[-1]
+                and raw == canonical([self._batch, len(self._log)-1, self._log[-2],
+                                      'sealed', self._opening()]))
+        self._guard()
 
     def blind_review(self):
         """No identities, session metadata, round, keys, lesson projection or scores."""
