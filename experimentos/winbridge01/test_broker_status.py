@@ -90,6 +90,81 @@ class NativeStatus(native.PostgreSQLTests):
         self.assertFalse(out["windows_execution_proven"])
         print("WINBRIDGE_BROKER_STATUS_NATIVE_PASS scope=disposable_postgres worker_authenticated=false")
 
+        # Real MCP SDK protocol session, same native broker and disposable queue.
+        import asyncio
+        from authenticated_mcp import (NAME, ReceiptVerifier, receipt_digest,
+                                       sign_receipt, server)
+        from mcp.shared.memory import create_connected_server_and_client_session
+        worker_key = Ed25519PrivateKey.generate()
+        worker = "lab-fixture-signer"
+        jobs = [request("g26-mcp-d3", "d3_canary"),
+                request("g26-mcp-independent", "independent_canary")]
+        grants = {("general", j["id"]): j["case"] for j in jobs}
+        pins = {j["id"]: ReceiptVerifier(worker=worker,
+                  public_key=worker_key.public_key().public_bytes_raw(), generation=1)
+                for j in jobs}
+        signed_receipts = {}
+        for j in jobs:
+            admin.execute("SELECT general_lab_queue.submit(%s,%s,%s)",
+                          (j["id"], j["request_digest"], j["operation"]))
+            ident, digest, op, fence, _ = admin.execute(
+                "SELECT * FROM general_lab_queue.claim(%s,60)", (worker,)).fetchone()
+            self.assertEqual((ident, digest, op), (j["id"], j["request_digest"], j["operation"]))
+            self.assertTrue(admin.execute("SELECT general_lab_queue.mark_dispatched(%s,%s,%s)",
+                                         (ident, worker, fence)).fetchone()[0])
+            envelope = sign_receipt(worker_key, j, worker, 1, fence)
+            signed_receipts[ident] = envelope
+            self.assertTrue(admin.execute("SELECT general_lab_queue.complete(%s,%s,%s,%s)",
+                                         (ident, worker, fence, receipt_digest(envelope))).fetchone()[0])
+
+        def make_args(j, label, actor="general"):
+            signed = sign(keys[actor], broker.seal, actor, sessions[actor], "put_memory",
+                          reservation(label, j["id"], j["case"]))
+            return dict(signed=signed, query_id=label, job_id=j["id"], case=j["case"],
+                        worker_receipt=signed_receipts[j["id"]])
+
+        async def roundtrip(label, *, negatives=False):
+            private = StatusGateway(broker, read_connect, authorized_jobs=grants)
+            async with create_connected_server_and_client_session(
+                    server(private, receipt_verifiers=pins)) as client:
+                tools = (await client.list_tools()).tools
+                self.assertEqual({t.name for t in tools}, {NAME})
+                for i,j in enumerate(jobs):
+                    args = make_args(j, label+str(i))
+                    result = await client.call_tool(NAME, args)
+                    self.assertFalse(result.isError, str(result))
+                    data = result.structuredContent
+                    self.assertTrue(data["admission_authenticated"])
+                    self.assertEqual(data["worker_receipt_status"],
+                                     "PINNED_SIGNATURE_AND_QUEUE_DIGEST_MATCH")
+                    self.assertEqual(data["snapshot"]["receipt_digest"],
+                                     receipt_digest(signed_receipts[j["id"]]))
+                    self.assertFalse(data["windows_execution_proven"])
+                    self.assertFalse(data["dispatched"])
+                    if negatives:
+                        replay = await client.call_tool(NAME, args)
+                        self.assertTrue(replay.isError)
+                        other = await client.call_tool(NAME, make_args(j, "other"+str(i), "micelio"))
+                        self.assertTrue(other.isError)
+                        forged = make_args(j, "forged"+str(i))
+                        forged["worker_receipt"] = dict(forged["worker_receipt"], signature="0"*128)
+                        self.assertTrue((await client.call_tool(NAME, forged)).isError)
+                        crossed = make_args(j, "crossed"+str(i))
+                        crossed["worker_receipt"] = signed_receipts[jobs[1-i]["id"]]
+                        self.assertTrue((await client.call_tool(NAME, crossed)).isError)
+
+        asyncio.run(roundtrip("initial", negatives=True))
+        # Recreate the MCP server and open a fresh authenticated broker session.
+        # This is a logical reconnect; not a process/OS or database restart.
+        broker.execute(sign(keys["general"], broker.seal, "general", sessions["general"], "close"))
+        sessions["general"] = uuid4()
+        broker.execute(sign(keys["general"], broker.seal, "general", sessions["general"], "open"))
+        asyncio.run(roundtrip("reopened"))
+        self.assertEqual(admin.execute("SELECT count(*) FROM general_lab_queue.job "
+                                      "WHERE id IN ('g26-mcp-d3','g26-mcp-independent') "
+                                      "AND state='complete' AND fence=1").fetchone()[0], 2)
+        print("WINBRIDGE_AUTH_MCP_RECEIPT_PASS cases=2 reconnect=1 negatives=8 windows=false")
+
 
 if __name__ == "__main__":
     unittest.main()
