@@ -1,0 +1,106 @@
+name: GENERAL D3 inventory only
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: general35-local-readiness
+  cancel-in-progress: false
+jobs:
+  inventory:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+      && github.run_attempt == '1'
+    environment: lab
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 2
+    steps:
+      - name: Inspect fixed WSL resources without checkout or provisioning
+        shell: python.exe -I -B -S {0}
+        run: |
+          import json, os, pathlib, shutil, subprocess, sys
+          EXPECTED = {
+              'RUNNER_NAME': 'GENERAL-LAB-WINDOWS',
+              'GITHUB_ACTOR': 'edmilsonalmeida-ai', 'GITHUB_ACTOR_ID': '334182461',
+              'GITHUB_TRIGGERING_ACTOR': 'edmilsonalmeida-ai',
+              'GITHUB_REF': 'refs/heads/main', 'GITHUB_RUN_ATTEMPT': '1',
+              'GITHUB_EVENT_NAME': 'workflow_dispatch',
+              'GITHUB_REPOSITORY': 'edmilsonalmeida-ai/general-comandante',
+              'GITHUB_REPOSITORY_ID': '1389293938',
+          }
+          PROBE = b"""
+          import json, os, pathlib, shutil, stat
+          def read(path):
+              return pathlib.Path(path).read_text('ascii')
+          def present(path):
+              try:
+                  return stat.S_ISREG(os.lstat(path).st_mode)
+              except OSError:
+                  return False
+          def ceiling():
+              try:
+                  root = '/sys/fs/cgroup/'
+                  cap = read(root+'memory.max').strip()
+                  if cap != 'max':
+                      return max(0, (int(cap)-int(read(root+'memory.current')))//2**20)
+              except (OSError, ValueError):
+                  pass
+              return -1
+          ram = {}
+          for line in read('/proc/meminfo').splitlines():
+              key, value = line.split(':', 1)
+              if key in ('MemTotal', 'MemAvailable'):
+                  number, unit = value.split()
+                  if unit != 'kB':
+                      raise ValueError
+                  ram[key] = int(number)//1024
+          flags = [set(line.split(':', 1)[1].split())
+                   for line in read('/proc/cpuinfo').splitlines() if line.startswith('flags') and ':' in line]
+          print(json.dumps(dict(
+              x86_64=os.uname().machine == 'x86_64', avx2=bool(flags) and all('avx2' in row for row in flags),
+              cpus=len(os.sched_getaffinity(0)), load1_milli=round(1000*os.getloadavg()[0]),
+              total_mib=ram['MemTotal'], available_mib=ram['MemAvailable'], root_cgroup_mib=ceiling(),
+              disk_free_mib=shutil.disk_usage('/').free//2**20,
+              cli_known_path=any(present(p) for p in ('/usr/bin/llama-cli','/usr/local/bin/llama-cli')),
+              model_known_path=present('/opt/general-lab/models/qwen2.5-1.5b-instruct-q4_k_m.gguf')
+          )))
+          """
+          def validate(raw):
+              if type(raw) is not bytes or not 0 < len(raw) < 1024:
+                  raise ValueError
+              v = json.loads(raw.decode('ascii'))
+              flags = {'x86_64','avx2','cli_known_path','model_known_path'}
+              fields = {'cpus','load1_milli','total_mib','available_mib','root_cgroup_mib','disk_free_mib'}
+              if type(v) is not dict or v.keys() != flags | fields or raw.strip() != json.dumps(v).encode('ascii'):
+                  raise ValueError
+              if not all(type(v[k]) is bool for k in flags):
+                  raise ValueError
+              if not all(type(v[k]) is int and -(k=='root_cgroup_mib') <= v[k] < 2**40 for k in fields):
+                  raise ValueError
+              if not (0 < v['cpus'] <= 65536 and 0 <= v['available_mib'] <= v['total_mib'] and v['total_mib']):
+                  raise ValueError
+              return v
+          def report():
+              if not (sys.platform == 'win32' and sys.flags.isolated and sys.flags.dont_write_bytecode
+                      and sys.flags.no_site and all(os.environ.get(k)==v for k,v in EXPECTED.items())):
+                  raise PermissionError
+              root = pathlib.Path(os.environ['SystemRoot'])
+              exe = root/'System32'/'wsl.exe'
+              if not root.is_absolute() or not exe.is_file():
+                  raise PermissionError
+              result = subprocess.run([str(exe), '--distribution', 'Ubuntu-24.04', '--cd', '/',
+                                       '--exec', '/usr/bin/python3', '-I', '-B', '-S', '-'],
+                                      input=PROBE, capture_output=True, timeout=30, check=True)
+              if result.stderr:
+                  raise ValueError
+              v = validate(result.stdout)
+              return dict(v, system_drive_free_mib=shutil.disk_usage(root.anchor).free//2**20,
+                          status='D3_RESOURCES_ONLY', runtime_verified=False, dispatch_authorized=False,
+                          operational_go=False, provider_calls=0, paid_usd=0)
+          if __name__ == '__main__':
+              try:
+                  print(json.dumps(report(), sort_keys=True))
+              except Exception:
+                  raise SystemExit('D3_RESOURCE_INVENTORY_STOP') from None
