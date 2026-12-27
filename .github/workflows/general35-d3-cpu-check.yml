@@ -1,0 +1,30 @@
+name: GENERAL D3 disposable CPU check
+on:
+  pull_request:
+    types: [opened, synchronize]
+    branches: [main]
+    paths:
+      - '.github/workflows/general35-d3-cpu-check.yml'
+      - 'experimentos/general35/d3_transfer_candidate/runtime/probe.py'
+permissions:
+  contents: read
+concurrency:
+  group: general35-d3-disposable-probe
+  cancel-in-progress: false
+jobs:
+  compatibility:
+    if: >-
+      github.repository_id == '1389293938' && github.event.repository.private == false
+      && github.event.pull_request.head.repo.full_name == 'edmilsonalmeida-ai/general-comandante'
+      && github.head_ref == 'lab/d3-cpu-ensaio35' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            experimentos/general35/d3_transfer_candidate/runtime/probe.py
+          sparse-checkout-cone-mode: false
+      - name: Test two fictional cases offline with pinned CPU files
+        run: python3 -I -B -S experimentos/general35/d3_transfer_candidate/runtime/probe.py

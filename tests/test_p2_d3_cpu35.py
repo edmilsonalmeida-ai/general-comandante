@@ -1,0 +1,63 @@
+"""Local guard tests for a separately gated, disposable CPU probe."""
+import json
+import os
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+from experimentos.general35.d3_transfer_candidate.runtime import probe as p
+
+
+class CapacityTests(unittest.TestCase):
+    def test_no_local_execution_or_access(self):
+        with patch.dict(os.environ, {}, clear=True), patch.object(p,'download') as download, \
+                patch.object(p,'checked') as cmd, patch('builtins.print'), self.assertRaises(SystemExit):
+            p.main()
+        download.assert_not_called()
+        cmd.assert_not_called()
+
+    def test_hosted_pull_request_only(self):
+        path = Path(__file__).resolve().parents[1]/'.github/workflows/general35-d3-cpu-check.yml'
+        source = path.read_text()
+        for needle in ('runs-on: ubuntu-24.04','github.event.repository.private == false',
+                       "github.head_ref == 'lab/d3-cpu-ensaio35'", 'persist-credentials: false',
+                       'github.event.pull_request.head.repo.full_name', "github.run_attempt == '1'"):
+            self.assertIn(needle,source)
+        for needle in ('secrets.', 'self-hosted', 'pull_request_target', 'workflow_dispatch',
+                       'upload-artifact', 'cache@', 'environment:'):
+            self.assertNotIn(needle,source)
+
+    def test_pinned_inputs_and_isolation(self):
+        self.assertEqual(p.MODEL_SIZE,1117320736)
+        self.assertNotIn('latest',p.BUILD_URL)
+        for v in (p.MODEL_SHA,p.BUILD_SHA):
+            self.assertRegex(v,'^[a-f0-9]{64}$')
+        with self.assertRaises(ValueError):
+            p.download('https://example.invalid/',p.MODEL_SHA,None,p.MODEL_SIZE)
+        for url in ('http://github.com/a','https://github.com.example.org/a','https://user@github.com/'):
+            with self.assertRaises(ValueError):
+                p.Redirects().redirect_request(None,None,302,None,None,url)
+        args = p.command('/dummy','image',p.prompt(p.EXAMPLES[0]))
+        for value in ('--network=none','--user=65534:65534','--read-only','--cap-drop=ALL',
+                      '--security-opt=no-new-privileges','--memory=2304m','--memory-swap=2304m'):
+            self.assertIn(value,args)
+        self.assertEqual(args.count('--mount'),1)
+        self.assertNotIn('docker.sock',str(args))
+        self.assertNotIn('85146',str(args))
+
+    def test_controls_separate_format_and_performance(self):
+        for ex in p.EXAMPLES:
+            pop,cap,_,key = ex
+            minimum = -(-pop//cap)
+            fake = dict(decisoes=list(key),justificativa='Texto fictício para o teste dos campos.',
+                        minimo=minimum,deficit=pop-(minimum-1)*cap)
+            ok = p.grade(ex,p.pack(fake)+b' [end of text]\n\n')
+            self.assertEqual(ok,dict(correct_concepts=4,minimum_correct=True,deficit_correct=True,
+                                     justification_reviewed=False))
+            wrong = p.grade(ex,p.pack(dict(fake,deficit=0,decisoes=['periodo']*4)))
+            self.assertFalse(wrong['deficit_correct'])
+            self.assertLess(wrong['correct_concepts'],4)
+            self.assertNotIn(str(list(key)),p.prompt(ex))
+            for raw in (b'{}',p.pack(dict(fake,minimo=True)),p.pack(dict(fake,extra=True)),
+                        b'{"minimo": 1,'+p.pack(fake)[1:],b'not JSON'):
+                with self.assertRaises(ValueError):
+                    p.grade(ex,raw)
