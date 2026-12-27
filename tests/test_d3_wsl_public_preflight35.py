@@ -1,5 +1,7 @@
 """Pure policy and fixture tests only; real Windows/WSL not invoked."""
-import base64,copy,hashlib,importlib.util,json,pathlib,re,unittest
+import base64,copy,hashlib,importlib.util,io,json,pathlib,re,types,unittest
+from contextlib import redirect_stdout
+from unittest import mock
 ROOT=pathlib.Path(__file__).resolve().parent
 if not (ROOT/'linux_probe.py').is_file():
     ROOT=ROOT.parent/'experimentos/general35/d3_wsl_public_preflight'
@@ -10,15 +12,32 @@ class TestPolicy(unittest.TestCase):
     def test_fixed_command_no_shell(self):
         raw=(ROOT/'linux_probe.py').read_bytes()
         cmd=w.command(raw,r'C:\Windows\System32\wsl.exe')
-        self.assertEqual(cmd[:-1],[r'C:\Windows\System32\wsl.exe','--distribution','Ubuntu-24.04','--user','user','--cd','/tmp','--exec','/usr/bin/env','-i','LC_ALL=C','PATH=/usr/bin:/bin','/usr/bin/python3','-I','-B','-S','-c'])
-        self.assertEqual(cmd[-1].encode(),raw)
+        self.assertEqual(cmd,[r'C:\Windows\System32\wsl.exe','--distribution','Ubuntu-24.04','--user','user','--cd','/tmp','--exec','/usr/bin/env','-i','LC_ALL=C','PATH=/usr/bin:/bin','/usr/bin/python3','-I','-B','-S','-'])
         for source,exe in ((raw+b'\n',cmd[0]),(raw,r'D:\wsl.exe')):
             with self.assertRaises(ValueError):w.command(source,exe)
+    def test_launch_exact_stdin_binary(self):
+        raw=(ROOT/'linux_probe.py').read_bytes()
+        e={**w.EXPECTED,'GITHUB_SHA':'a'*40,'GITHUB_WORKFLOW_SHA':'a'*40,'GITHUB_RUN_ID':'123','SystemRoot':r'C:\Windows','PGPASSWORD':'SYNTHETIC'}
+        fixed_path=mock.MagicMock()
+        fixed_path.is_file.return_value=True
+        fixed_path.resolve.return_value=fixed_path
+        fixed_path.__str__.return_value=r'C:\Windows\System32\wsl.exe'
+        reply=types.SimpleNamespace(returncode=0,stdout=json.dumps(l.result(True,True,True,True,True,10,True)).encode(),stderr=b'')
+        flags=types.SimpleNamespace(isolated=1,dont_write_bytecode=1,no_site=1)
+        with mock.patch.object(w.sys,'platform','win32'),mock.patch.object(w.sys,'flags',flags),mock.patch.dict(w.os.environ,e,clear=True),mock.patch.object(w.pathlib,'Path',return_value=fixed_path),mock.patch.object(w.subprocess,'run',return_value=reply) as sp,redirect_stdout(io.StringIO()) as capture:
+            self.assertEqual(w.launch(raw),0)
+        argv,kw=sp.call_args
+        self.assertEqual(argv[0],w.command(raw,r'C:\Windows\System32\wsl.exe'))
+        self.assertIs(kw['input'],raw)
+        self.assertNotIn('stdin',kw);self.assertNotIn('shell',kw)
+        self.assertEqual(kw['env'],{'SystemRoot':r'C:\Windows','PATH':r'C:\Windows\System32'})
+        self.assertEqual(kw['timeout'],65)
+        self.assertTrue(json.loads(capture.getvalue())['windows_transport_verified'])
     def test_environment_minimum(self):
-        e={**w.EXPECTED,'GITHUB_SHA':'a'*40,'GITHUB_RUN_ID':'123','SystemRoot':r'C:\Windows','PGPASSWORD':'SYNTHETIC','DEEPSEEK_API_KEY':'SYNTHETIC','PATH':'injected'}
+        e={**w.EXPECTED,'GITHUB_SHA':'a'*40,'GITHUB_WORKFLOW_SHA':'a'*40,'GITHUB_RUN_ID':'123','SystemRoot':r'C:\Windows','PGPASSWORD':'SYNTHETIC','DEEPSEEK_API_KEY':'SYNTHETIC','PATH':'injected'}
         safe,sha,run=w.validate_environment(e)
         self.assertEqual(safe,{'SystemRoot':r'C:\Windows','PATH':r'C:\Windows\System32'})
-        for k in ('GITHUB_ACTOR_ID','GITHUB_TRIGGERING_ACTOR','GITHUB_RUN_ATTEMPT','GITHUB_REF'):
+        for k in ('GITHUB_ACTOR_ID','GITHUB_TRIGGERING_ACTOR','GITHUB_RUN_ATTEMPT','GITHUB_REF','GITHUB_ACTIONS','GITHUB_REPOSITORY_OWNER','RUNNER_OS','RUNNER_ARCH','GITHUB_WORKFLOW_REF','GITHUB_WORKFLOW_SHA'):
             with self.assertRaises(ValueError):w.validate_environment(dict(e,**{k:'other'}))
     def test_dependency_and_isolation_false(self):
         r=l.result(True,True,False,True,True,0,False)
@@ -52,6 +71,12 @@ class TestPolicy(unittest.TestCase):
         self.assertFalse(l.ubuntu_2404('ID=debian\nVERSION_ID=24.04\n'))
         self.assertFalse(l.ubuntu_2404('ID=ubuntu\nVERSION_ID=22.04\n'))
         self.assertFalse(l.ubuntu_2404('ID=ubuntu\nID=debian\nVERSION_ID=24.04\n'))
+    def test_trusted_directory_bounds(self):
+        self.assertFalse(l.trusted_file(pathlib.Path('/tmp/x'),pathlib.Path('/usr/bin')))
+        self.assertFalse(l.trusted_file(pathlib.Path('/usr/bin/../bin/readelf'),pathlib.Path('/usr/bin')))
+        # A mock resolved target outside the expected directory is never used.
+        target=mock.MagicMock();target.is_absolute.return_value=True;target.parent=pathlib.Path('/usr/bin');target.resolve.return_value=pathlib.Path('/tmp/readelf')
+        self.assertFalse(l.trusted_file(target,pathlib.Path('/usr/bin')))
     def test_fixed_system_pins(self):
         self.assertEqual(len(l.DEPS),10)
         self.assertTrue(all(re.fullmatch('[0-9a-f]{64}',x) for x in l.DEPS.values()))

@@ -18,15 +18,21 @@ DEPS={
 DENY='socket socketpair connect bind listen accept accept4 sendto recvfrom sendmsg recvmsg sendmmsg recvmmsg shutdown getsockname getpeername getsockopt setsockopt io_uring_setup io_uring_enter io_uring_register bpf ptrace process_vm_readv process_vm_writev pidfd_getfd open_by_handle_at name_to_handle_at mount umount2 move_mount fsopen fsconfig fsmount open_tree mount_setattr setns unshare pivot_root chroot'.split()
 def require(ok):
     if not ok:raise ValueError('PREFLIGHT_STOP')
-def trusted_file(path):
+def trusted_file(path,expected_dir):
     try:
-        p=path.resolve(strict=True);s=p.stat()
+        # Only direct files in these fixed system directories. Resolve symlinked
+        # library aliases to a trusted sibling, never a user-controlled target.
+        require(path.is_absolute() and path.parent==expected_dir and expected_dir.resolve(strict=True)==expected_dir)
+        p=path.resolve(strict=True);require(p.parent==expected_dir)
+        for d in (expected_dir,*expected_dir.parents):
+            s=d.lstat();require(stat.S_ISDIR(s.st_mode) and s.st_uid==0 and not s.st_mode&0o022)
+        s=p.lstat()
         return stat.S_ISREG(s.st_mode) and s.st_uid==0 and not s.st_mode&0o022
-    except OSError:return False
+    except (OSError,ValueError):return False
 def dependency_match(name,expected):
     try:
         require(name in DEPS and expected==DEPS[name])
-        p=(SYSTEM/name).resolve(strict=True);require(p.is_relative_to(SYSTEM) and trusted_file(p))
+        p=(SYSTEM/name).resolve(strict=True);require(p.parent==SYSTEM and trusted_file(p,SYSTEM))
         a=p.stat()
         require(a.st_size<16*2**20)
         with p.open('rb') as f:
@@ -91,8 +97,8 @@ def observe():
     require(ubuntu_2404(pathlib.Path('/etc/os-release').read_text('utf-8')))
     version=sys.version_info>=(3,11)
     cpu=len(os.sched_getaffinity(0))>=2
-    bwrap=trusted_file(pathlib.Path('/usr/bin/bwrap'));readelf=trusted_file(pathlib.Path('/usr/bin/readelf'))
-    seccomp=trusted_file(SYSTEM/'libseccomp.so.2')
+    bwrap=trusted_file(pathlib.Path('/usr/bin/bwrap'),pathlib.Path('/usr/bin'));readelf=trusted_file(pathlib.Path('/usr/bin/readelf'),pathlib.Path('/usr/bin'))
+    seccomp=trusted_file(SYSTEM/'libseccomp.so.2',SYSTEM)
     matches=sum(dependency_match(n,h) for n,h in DEPS.items())
     isolated=isolation() if version and bwrap and seccomp else False
     return result(version,cpu,bwrap,readelf,seccomp,matches,isolated)
