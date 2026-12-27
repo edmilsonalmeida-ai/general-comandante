@@ -33,7 +33,8 @@ class CapacityTests(unittest.TestCase):
             self.assertRegex(v,'^[a-f0-9]{64}$')
         with self.assertRaises(ValueError):
             p.download('https://example.invalid/',p.MODEL_SHA,None,p.MODEL_SIZE)
-        for url in ('http://github.com/a','https://github.com.example.org/a','https://user@github.com/'):
+        for url in ('http://github.com/a','https://github.com.example.org/a','https://user@github.com/',
+                    'https://us.aws.cdn.hf.co.example.com/', 'https://arbitrary.xethub.hf.co/'):
             with self.assertRaises(ValueError):
                 p.Redirects().redirect_request(None,None,302,None,None,url)
         args = p.command('/dummy','image',p.prompt(p.EXAMPLES[0]))

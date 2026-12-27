@@ -96,7 +96,9 @@ class Redirects(urllib.request.HTTPRedirectHandler):
         require(target.scheme=='https' and target.port in (None,443) and not target.username
                 and not target.password and (host in {'release-assets.githubusercontent.com',
                 'objects.githubusercontent.com','github.com','huggingface.co','cdn-lfs.hf.co',
-                'cdn-lfs.huggingface.co'} or host.endswith('.xethub.hf.co')))
+                'cdn-lfs.huggingface.co','cdn-lfs-us-1.hf.co','cdn-lfs-eu-1.hf.co',
+                'us.aws.cdn.hf.co','us.gcp.cdn.hf.co','cas-bridge.xethub.hf.co',
+                'transfer.xethub.hf.co','transfer.xethub-eu.hf.co'}))
         return super().redirect_request(req,fp,code,msg,headers,newurl)
 
 
@@ -106,12 +108,15 @@ def download(url, expected, target, limit, exact=False):
     size = 0
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), Redirects())
     with opener.open(url, timeout=70) as source, target.open('xb') as out:
+        print(pack(dict(stage='download',http_status=source.status,
+                        length=source.length,model=exact)).decode(),flush=True)
         require(source.status==200)
         while chunk := source.read(2**20):
             size += len(chunk)
             require(size <= limit)
             check.update(chunk)
             out.write(chunk)
+    print(pack(dict(stage='integrity',bytes_read=size,hash_match=check.hexdigest()==expected)).decode(),flush=True)
     require(size>0 and (not exact or size==limit) and check.hexdigest()==expected)
     return size
 
