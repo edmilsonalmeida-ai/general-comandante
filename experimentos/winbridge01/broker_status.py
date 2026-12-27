@@ -15,6 +15,7 @@ from contract import request, OPERATION
 CAPABILITY = "winbridge.status"
 STATES = {"queued", "leased", "dispatched", "uncertain", "complete"}
 HEX = re.compile(r"[0-9a-f]{64}")
+WORKER = re.compile(r"lab-[a-z0-9][a-z0-9-]{0,59}")
 QUERY = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
 
 
@@ -28,18 +29,20 @@ def reservation(query_id, job_id, case):
 
 
 def project(job, row):
-    if type(row) is not tuple or len(row) != 6:
+    if type(row) is not tuple or len(row) != 7:
         raise PermissionError("QUEUE_READBACK_DENIED")
-    ident, digest, operation, state, fence, receipt = row
+    ident, digest, operation, state, fence, receipt, worker = row
     if (ident != job["id"] or digest != job["request_digest"] or operation != OPERATION
             or type(state) is not str or state not in STATES or type(fence) is not int
             or not 0 <= fence <= 2**63-1
             or (state == "queued") != (fence == 0)
+            or (state == "queued") != (worker is None)
+            or (worker is not None and (type(worker) is not str or not WORKER.fullmatch(worker)))
             or (state == "complete") != (receipt is not None)
             or (receipt is not None and (type(receipt) is not str or not HEX.fullmatch(receipt)))):
         raise PermissionError("QUEUE_READBACK_DENIED")
     return {"id": ident, "request_digest": digest, "state": state, "fence": fence,
-            "receipt_digest": receipt}
+            "receipt_digest": receipt, "worker": worker}
 
 
 class StatusGateway:
@@ -84,7 +87,7 @@ class StatusGateway:
                 cur.execute("SELECT current_database(), current_user")
                 if cur.fetchone() != ("general_lab", "general_winbridge_reader"):
                     raise PermissionError("QUEUE_READER_DENIED")
-                cur.execute("SELECT id, request_digest, operation, state, fence, receipt_digest "
+                cur.execute("SELECT id, request_digest, operation, state, fence, receipt_digest, worker "
                             "FROM general_lab_queue.job WHERE id=%s", (job_id,))
                 data = project(job, cur.fetchone())
         if self._broker.seal != self._seal:
