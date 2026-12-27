@@ -20,6 +20,12 @@ MODEL_URL = ('https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/'
              '90862c4b9d2787eaed51d12237eafdfe7c5f6077/Qwen3-1.7B-Q8_0.gguf')
 MODEL_SHA = '061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a'
 MODEL_SIZE = 1834426016
+MODELS = (
+    ('q25', 'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/'
+            'dd26da440ef0330c47919d1ecae0966d24022222/qwen2.5-1.5b-instruct-q4_k_m.gguf',
+     '6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e', 1117320736),
+    ('q3', MODEL_URL, MODEL_SHA, MODEL_SIZE),
+)
 CAP = 2304
 PROGRAM = 'llama-completion'
 CODES = ('periodo', 'territorio', 'unidade', 'variavel', 'sustentada')
@@ -41,6 +47,20 @@ EXAMPLES = (
     (2457, 120, ['A medida está em pessoas.', 'O total vale para o estado inteiro.',
                  'A variável mede o número de eleitores.', 'O ano de referência é 2018.'],
      ('sustentada','territorio','variavel','sustentada')),
+)
+
+
+# Different statements, capacities and intended decision order. Keep apart
+# from development controls and from all private actor assessments.
+HOLDOUT = (
+    (5639, 200, ['O registro informa o número de estudantes.',
+                 'O indicador se refere a 2018.', 'O total foi expresso em pessoas.',
+                 'A área considerada equivale ao país inteiro.'],
+     ('variavel','sustentada','sustentada','territorio')),
+    (8245, 350, ['Os dados descrevem a população residente.',
+                 'A unidade do total é o domicílio.', 'O total é uma estimativa para 2024.',
+                 'A área de referência é Exemplo do Vale.'],
+     ('sustentada','unidade','periodo','sustentada')),
 )
 
 
@@ -68,14 +88,22 @@ def prompt(case):
             +pack(question).decode()+'<|im_end|>\n<|im_start|>assistant\n')
 
 
-def amended_prompt(case):
-    # Separate labelled diagnostic, never substitute for the original pair.
-    return prompt(case).replace('Devolva um objeto JSON.', (
-        'Devolva um objeto JSON. O ano diz quando os dados foram colhidos, o local diz '
-        'seu alcance, a unidade indica o que foi contado e a variável identifica o fenômeno. '
-        'São quatro afirmações distintas. A justificativa deve ser um parágrafo em português '
-        'com pelo menos quatro palavras e 20 caracteres. Mencione a evidência para cada '
-        'decisão e confira a capacidade total para as duas quantidades de unidades.'))
+def prose_first(case):
+    pop, cap, statements, _ = case
+    heading = ('<|im_start|>system\nVocê é um analista de dados municipais. Responda em português. '
+               'Use apenas o registro informado. Responda em JSON, sem introdução.<|im_end|>\n'
+               '<|im_start|>user\nLeia o registro fictício e avalie as quatro afirmações.\n')
+    record = (f'Local: município de Exemplo do Vale. Ano: 2018. Indicador: população residente. '
+              f'Total: {pop} pessoas. Capacidade: {cap} pessoas por unidade de atendimento.\n')
+    claims = '\n'.join(f'{n}. {text}' for n,text in enumerate(statements,1))
+    tasks = ('\nEm justificativa, redija um parágrafo com a evidência que sustenta ou invalida '
+             'as afirmações e justifique o dimensionamento. Use no mínimo 20 caracteres e quatro palavras. '
+             'Em decisoes, dê um código por afirmação, na ordem. Use sustentada para afirmação comprovada. '
+             'Se não houver suporte, indique a dimensão incorreta: periodo (ano), territorio (local), '
+             'unidade (medida) ou variavel (indicador). Em minimo, informe o menor número de unidades '
+             'inteiras para atender toda a população. Em deficit, informe quantas pessoas ficariam '
+             'sem atendimento com uma unidade a menos.<|im_end|>\n<|im_start|>assistant\n')
+    return heading + record + claims + tasks
 
 
 def failure_category(stdout):
@@ -133,7 +161,8 @@ class Redirects(urllib.request.HTTPRedirectHandler):
 
 
 def download(url, expected, target, limit, exact=False):
-    require((url,expected) in {(BUILD_URL,BUILD_SHA),(MODEL_URL,MODEL_SHA)})
+    require((url,expected) == (BUILD_URL,BUILD_SHA) or
+            any((url,expected,limit,exact) == (u,h,n,True) for _,u,h,n in MODELS))
     check = sha256()
     size = 0
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), Redirects())
@@ -209,18 +238,24 @@ def image(archive, dest):
     return identifier,sha256(files[PROGRAM].read_bytes()).hexdigest(),sha256(out.read_bytes()).hexdigest()
 
 
+# Same allowed values and prose length as the baseline. Only change field order.
+FIRST_GRAMMAR = r'''root ::= "{\"justificativa\":\"" prose "\",\"decisoes\":[" choice "," choice "," choice "," choice "],\"minimo\":" count ",\"deficit\":" count "}"
+''' + GRAMMAR.split('\n',1)[1]
+FIRST_ARGS = [*ARGS[:-1],FIRST_GRAMMAR]
+
+
 def command(model, identifier, question):
     return ['docker','create','--pull=never','--read-only','--network=none','--cap-drop=ALL',
             '--security-opt=no-new-privileges','--user=65534:65534','--pids-limit=64',
             '--memory='+str(CAP)+'m','--memory-swap='+str(CAP)+'m','--cpus=2',
             '--mount','type=bind,source='+str(model)+',target=/model.gguf,readonly',
             '--env','LC_ALL=C','--env','LD_LIBRARY_PATH=/bin',identifier,
-            '/bin/ld-linux-x86-64.so.2','/bin/'+PROGRAM,*ARGS,'-p',question]
+            '/bin/ld-linux-x86-64.so.2','/bin/'+PROGRAM,*FIRST_ARGS,'-p',question]
 
 
-def run_case(identifier, model, number, case, variant):
-    require(variant in ('original','explicit'))
-    question = prompt(case) if variant=='original' else amended_prompt(case)
+def run_case(identifier, model, name, number, case, variant):
+    require(variant in ('development','holdout'))
+    question = prose_first(case)
     cid = checked(command(model,identifier,question)).decode().strip()
     require(re.fullmatch('[0-9a-f]{64}',cid))
     peak = 0
@@ -246,7 +281,7 @@ def run_case(identifier, model, number, case, variant):
             err.seek(0)
             raw, diagnostic = out.read(4097),err.read(65536)
         status = json.loads(checked(['docker','inspect','--format','{{json .State}}',cid]))
-        record = dict(case=number, variant=variant, seconds=round(time.monotonic()-started,2),
+        record = dict(case=number, model=name, variant=variant, seconds=round(time.monotonic()-started,2),
                       peak_mib=(peak+2**20-1)//2**20 if peak else None,
                       exit_code=code,oom=status['OOMKilled'],stdout_bytes=len(raw),
                       prompt_sha256=sha256(question.encode()).hexdigest(),
@@ -300,16 +335,18 @@ def main():
             stage = 'CPU_IMAGE'
             identifier,exe,root = image(bundle,base)
             try:
-                stage = 'MODEL'
-                download(MODEL_URL,MODEL_SHA,model,MODEL_SIZE,True)
-                model.chmod(0o444)
-                print(pack(dict(model_sha256=MODEL_SHA,model_bytes=MODEL_SIZE,exe_sha256=exe,
-                                runtime_files_sha256=root,options_sha256=sha256(pack(ARGS)).hexdigest(),
-                                memory_cap_mib=CAP)).decode(),flush=True)
-                stage = 'INFERENCE'
-                for variant in ('original','explicit'):
-                    rows = [run_case(identifier,model,n,case,variant) for n,case in enumerate(EXAMPLES,1)]
-                    print(pack(summary(rows,variant)).decode(),flush=True)
+                for name,url,pin,size in MODELS:
+                    stage = 'MODEL'
+                    download(url,pin,model,size,True)
+                    model.chmod(0o444)
+                    print(pack(dict(model=name,model_sha256=pin,model_bytes=size,exe_sha256=exe,
+                                    runtime_files_sha256=root,options_sha256=sha256(pack(FIRST_ARGS)).hexdigest(),
+                                    memory_cap_mib=CAP)).decode(),flush=True)
+                    stage = 'INFERENCE'
+                    for variant, cases in (('development',EXAMPLES),('holdout',HOLDOUT)):
+                        rows = [run_case(identifier,model,name,n,case,variant) for n,case in enumerate(cases,1)]
+                        print(pack(dict(model=name,**summary(rows,variant))).decode(),flush=True)
+                    model.unlink()
             finally:
                 checked(['docker','image','rm',identifier])
     except Exception as err:

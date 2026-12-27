@@ -83,5 +83,18 @@ class CapacityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             p.summary([good,other],'explicit')
         for case in p.EXAMPLES:
-            self.assertNotEqual(p.prompt(case),p.amended_prompt(case))
-            self.assertNotIn(str(list(case[-1])),p.amended_prompt(case))
+            self.assertNotEqual(p.prompt(case),p.prose_first(case))
+            self.assertNotIn(str(list(case[-1])),p.prose_first(case))
+
+    def test_prose_first_keeps_choices_and_reserves_distinct_questions(self):
+        self.assertEqual(p.FIRST_ARGS[:-1],p.ARGS[:-1])
+        self.assertEqual(p.FIRST_GRAMMAR.splitlines()[1:],p.GRAMMAR.splitlines()[1:])
+        self.assertLess(p.FIRST_GRAMMAR.index('justificativa'),p.FIRST_GRAMMAR.index('decisoes'))
+        self.assertEqual(len({p.prose_first(c) for c in p.EXAMPLES+p.HOLDOUT}),4)
+        self.assertEqual(len({m[2] for m in p.MODELS}),2)
+        for c in p.EXAMPLES+p.HOLDOUT:
+            altered = (*c[:3],('sustentada',)*4)
+            self.assertEqual(p.prose_first(c),p.prose_first(altered))
+            self.assertEqual(len(c[-1]),4)
+            self.assertTrue(all(x in p.CODES for x in c[-1]))
+            self.assertNotIn('85146',p.prose_first(c))
