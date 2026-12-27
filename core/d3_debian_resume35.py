@@ -22,8 +22,27 @@ DEVICES={"dev/random":(1,8),"dev/tty":(5,0),"dev/full":(1,7),"dev/ptmx":(5,2),"d
 MAN=re.compile(r"usr/share/man/man3/[A-Za-z0-9_]+(?:::[A-Za-z0-9_]+)+\.3pm\.gz\Z")
 DPKG=re.compile(r"var/lib/dpkg/info/[a-z0-9][a-z0-9+.-]{1,127}:amd64\.(?:list|md5sums|triggers|conffiles|shlibs|symbols|preinst|postinst|prerm|postrm|config|templates)\Z")
 MAX_DERIVED=384*2**20
+CERT="NetLock_Arany_=Class_Gold=_F\u0151tan\u00fas\u00edtv\u00e1ny"
+CERT_PEM="etc/ssl/certs/"+CERT+".pem"
+CERT_CRT="usr/share/ca-certificates/mozilla/"+CERT+".crt"
+CERT_HASHLINK="etc/ssl/certs/988a38cb.0"
+DERIVED_PAX={
+    CERT_PEM:{"path":"./"+CERT_PEM,"linkpath":"/"+CERT_CRT},
+    CERT_HASHLINK:{"linkpath":CERT+".pem"},
+    CERT_CRT:{"path":"./"+CERT_CRT},
+}
+OFFICIAL_SHAPE={
+    "source_members":10592,"source_payload_bytes":230348308,"allowed_devices_omitted":8,
+    "source_colon_count":381,"source_colon_sha256":"b4faa0033e550fa13a3410b6452b63aca90635c09d54aa14e7ccb81521c24c6e",
+    "source_types":{"regular":8332,"directory":1072,"symlink":1178,"hardlink":1,"character_device":8},
+    "source_link_count":1179,"source_link_sha256":"c6c228a5091573df1068f86537a918eecd9653e1f6a6a30b80f458689e47d306",
+    "source_os_release_sha256":"a757e4cae6c9e1aa1ddbbb7c8ad281bbda286b4c3a6a2762df78c05db9f90d82",
+    "derived_pax_count":3,"debian13_verified":True,
+}
+DERIVED_BYTES=237998080
+DERIVED_SHA="7c98f43c8c060c12151c1ffe516ba12ca91a9ea485233af0252eccac0704b486"
 STAGE="CONTEXT"
-STOP_CODES=frozenset(("RESUME_STOP","TAR_NAME","TAR_TRAVERSAL","TAR_COLON_SCOPE","SOURCE_SIZE","SOURCE_HASH","TAR_BOUND","TAR_EXPANDED_BOUND","TAR_METADATA","TAR_ROOT","TAR_DUPLICATE","TAR_SPECIAL","TAR_DEVICES","TAR_ETC","TAR_ANCESTOR_LINK","TAR_CONFIG_LINK","TAR_HARDLINK_PATH","TAR_HARDLINK","TAR_LINK","TAR_LINK_ESCAPE","TAR_RELEASE_CYCLE","TAR_RELEASE","TAR_DERIVED_BOUND","TAR_DERIVED_CONFIG","TAR_DERIVED_INVENTORY","EXISTING_HANDLE","EXISTING_FILE_ID","WSL_EXE","ROOT_ID","TOKEN_CHANGED","PATH_CHANGED","ROOT_INVENTORY","JOURNAL_PIN","JOURNAL_DRIFT","SOURCE_DRIFT","RESUME_DRIFT","DERIVED_PIN","INSTANCE_NOT_EMPTY","DERIVED_HANDLE","DERIVED_CHANGED","DISTRO_DRIFT","REG_NEW_DRIFT","BOOTSTRAP_OUTPUT","READBACK_OUTPUT","DEVICE_CHECK"))
+STOP_CODES=frozenset(("RESUME_STOP","TAR_NAME","TAR_TRAVERSAL","TAR_COLON_SCOPE","SOURCE_SIZE","SOURCE_HASH","TAR_BOUND","TAR_EXPANDED_BOUND","TAR_METADATA","TAR_ROOT","TAR_DUPLICATE","TAR_SPECIAL","TAR_DEVICES","TAR_ETC","TAR_ANCESTOR_LINK","TAR_CONFIG_LINK","TAR_HARDLINK_PATH","TAR_HARDLINK","TAR_LINK","TAR_LINK_ESCAPE","TAR_RELEASE_CYCLE","TAR_RELEASE","TAR_DERIVED_BOUND","TAR_DERIVED_CONFIG","TAR_DERIVED_INVENTORY","SOURCE_SHAPE_PIN","DERIVED_PAX_PIN","DERIVED_FULL_PIN","EXISTING_HANDLE","EXISTING_FILE_ID","WSL_EXE","ROOT_ID","TOKEN_CHANGED","PATH_CHANGED","ROOT_INVENTORY","JOURNAL_PIN","JOURNAL_DRIFT","SOURCE_DRIFT","RESUME_DRIFT","DERIVED_PIN","INSTANCE_NOT_EMPTY","DERIVED_HANDLE","DERIVED_CHANGED","DISTRO_DRIFT","REG_NEW_DRIFT","BOOTSTRAP_OUTPUT","READBACK_OUTPUT","DEVICE_CHECK"))
 def reason(exc):
     if type(exc) is ValueError and len(exc.args)==1 and type(exc.args[0]) is str and exc.args[0] in STOP_CODES:return exc.args[0]
     if type(exc) is store.StoreStop:return store.reason(exc)
@@ -82,12 +101,20 @@ def inventory(archive,*,official):
         count+=1;need(count<=p.MAX_MEMBERS and 0<=q.size<=p.MAX_EXPANDED,"TAR_BOUND")
         total+=q.size;need(total<=p.MAX_EXPANDED,"TAR_EXPANDED_BOUND")
         name=linux_name(q.name)
-        need(not q.sparse and not set(q.pax_headers)-{"path","mtime","uid","gid","size","uname","gname","atime","ctime"},"TAR_METADATA")
+        need(not q.sparse,"TAR_METADATA")
+        # The pinned GNU source has no PAX. Python PAX encoding of its three
+        # precise Unicode CA certificate records is the sole derived exception.
+        expected={} if official else DERIVED_PAX.get(name,{})
+        need(q.pax_headers==expected,"TAR_METADATA")
+        if expected:
+            need(("path" not in expected or expected["path"]==q.name)
+                 and ("linkpath" not in expected or (q.issym() and expected["linkpath"]==q.linkname))
+                 and (name!=CERT_CRT or q.isreg()),"TAR_METADATA")
         if not name:
             need(not root_seen and q.isdir(),"TAR_ROOT");root_seen=True;continue
         need(name not in rows and name not in devs,"TAR_DUPLICATE")
         if q.ischr():
-            need(official and name in DEVICES and DEVICES[name]==(q.devmajor,q.devminor) and q.size==0,"TAR_SPECIAL")
+            need(official and name in DEVICES and DEVICES[name]==(q.devmajor,q.devminor) and q.size==0 and q.mode==0o666 and q.uid==q.gid==0 and q.linkname=="","TAR_SPECIAL")
             devs.add(name);continue
         need(q.isreg() or q.isdir() or q.issym() or q.islnk(),"TAR_SPECIAL")
         rows[name]=q
@@ -110,13 +137,14 @@ def inventory(archive,*,official):
         need(name not in seen and len(seen)<8,"TAR_RELEASE_CYCLE")
         seen.add(name);q=rows[name];name=linux_target(name,q.linkname,hard=q.islnk())
     need(name in rows and rows[name].isreg() and 0<rows[name].size<=4096,"TAR_RELEASE")
-    with archive.extractfile(rows[name]) as f:p.os_release(f.read(4097))
-    return rows,devs,count,total
+    with archive.extractfile(rows[name]) as f:release=f.read(4097)
+    p.os_release(release)
+    return rows,devs,count,total,hashlib.sha256(release).hexdigest()
 def derive(source,output):
     """Inspect whole public source before creating any native derived file."""
     source.seek(0)
     with tarfile.open(fileobj=source,mode="r:*") as original:
-        rows,devs,count,total=inventory(original,official=True)
+        rows,devs,count,total,release_sha=inventory(original,official=True)
         with tarfile.open(fileobj=output,mode="w",format=tarfile.PAX_FORMAT) as result:
             for q in original.getmembers():
                 name=linux_name(q.name)
@@ -130,7 +158,8 @@ def derive(source,output):
     need(output.tell()<=MAX_DERIVED,"TAR_DERIVED_BOUND")
     output.seek(0)
     with tarfile.open(fileobj=output,mode="r:") as result:
-        after,devs2,_,_=inventory(result,official=False)
+        after,devs2,_,_,release_after=inventory(result,official=False)
+        need(release_after==release_sha,"TAR_RELEASE")
         need(not devs2 and "etc/wsl-distribution.conf" not in after and "etc/wsl.conf" in after,"TAR_DERIVED_CONFIG")
         with result.extractfile(after["etc/wsl.conf"]) as f:need(f.read()==old.CONFIG,"TAR_DERIVED_CONFIG")
         need(set(after)==(set(rows)-old.CONFIG_NAMES)|{"etc/wsl.conf"},"TAR_DERIVED_INVENTORY")
@@ -139,9 +168,20 @@ def derive(source,output):
     kinds={"regular":sum(q.isreg() for q in rows.values()),"directory":sum(q.isdir() for q in rows.values()),
            "symlink":sum(q.issym() for q in rows.values()),"hardlink":sum(q.islnk() for q in rows.values()),
            "character_device":len(devs)}
+    links=[{"name":name,"type":q.type.hex(),"target":q.linkname} for name,q in rows.items() if q.issym() or q.islnk()]
+    generated_pax={name:q.pax_headers for name,q in after.items() if q.pax_headers}
     return {"source_members":count,"source_payload_bytes":total,"allowed_devices_omitted":len(devs),
             "source_colon_count":len(colon),"source_colon_sha256":hashlib.sha256(obs.canonical(colon)).hexdigest(),
-            "source_types":kinds,"debian13_verified":True}
+            "source_types":kinds,"source_link_count":len(links),"source_link_sha256":hashlib.sha256(obs.canonical(links)).hexdigest(),
+            "source_os_release_sha256":release_sha,"derived_pax_count":len(generated_pax),
+            "derived_pax_sha256":hashlib.sha256(obs.canonical(generated_pax)).hexdigest(),"debian13_verified":True}
+
+def verify_official_transform(shape,output):
+    expected={**OFFICIAL_SHAPE,"derived_pax_sha256":hashlib.sha256(obs.canonical(DERIVED_PAX)).hexdigest()}
+    need(shape==expected,"SOURCE_SHAPE_PIN")
+    output.seek(0,2);size=output.tell();output.seek(0)
+    need(size==DERIVED_BYTES and old.digest(output)==DERIVED_SHA,"DERIVED_FULL_PIN")
+    return DERIVED_SHA
 
 @contextmanager
 def existing_file(api,path,sid,volume,expected,*,write=False):
@@ -211,7 +251,7 @@ def native():
                 # Complete the inspected derivative in bounded memory FIRST.
                 STAGE="TRANSFORM";output=BoundedBuffer();shape=derive(raw,output)
                 need(guard_source()==p.ROOTFS_BYTES,"SOURCE_DRIFT")
-                source_pin(raw);derived_sha=old.digest(output);fence()
+                source_pin(raw);derived_sha=verify_official_transform(shape,output);fence()
                 print(json.dumps({"status":"D3_PUBLIC_TRANSFORM_VERIFIED_IN_MEMORY","derived_sha256":derived_sha,**shape},sort_keys=True),flush=True)
                 # No second RESERVED; first new durable object is the inspected derivative.
                 need({v.name for v in root.iterdir()}=={"source.wsl","admission.jsonl"} and old.registry(env)==reg_before and old.names(env)==(before,default),"RESUME_DRIFT")
