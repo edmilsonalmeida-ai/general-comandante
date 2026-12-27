@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from core import p2_delivery35 as p, p2_journal35 as j, p2_retention35 as r, p2_retention_journal35 as d
 from core.colony_content_resolver35 import ContentScope
 from core.colony_postgres_broker import Broker, canonical
-from core.micelio_ledger import token
 from core.ring9_runtime import require, digest, ROLES
 import json,re
 
@@ -17,32 +16,7 @@ D2_CHAIN='aadb8cb32cff5194ff7b1ee35d637dc89dcd69543a1a7e545470709c52c6c1a1'
 D2_FILE='433fd6707e990467a4c8a91338afbff29708c9c516e3ece7df5c317c86683b23'
 D2_ID='07d8a654ae8e31fac1d0e3daa9fa2826aa5cc9f67406076272eeac600397ee56'
 
-def legacy_pin(row):
-    return digest(['general35-opaque-legacy-reference',row])
-
-def validate_rows(rows,key,reference,opaque_allowlist):
-    """Validate the full authenticated response; only resolve exact D1 target.
-    Opaque non-target refs must match separately attested GEN1 row digests.
-    No raw legacy value escapes this function; no filtering of authenticated data.
-    """
-    require(type(rows) is list and len(rows)<=64 and type(opaque_allowlist) is frozenset
-            and all(type(v) is str and HEX.fullmatch(v) for v in opaque_allowlist)
-            and type(key) is str and re.fullmatch('p2[.]lesson[.][a-f0-9]{64}',key)
-            and reference==p.LESSON_REF)
-    seen=set();found=0;opaque=set()
-    for row in rows:
-        require(type(row) is list and len(row)==3 and type(row[0]) is str and row[0] not in seen
-                and type(row[1]) is int and 0<row[1]<=2**63-1 and type(row[2]) is dict
-                and set(row[2])=={'ref'} and type(row[2]['ref']) is str)
-        try: token(row[0]);token(row[2]['ref'])
-        except (TypeError,ValueError):raise PermissionError('D2_INVALID_MEMORY_TOKEN') from None
-        seen.add(row[0])
-        if row[0]==key:
-            require(row==[key,1,{'ref':reference}]);found+=1
-        elif not re.fullmatch('sha256:[a-f0-9]{64}',row[2]['ref']):
-            pin=legacy_pin(row);require(pin in opaque_allowlist and pin not in opaque);opaque.add(pin)
-    require(found==1 and opaque==opaque_allowlist)
-    return len(opaque)
+from core.p2_retention_rows35 import legacy_pin, validate_rows
 
 def verify_read(cycle,role,q,result,opaque_allowlist):
     """Validate exact pending read receipt; never dispatch or resolve content."""
@@ -92,7 +66,7 @@ def reconcile(cycle,original,identity_digest,file_digest,pg_after,pg_read,pg_non
     require(stamp<=readstamp and opened['parameter']['nonce']!=read['parameter']['nonce'])
     before=cycle.prior.baseline
     require(type(before) is dict and set(before)=={'seal','old_receipt_count','old_receipt_digest',*p.BASE}
-            and before['seal']==cycle.ring.seal and before['old_receipt_count']==77
+            and before['seal']==cycle.ring.seal and type(before['old_receipt_count']) is int and before['old_receipt_count']==77
             and before['old_receipt_digest']==p.OLD_RECEIPT_PIN
             and {k:len(before[k]) for k in p.BASE}=={'sessions':36,'receipts':231,'messages':26,'acks':26,'memories':36}
             and all(row['closed'] is True for row in before['sessions']))

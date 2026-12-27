@@ -1,0 +1,110 @@
+name: GENERAL P2 D2 carry continuation LAB
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: general35-local-readiness
+  cancel-in-progress: false
+
+jobs:
+  p2_carry:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner && github.run_attempt == '1'
+    environment: lab
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 35
+    steps:
+      - name: Continue exact stopped D2 without replay; protected new journal
+        shell: python.exe -I -B -S {0}
+        env:
+          PGHOST: ${{ secrets.GENERAL_LAB_PGHOST }}
+          PGPASSWORD: ${{ secrets.GENERAL_LAB_HOST_PASSWORD }}
+        run: |
+          from datetime import datetime,timezone
+          import hashlib,io,json,os,pathlib,re,subprocess,sys,tempfile,urllib.request,zipfile
+          FILES=["core/br_science_catalog44.py", "core/colony_content_resolver35.py", "core/colony_fontes44.py", "core/colony_fontes_result35.py", "core/colony_lifecycle_reconcile35.py", "core/colony_pair35.py", "core/colony_pipe35.py", "core/colony_postgres_broker.py", "core/colony_registry.py", "core/learning_authority35.py", "core/learning_journal35.py", "core/micelio_fontes_receipt_verify.py", "core/micelio_ledger.py", "core/p2_assessment35.py", "core/p2_capture35.py", "core/p2_channel_actor35.py", "core/p2_coordinator35.py", "core/p2_delivery35.py", "core/p2_delivery_actor35.py", "core/p2_journal35.py", "core/p2_retention35.py", "core/p2_retention_actor35.py", "core/p2_retention_carry_actor35.py", "core/p2_retention_carry_coordinator35.py", "core/p2_retention_carry_host35.py", "core/p2_retention_carry_journal35.py", "core/p2_retention_carry_storage35.py", "core/p2_retention_coordinator35.py", "core/p2_retention_inspect35.py", "core/p2_retention_journal35.py", "core/p2_retention_reconcile35.py", "core/p2_retention_rows35.py", "core/p2_retention_storage35.py", "core/p2_solver35.py", "core/p2_windows_acl35.py", "core/p2_windows_filesystem35.py", "core/p2_windows_store35.py", "core/ring9_actor_session.py", "core/ring9_host_readback.py", "core/ring9_host_session.py", "core/ring9_runtime.py", "docs/missoes/receipts/GENERAL-FONTES-MICELIO-20261224-C2.json", "docs/missoes/receipts/GENERAL-FONTES-MICELIO-20261224-C3.json", "docs/missoes/receipts/GENERAL-FONTES-MICELIO-20261224-C4.json", "docs/missoes/receipts/GENERAL-FONTES-MICELIO-20261224-C5.json", "docs/missoes/role_inventory35.json", "experimentos/general35/gen2_candidate/scripts/general35_expand_plan.py", "general_executor/agent_pair35.py", "general_executor/connectors_ambiental44.py", "general_executor/connectors_biblio44.py", "general_executor/connectors_educacao44.py", "general_executor/connectors_ibge44.py", "general_executor/connectors_legal44.py", "general_executor/fontes44/__init__.py", "general_executor/fontes44/deepseek.py", "general_executor/fontes44/lote.py", "general_executor/fontes44/servidor.py", "general_executor/public_get44.py", "general_executor/tools_registry44.py", "general_executor/worker35.py", "scripts/general35_p2_actor_cli.py", "scripts/general35_p2_cycle1_lab.py", "scripts/general35_p2_windows.py", "scripts/general35_pair_review.py", "scripts/general35_public_lab.py", "scripts/general35_public_task.py", "scripts/general35_resume_lab.py", "scripts/general35_retention_actor_cli.py", "scripts/general35_retention_carry_actor_cli.py", "scripts/general35_retention_carry_lab.py", "scripts/general35_retention_carry_windows.py", "scripts/general35_retention_lab.py", "scripts/general35_retention_windows.py", "scripts/general35_ring9_actor_cli.py", "scripts/general35_ring9_windows.py", "scripts/general35_session_lab.py"]
+          PIN="2ae064f23f4bde1a4e00f31e7adc6f7661bf423bea8771f28d9d97e3fe506807"
+          NOT_BEFORE=datetime(2026,12,27,1,26,42,tzinfo=timezone.utc)
+          EXPECTED={"RUNNER_NAME":"GENERAL-LAB-WINDOWS","GITHUB_ACTOR":"edmilsonalmeida-ai",
+                    "GITHUB_ACTOR_ID":"334182461","GITHUB_REF":"refs/heads/main",
+                    "GITHUB_EVENT_NAME":"workflow_dispatch","GITHUB_REPOSITORY":"edmilsonalmeida-ai/general-comandante",
+                    "GITHUB_REPOSITORY_ID":"1389293938","GITHUB_RUN_ATTEMPT":"1"}
+          STAGES=("ENVIRONMENT","ACTOR_INVENTORY","TLS","LEASE","BINDING","RECONCILE","CARRY_COORDINATE","CARRY_READBACK","CARRY_ORIGINAL_RECHECK","CARRY_ACTOR_RECHECK")
+          def check(ok):
+              if not ok:raise PermissionError("D2_STOP")
+          class Direct(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):raise PermissionError("D2_REDIRECT")
+          def validate(result):
+              fixed={"status":"P2_D2_CARRY_COMPOSITE_MATCH","generation":2,
+                     "sessions":9,"receipts":36,"messages":0,"acks":0,"memories":9,"retention_assessments":9,
+                     "carried_receipts":2,"newly_executed_receipts":34,"memory_backed_retention_proven":True,
+                     "unaided_recall_proven":False,"semantic_learning_proven":False,"plugins_proven":False,
+                     "global_homologation":False,"carry_admission_verified":True,"carried_opaque_legacy_unresolved":2,"all_opaque_legacy_unresolved":4,
+                     "original_unchanged":True,"historical_gen1_receipts":77,"baseline_gen2_receipts":231,
+                     "signer_process_channels_verified":9,"provider_calls":0,"paid_usd":0,"operational_go":False,
+                     "original_chain":"aadb8cb32cff5194ff7b1ee35d637dc89dcd69543a1a7e545470709c52c6c1a1",
+                     "original_file_sha256":"433fd6707e990467a4c8a91338afbff29708c9c516e3ece7df5c317c86683b23",
+                     "original_file_identity_sha256":"07d8a654ae8e31fac1d0e3daa9fa2826aa5cc9f67406076272eeac600397ee56"}
+              hashes=("receipt_set_digest","journal_chain_sha256","carried_receipt_set_sha256")
+              check(type(result) is dict and result.keys()==set(fixed)|set(hashes))
+              check(all(type(result[k]) is type(v) and result[k]==v for k,v in fixed.items()))
+              check(all(type(result[k]) is str and re.fullmatch("[a-f0-9]{64}",result[k]) for k in hashes))
+              return result
+          def parse(proc):
+              if proc.returncode!=0:
+                  for stage in STAGES:
+                      fixed=("D2_CARRY_STOP "+stage+" RECONCILE_READ_ONLY").encode("ascii")
+                      if proc.stdout in (fixed+b"\n",fixed+b"\r\n") and not proc.stderr:return None,stage
+                  return None,"CHILD_STOP"
+              check(not proc.stderr and 0<len(proc.stdout)<=2048)
+              def unique(pairs):
+                  out=dict(pairs);check(len(out)==len(pairs));return out
+              return validate(json.loads(proc.stdout,object_pairs_hook=unique)),None
+          def run():
+              check(sys.platform=="win32" and sys.flags.isolated and sys.flags.dont_write_bytecode and sys.flags.no_site)
+              check(all(os.environ.get(k)==v for k,v in EXPECTED.items()) and os.environ.get("RUNNER_DEBUG")!="1")
+              check(datetime.now(timezone.utc)>=NOT_BEFORE)
+              host=os.environ.pop("PGHOST");pw=os.environ.pop("PGPASSWORD");check(host and pw)
+              sha=os.environ["GITHUB_SHA"];runid=os.environ["GITHUB_RUN_ID"]
+              check(re.fullmatch("[0-9a-f]{40}",sha) and re.fullmatch("[1-9][0-9]{0,19}",runid))
+              python=pathlib.Path(os.environ["LOCALAPPDATA"])/"GENERAL"/"operador-venv"/"Scripts"/"python.exe"
+              check(python.is_file() and python.resolve(strict=True)==python)
+              url="https://codeload.github.com/edmilsonalmeida-ai/general-comandante/zip/"+sha
+              client=urllib.request.build_opener(urllib.request.ProxyHandler({}),Direct())
+              with client.open(url,timeout=35) as response:
+                  check(response.status==200 and response.geturl()==url)
+                  raw=response.read(8388609)
+              check(0<len(raw)<=8388608)
+              with zipfile.ZipFile(io.BytesIO(raw)) as bundle:
+                  check(len(bundle.infolist())<4000)
+                  names=["general-comandante-"+sha+"/"+p for p in FILES]
+                  check(all(bundle.getinfo(n).file_size<131072 and bundle.namelist().count(n)==1 for n in names))
+                  sources=[bundle.read(n) for n in names]
+              check(hashlib.sha256(b"".join(hashlib.sha256(b).digest() for b in sources)).hexdigest()==PIN)
+              with tempfile.TemporaryDirectory(prefix="general35-p2-carry-",dir=os.environ["RUNNER_TEMP"]) as temp:
+                  root=pathlib.Path(temp)
+                  for rel,b in zip(FILES,sources):
+                      out=root/rel;out.parent.mkdir(parents=True,exist_ok=True)
+                      with out.open("xb") as f:f.write(b)
+                  for package in ("core","general_executor","scripts"):
+                      (root/package/"__init__.py").touch(exist_ok=False)
+                  keep={"SYSTEMROOT","WINDIR","SYSTEMDRIVE","USERPROFILE","LOCALAPPDATA","TEMP","TMP","USERNAME","COMPUTERNAME"}
+                  env={k:v for k,v in os.environ.items() if k.upper() in keep}
+                  env.update(EXPECTED)
+                  env.update(GITHUB_SHA=sha,GITHUB_RUN_ID=runid,PGHOST=host,PGPASSWORD=pw,
+                             PATH=str(pathlib.Path(os.environ["SYSTEMROOT"])/"System32"))
+                  init="import sys;sys.path.insert(0,sys.argv[1]);from scripts.general35_retention_carry_lab import launch;sys.exit(launch())"
+                  proc=subprocess.run([str(python),"-I","-B","-c",init,temp],env=env,cwd=temp,timeout=1980,
+                                      stdin=subprocess.DEVNULL,capture_output=True,check=False)
+                  result,stop=parse(proc)
+                  if stop is not None:
+                      print("D2_CARRY_STOP "+stop+" RECONCILE_READ_ONLY",flush=True);return 1
+                  print(json.dumps({**result,"source_sha":sha,"source_package_sha256":PIN},
+                                   sort_keys=True,separators=(",",":")),flush=True)
+                  return 0
+          if __name__=="__main__":
+              try:sys.exit(run())
+              except Exception:sys.exit("D2_CARRY_BOOTSTRAP_STOP_RECONCILE_READ_ONLY")
