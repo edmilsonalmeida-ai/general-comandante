@@ -25,8 +25,8 @@ BOOT = (
     "root=pathlib.Path(sys.argv[1]); cand=pathlib.Path(sys.argv[2]);"
     "name=sys.argv[3];sys.path[:0]=[str(root),str(root/'tests'),str(cand/'tests')];"
     "import core,scripts;"
-    "core.__path__.insert(0,str(cand/'core'));"
-    "scripts.__path__.insert(0,str(cand/'scripts'));"
+    "core.__path__=[str(cand/'core')]+list(core.__path__);"
+    "scripts.__path__=[str(cand/'scripts')]+list(scripts.__path__);"
     "target=str(cand/'tests'/name);sys.argv=[target,'-v'];"
     "runpy.run_path(target,run_name='__main__')"
 )
