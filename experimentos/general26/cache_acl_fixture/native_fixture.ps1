@@ -44,14 +44,11 @@ $fixture=Join-Path $env:RUNNER_TEMP ('e26-disposable-acl-'+[Guid]::NewGuid().ToS
 Need (!(Test-Path -LiteralPath $fixture)) 'FIXTURE_COLLISION'
 [void](New-Item -ItemType Directory -Path $fixture)
 $root=Join-Path $fixture 'root';$child=Join-Path $root 'child'
-[void](New-Item -ItemType Directory -Path $root);[void](New-Item -ItemType Directory -Path $child)
-$nested=Join-Path $child 'nested';[void](New-Item -ItemType Directory -Path $nested)
-$sample=Join-Path $child 'sample.txt';[IO.File]::WriteAllText($sample,'synthetic')
+[void](New-Item -ItemType Directory -Path $root)
 function WriteFixture([byte[]]$bytes){Need ([E26FixtureNative]::SetFileSecurityW($root,4,$bytes)) 'NATIVE_DACL_WRITE_REFUSED'}
 try {
  $initial=Raw (Current $root)
  Need ($trusted -contains $initial.Owner.Value) 'FIXTURE_OWNER'
- $childOriginal=Current $child;$nestedOriginal=Current $nested;$fileOriginal=Current $sample
  # Keep actual current owner/group; force only synthetic root DACL. No inheritable grants.
  $prefix='O:'+$initial.Owner.Value+'G:'+$initial.Group.Value
  $grants='D:P(A;;FA;;;'+$me+')(A;;FA;;;SY)'
@@ -68,14 +65,25 @@ try {
  $zero=Bytes ([Security.AccessControl.RawSecurityDescriptor]::new($prefix+$grants+'(A;;0x00000002;;;BU)'))
  $removed=Raw (Plan $zero)
  Need ($removed.DiscretionaryAcl.Count -eq 2) 'ZERO_ACE_NOT_REMOVED'
- WriteFixture $baseline
- $before=Current $root;$childBefore=Current $child
- Need (EqualBytes $before $baseline) 'BASELINE_NOT_EXACT'
- Need ((EqualBytes $childBefore $childOriginal) -and (EqualBytes (Current $nested) $nestedOriginal) -and (EqualBytes (Current $sample) $fileOriginal)) 'BASELINE_CHILD_CHANGED'
+ # Seed only disposable root, BEFORE any descendant exists.
+ $sec=New-Object Security.AccessControl.DirectorySecurity
+ $sec.SetSecurityDescriptorBinaryForm($baseline,[Security.AccessControl.AccessControlSections]::Access)
+ Set-Acl -LiteralPath $root -AclObject $sec
+ $before=Current $root
+ $a=Raw $before;$b=Raw $baseline
+ Need ([int]$a.ControlFlags -eq 0x9004) 'BASELINE_CONTROL_UNSUPPORTED'
+ Need ($a.Owner.Value -ceq $b.Owner.Value -and $a.Group.Value -ceq $b.Group.Value -and $a.DiscretionaryAcl.Count -eq $b.DiscretionaryAcl.Count -and $a.DiscretionaryAcl.Revision -eq $b.DiscretionaryAcl.Revision) 'BASELINE_SHAPE'
+ function Signature($d){ $rows=@();foreach($ace in $d.DiscretionaryAcl){Need ($ace.GetType() -eq [Security.AccessControl.CommonAce] -and !$ace.IsCallback -and [int]$ace.AceType -eq 0 -and [int]$ace.AceFlags -eq 0) 'BASELINE_ACE';$rows+=($ace.SecurityIdentifier.Value+':'+(Mask $ace).ToString())};return ($rows|Sort-Object) -join '|'}
+ Need ((Signature $a) -ceq (Signature $b)) 'BASELINE_ACE_MISMATCH'
+ [void](New-Item -ItemType Directory -Path $child)
+ $nested=Join-Path $child 'nested';[void](New-Item -ItemType Directory -Path $nested)
+ $sample=Join-Path $child 'sample.txt';[IO.File]::WriteAllText($sample,'synthetic')
+ $childBefore=Current $child;$nestedOriginal=Current $nested;$fileOriginal=Current $sample
+ Need (EqualBytes (Current $root) $before) 'BASELINE_DRIFT'
  $after=Plan $before
  try {
   WriteFixture $after
-  Need (EqualBytes (Current $root) $after) 'DELTA_NOT_EXACT'
+  Need (EqualBytes (Bytes (Raw (Current $root))) (Bytes (Raw $after))) 'DELTA_NOT_EXACT'
   Need ((EqualBytes (Current $child) $childBefore) -and (EqualBytes (Current $nested) $nestedOriginal) -and (EqualBytes (Current $sample) $fileOriginal)) 'CHILD_CHANGED'
   throw 'FIXTURE_ROLLBACK'
  } catch {
