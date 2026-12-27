@@ -4,8 +4,40 @@ if ($env:GITHUB_EVENT_NAME -ne 'pull_request' -or $env:GITHUB_ACTIONS -ne 'true'
 Add-Type @'
 using System;using System.Runtime.InteropServices;
 public static class E26FixtureNative {
- [DllImport("advapi32.dll",CharSet=CharSet.Unicode,ExactSpelling=true,SetLastError=true)]
- [return:MarshalAs(UnmanagedType.Bool)] public static extern bool SetFileSecurityW(string path,uint info,byte[] sd);
+ [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true,SetLastError=true)] static extern IntPtr CreateFileW(string name,uint access,uint share,IntPtr sa,uint creation,uint flags,IntPtr template);
+ [DllImport("kernel32.dll",ExactSpelling=true,SetLastError=true)] [return:MarshalAs(UnmanagedType.Bool)] static extern bool CloseHandle(IntPtr h);
+ [StructLayout(LayoutKind.Sequential)] struct AttrTag { public uint Attributes; public uint ReparseTag; }
+ [DllImport("kernel32.dll",ExactSpelling=true,SetLastError=true)] [return:MarshalAs(UnmanagedType.Bool)] static extern bool GetFileInformationByHandleEx(IntPtr h,int cls,out AttrTag value,uint size);
+ [DllImport("advapi32.dll",ExactSpelling=true,SetLastError=true)] [return:MarshalAs(UnmanagedType.Bool)] static extern bool IsValidSecurityDescriptor(IntPtr sd);
+ [DllImport("advapi32.dll",ExactSpelling=true,SetLastError=true)] [return:MarshalAs(UnmanagedType.Bool)] static extern bool GetSecurityDescriptorControl(IntPtr sd,out ushort control,out uint revision);
+ [DllImport("advapi32.dll",ExactSpelling=true,SetLastError=true)] [return:MarshalAs(UnmanagedType.Bool)] static extern bool GetSecurityDescriptorDacl(IntPtr sd,[MarshalAs(UnmanagedType.Bool)] out bool present,out IntPtr dacl,[MarshalAs(UnmanagedType.Bool)] out bool defaulted);
+ [DllImport("advapi32.dll",ExactSpelling=true,SetLastError=true)] [return:MarshalAs(UnmanagedType.Bool)] static extern bool IsValidAcl(IntPtr acl);
+ [DllImport("advapi32.dll",ExactSpelling=true)] static extern uint SetSecurityInfo(IntPtr h,int type,uint info,IntPtr owner,IntPtr group,IntPtr dacl,IntPtr sacl);
+ [DllImport("advapi32.dll",ExactSpelling=true)] static extern uint GetSecurityInfo(IntPtr h,int type,uint info,IntPtr owner,IntPtr group,IntPtr dacl,IntPtr sacl,out IntPtr sd);
+ [DllImport("advapi32.dll",ExactSpelling=true)] static extern uint GetSecurityDescriptorLength(IntPtr sd);
+ [DllImport("kernel32.dll",ExactSpelling=true)] static extern IntPtr LocalFree(IntPtr p);
+ public static byte[] ReadHeld(IntPtr h) {
+  IntPtr sd; uint rc=GetSecurityInfo(h,1,7,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero,out sd);
+  if(rc!=0||sd==IntPtr.Zero){if(sd!=IntPtr.Zero)LocalFree(sd);throw new InvalidOperationException("FIXTURE_HELD_READ_REFUSED");}
+  try{uint n=GetSecurityDescriptorLength(sd);if(n<20||n>65536)throw new InvalidOperationException("FIXTURE_HELD_SD_SIZE");byte[] b=new byte[n];Marshal.Copy(sd,b,0,(int)n);return b;}finally{LocalFree(sd);}
+ }
+ public static IntPtr Hold(string path) {
+  IntPtr h=CreateFileW(path,0x02000000u,3u,IntPtr.Zero,3u,0x02200000u,IntPtr.Zero);
+  if(h==IntPtr.Zero||h==new IntPtr(-1)) throw new InvalidOperationException("FIXTURE_HOLD_REFUSED");
+  AttrTag a;
+  if(!GetFileInformationByHandleEx(h,9,out a,(uint)Marshal.SizeOf(typeof(AttrTag)))||(a.Attributes&0x10u)==0||(a.Attributes&0x400u)!=0||a.ReparseTag!=0){CloseHandle(h);throw new InvalidOperationException("FIXTURE_ROOT_TYPE");}
+  return h;
+ }
+ public static void Release(IntPtr h){if(!CloseHandle(h))throw new InvalidOperationException("FIXTURE_CLOSE_REFUSED");}
+ public static void WriteDacl(IntPtr h,byte[] bytes) {
+  if(h==IntPtr.Zero||h==new IntPtr(-1)||bytes==null||bytes.Length<20||bytes.Length>65536)throw new InvalidOperationException("FIXTURE_SD_INVALID");
+  GCHandle pin=GCHandle.Alloc(bytes,GCHandleType.Pinned);
+  try { IntPtr sd=pin.AddrOfPinnedObject(),acl; bool present,defaulted; ushort control; uint revision;
+   if(!IsValidSecurityDescriptor(sd)||!GetSecurityDescriptorControl(sd,out control,out revision)||revision!=1||(control!=0x9004&&control!=0x9404)||!GetSecurityDescriptorDacl(sd,out present,out acl,out defaulted)||!present||defaulted||acl==IntPtr.Zero||!IsValidAcl(acl)) throw new InvalidOperationException("FIXTURE_SD_INVALID");
+   uint rc=SetSecurityInfo(h,1,0x80000004u,IntPtr.Zero,IntPtr.Zero,acl,IntPtr.Zero);
+   if(rc!=0)throw new InvalidOperationException("FIXTURE_SET_SECURITY_REFUSED");
+  } finally {pin.Free();}
+ }
 }
 '@
 function Need($ok,[string]$code){if(!$ok){throw $code}}
@@ -45,7 +77,8 @@ Need (!(Test-Path -LiteralPath $fixture)) 'FIXTURE_COLLISION'
 [void](New-Item -ItemType Directory -Path $fixture)
 $root=Join-Path $fixture 'root';$child=Join-Path $root 'child'
 [void](New-Item -ItemType Directory -Path $root)
-function WriteFixture([byte[]]$bytes){Need ([E26FixtureNative]::SetFileSecurityW($root,4,$bytes)) 'NATIVE_DACL_WRITE_REFUSED'}
+$h=[IntPtr]::Zero
+function WriteFixture([byte[]]$bytes){[E26FixtureNative]::WriteDacl($h,$bytes)}
 try {
  $initial=Raw (Current $root)
  Need ($trusted -contains $initial.Owner.Value) 'FIXTURE_OWNER'
@@ -81,22 +114,32 @@ try {
  $sample=Join-Path $child 'sample.txt';[IO.File]::WriteAllText($sample,'synthetic')
  $childBefore=Current $child;$nestedOriginal=Current $nested;$fileOriginal=Current $sample
  Need (EqualBytes (Current $root) $before) 'BASELINE_DRIFT'
+ $h=[E26FixtureNative]::Hold($root)
+ $heldBefore=([E26FixtureNative]::ReadHeld($h))
+ Need (EqualBytes (Bytes (Raw $heldBefore)) (Bytes (Raw $before))) 'HELD_BASELINE_DRIFT'
+ $before=$heldBefore
  $after=Plan $before
  $afterRaw=Raw $after;$beforeRaw=Raw $before
  Need ([int]$afterRaw.ControlFlags -eq [int]$beforeRaw.ControlFlags) 'PLAN_CONTROL_CHANGED'
+ $stage='NATIVE_WRITE'
  try {
   WriteFixture $after
-  Need (EqualBytes (Bytes (Raw (Current $root))) (Bytes (Raw $after))) 'DELTA_NOT_EXACT'
+  $stage='DELTA'
+  Need (EqualBytes (Bytes (Raw ([E26FixtureNative]::ReadHeld($h)))) (Bytes (Raw $after))) 'DELTA_NOT_EXACT'
+  $stage='CHILD'
   Need ((EqualBytes (Current $child) $childBefore) -and (EqualBytes (Current $nested) $nestedOriginal) -and (EqualBytes (Current $sample) $fileOriginal)) 'CHILD_CHANGED'
+  $stage='EXPECTED_ROLLBACK'
   throw 'FIXTURE_ROLLBACK'
  } catch {
   $expected=$_.Exception.Message -ceq 'FIXTURE_ROLLBACK'
+  Write-Output ('E26_FIXTURE_PRE_ROLLBACK_STAGE='+$stage)
   WriteFixture $before
-  Need (EqualBytes (Current $root) $before) 'ROLLBACK_ROOT_MISMATCH'
+  Need (EqualBytes ([E26FixtureNative]::ReadHeld($h)) $before) 'ROLLBACK_ROOT_MISMATCH'
   Need ((EqualBytes (Current $child) $childBefore) -and (EqualBytes (Current $nested) $nestedOriginal) -and (EqualBytes (Current $sample) $fileOriginal)) 'ROLLBACK_CHILD_MISMATCH'
   Need $expected 'FIXTURE_POSTCHECK_FAILED'
  }
  'E26_FIXTURE_RESTRICTIVE_DELTA_ROLLBACK_CHILD_UNCHANGED negatives=4 removal=1'
 } finally {
+ if ($h -ne [IntPtr]::Zero) { [E26FixtureNative]::Release($h) }
  Remove-Item -LiteralPath $fixture -Recurse -Force -ErrorAction SilentlyContinue
 }
