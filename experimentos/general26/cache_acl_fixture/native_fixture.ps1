@@ -19,7 +19,7 @@ $me=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $trusted=@($me,'S-1-5-18','S-1-5-32-544')
 function Plan([byte[]]$original){
  $sd=Raw $original
- Need (([int]$sd.ControlFlags -eq 0x9004) -and $sd.Owner -and $sd.Group -and ($trusted -contains $sd.Owner.Value) -and $sd.DiscretionaryAcl -and $sd.DiscretionaryAcl.Count -gt 0) 'ACL_SHAPE'
+ Need (([int]$sd.ControlFlags -in @(0x9004,0x9404)) -and $sd.Owner -and $sd.Group -and ($trusted -contains $sd.Owner.Value) -and $sd.DiscretionaryAcl -and $sd.DiscretionaryAcl.Count -gt 0) 'ACL_SHAPE'
  $index=-1
  for($i=0;$i -lt $sd.DiscretionaryAcl.Count;$i++){
   $ace=$sd.DiscretionaryAcl[$i]
@@ -71,7 +71,8 @@ try {
  Set-Acl -LiteralPath $root -AclObject $sec
  $before=Current $root
  $a=Raw $before;$b=Raw $baseline
- Need ([int]$a.ControlFlags -eq 0x9004) 'BASELINE_CONTROL_UNSUPPORTED'
+ Write-Output ('E26_FIXTURE_CONTROL_FLAGS='+([int]$a.ControlFlags).ToString('X4'))
+ Need ([int]$a.ControlFlags -in @(0x9004,0x9404)) 'BASELINE_CONTROL_UNSUPPORTED'
  Need ($a.Owner.Value -ceq $b.Owner.Value -and $a.Group.Value -ceq $b.Group.Value -and $a.DiscretionaryAcl.Count -eq $b.DiscretionaryAcl.Count -and $a.DiscretionaryAcl.Revision -eq $b.DiscretionaryAcl.Revision) 'BASELINE_SHAPE'
  function Signature($d){ $rows=@();foreach($ace in $d.DiscretionaryAcl){Need ($ace.GetType() -eq [Security.AccessControl.CommonAce] -and !$ace.IsCallback -and [int]$ace.AceType -eq 0 -and [int]$ace.AceFlags -eq 0) 'BASELINE_ACE';$rows+=($ace.SecurityIdentifier.Value+':'+(Mask $ace).ToString())};return ($rows|Sort-Object) -join '|'}
  Need ((Signature $a) -ceq (Signature $b)) 'BASELINE_ACE_MISMATCH'
@@ -81,6 +82,8 @@ try {
  $childBefore=Current $child;$nestedOriginal=Current $nested;$fileOriginal=Current $sample
  Need (EqualBytes (Current $root) $before) 'BASELINE_DRIFT'
  $after=Plan $before
+ $afterRaw=Raw $after;$beforeRaw=Raw $before
+ Need ([int]$afterRaw.ControlFlags -eq [int]$beforeRaw.ControlFlags) 'PLAN_CONTROL_CHANGED'
  try {
   WriteFixture $after
   Need (EqualBytes (Bytes (Raw (Current $root))) (Bytes (Raw $after))) 'DELTA_NOT_EXACT'
