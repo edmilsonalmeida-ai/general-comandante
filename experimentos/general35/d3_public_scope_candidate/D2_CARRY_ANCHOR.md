@@ -38,3 +38,30 @@ validation now denies malformed values. The receipt object alone never attests
 native protected host provenance; only a successful exact protected entrypoint
 and independently verified run log can support it. Obtain receipt inside
 completed_scope; publish only after a clean context exit and no lease loss.
+
+## Protected launcher example (inactive)
+
+Only the .example is prepared, never installed as a GitHub workflow. Separate
+explicit review, exact source commit and protected manual run would be needed
+to activate the fixed expected workflow path. Reproduce all 78 pins from the
+exact prior 76-file D2 package plus the two new source files; prior package
+2ae064f23f4bde1a4e00f31e7adc6f7661bf423bea8771f28d9d97e3fe506807
+matched byte-for-byte locally. New source package aggregate:
+7898b8d2db4651c735295add6061d784dcdf10d4b03f5770e3b5373802f96e6b.
+Use source path overrides in the supplied JSON to map the inactive repository
+candidate paths to canonical paths in the temporary execution package.
+Independently compare each file against intended main commit before any
+activation. The workflow example and tests are not included in the fetched
+execution package; independently pin their exact commit as well.
+
+Existing historical actor CLI scripts are only read and checked on the existing
+nine WSL identities through the pinned temporary package and read-only inventory
+mode. No actor installation, new grant or identity required. Broker binding is
+provided an always-refusing connect callback; actual SQL uses the previously
+authorized restricted TLS host connection solely for readback and advisory
+lease acquire/release. Obtain the receipt while original handles are held,
+then context exit independently rechecks files/PG; release the advisory lock
+and verify it is absent; close the connection; only then allow sanitized JSON.
+Any error returns a fixed STOP. No provider or actual D3 session or approval
+occurs. This is one prospective read-only prerequisite, not D3 admission
+authorization.
