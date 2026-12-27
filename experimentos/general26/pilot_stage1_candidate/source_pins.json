@@ -1,0 +1,19 @@
+{
+  "core/p2_windows_acl35.py": "c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f",
+  "core/p2_windows_filesystem35.py": "9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25",
+  "core/p2_windows_store35.py": "a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4",
+  "experimentos/general26/pilot_credit_candidate/core/e26_pilot_credit.py": "3ec486c9ccbc13d5a69ffb4340bf0573a99025b432c473d311f63ea33e6791e2",
+  "experimentos/general26/pilot_stage1_candidate/core/pilot8_authority.py": "18f0efdbaed8ad784d89f9c12987ec12c16a86d1fe07f0989e85a9cc7e0be996",
+  "experimentos/general26/pilot_stage1_candidate/core/pilot8_history.py": "8377f00b78a5a3913c0adfd970eea255bee3395f3ab0f5a4095d96df6c19445b",
+  "experimentos/general26/pilot_stage1_candidate/core/pilot8_native.py": "d75da3868652308520d20704596585022813171bb450fe44215bdf10d89991c5",
+  "experimentos/general26/pilot_stage1_candidate/core/pilot8_windows_store.py": "f3d2cafe56063f4ee7989d741a8c6c672eb3ef961fabc465fb1c2814da9eb123",
+  "experimentos/general26/pilot_stage1_candidate/wires/A07_T2.json": "0a6712f0c4f970725c7f49b6f8615eb864bae1868e011ec1f6e36883d7fba160",
+  "experimentos/general26/pilot_stage1_candidate/wires/C06_T2.json": "5f089f6629df9a8d452df371c37bee33694f63fa56d374da3ceb9b9b28a6d845",
+  "experimentos/general26/pilot_stage1_candidate/wires/D04_T2.json": "207076326ce52fea7a3a3f62c7c5faa26b85040ca145b675ba1ef953b9bd6f1e",
+  "experimentos/general26/pilot_stage1_candidate/wires/E08_T2.json": "e579e13be4fdd1f819b94decfc327e2f557d0c272ebb3144caf3183149a16f7d",
+  "experimentos/general26/pilot_stage1_candidate/wires/M05_T2.json": "b9ab862d6f839acd9901264bfdc0edc81605aaf4603f0c079405e07939421e5a",
+  "experimentos/general26/pilot_stage1_candidate/wires/P03_T2.json": "fca6308d19e77364fcf11ef51117d836af4b241d0e27c492f1fc86cadc535786",
+  "experimentos/general26/pilot_stage1_candidate/wires/R01_T2.json": "2c0539b2d5e33fa75a81fcd410d08a6d2cfc603abf16f34e289d4c0551cc6085",
+  "experimentos/general26/pilot_stage1_candidate/wires/S02_T2.json": "89e977987ac56ed74966a037243ebade4d9714e057b69df79e2e9bcffccb5e43",
+  "general_executor/legacy_receipts26.py": "c19392cb5bac998b51a93737b502067030e32517372a3ed9b7bb68c0abbf16b7"
+}
