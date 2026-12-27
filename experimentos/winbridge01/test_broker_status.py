@@ -15,12 +15,12 @@ import test_broker35_authenticated as auth
 class ProjectionTests(unittest.TestCase):
     def test_projection_denies_mismatch(self):
         job = request("g26-status", "independent_canary")
-        row = (job["id"], job["request_digest"], job["operation"], "queued", 0, None)
+        row = (job["id"], job["request_digest"], job["operation"], "queued", 0, None, None)
         self.assertEqual(project(job, row)["state"], "queued")
-        for bad in (None, row[:5], ("other", *row[1:]),
-                    (*row[:4], True, None), (*row[:4], 1, None),
-                    (*row[:3], "complete", 1, None),
-                    (*row[:3], "queued", 0, "0"*64)):
+        for bad in (None, row[:6], ("other", *row[1:]),
+                    (*row[:4], True, None, None), (*row[:4], 1, None, None),
+                    (*row[:3], "complete", 1, None, "lab-worker"),
+                    (*row[:3], "queued", 0, "0"*64, None), (*row[:3], "complete", 1, "0"*64, None)):
             with self.subTest(bad=bad), self.assertRaises(PermissionError):
                 project(job, bad)
 
@@ -43,7 +43,7 @@ class NativeStatus(native.PostgreSQLTests):
         # Fixture-only role and privileges on the disposable socket/database.
         admin.execute("CREATE ROLE general_winbridge_reader LOGIN")
         admin.execute("GRANT USAGE ON SCHEMA general_lab_queue TO general_winbridge_reader")
-        admin.execute("GRANT SELECT(id,request_digest,operation,state,fence,receipt_digest) "
+        admin.execute("GRANT SELECT(id,request_digest,operation,state,fence,receipt_digest,worker) "
                       "ON general_lab_queue.job TO general_winbridge_reader")
         admin.execute("INSERT INTO general_colony35.broker_epoch VALUES (1,%s,%s)",
                       (verifier.epoch, broker.seal))
@@ -139,9 +139,14 @@ class NativeStatus(native.PostgreSQLTests):
                                      "PINNED_SIGNATURE_AND_QUEUE_DIGEST_MATCH")
                     self.assertEqual(data["snapshot"]["receipt_digest"],
                                      receipt_digest(signed_receipts[j["id"]]))
+                    self.assertEqual(data["snapshot"]["worker"], worker)
                     self.assertFalse(data["windows_execution_proven"])
                     self.assertFalse(data["dispatched"])
                     if negatives:
+                        # A valid signature and correct digest are insufficient if the persisted worker differs.
+                        with self.assertRaises(PermissionError):
+                            pins[j["id"]].verify(j, signed_receipts[j["id"]],
+                                dict(data["snapshot"], worker="lab-other"))
                         replay = await client.call_tool(NAME, args)
                         self.assertTrue(replay.isError)
                         other = await client.call_tool(NAME, make_args(j, "other"+str(i), "micelio"))
@@ -163,7 +168,7 @@ class NativeStatus(native.PostgreSQLTests):
         self.assertEqual(admin.execute("SELECT count(*) FROM general_lab_queue.job "
                                       "WHERE id IN ('g26-mcp-d3','g26-mcp-independent') "
                                       "AND state='complete' AND fence=1").fetchone()[0], 2)
-        print("WINBRIDGE_AUTH_MCP_RECEIPT_PASS cases=2 reconnect=1 negatives=8 windows=false")
+        print("WINBRIDGE_AUTH_MCP_RECEIPT_PASS cases=2 reconnect=1 negatives=10 windows=false")
 
 
 if __name__ == "__main__":
