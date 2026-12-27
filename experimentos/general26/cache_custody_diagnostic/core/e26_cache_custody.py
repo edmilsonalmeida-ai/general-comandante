@@ -23,6 +23,21 @@ def req(ok,code):
 def same_literal(value,wanted):
     return (type(value) is str and 0<len(value)<=1024 and
         ntpath.normpath(value)==value and ntpath.normcase(value)==ntpath.normcase(str(wanted)))
+def ancestor_opts(path):
+    """Profile private tree uses ANCESTOR_LOCAL; fixed runner install does not.
+    Install paths under ROOT keep ANCESTOR_PARENT/ROOT (OS_OWNER trusted, no write for strangers).
+    Does not relax masks: untrusted still limited to ANCESTOR_READ (+0x04 on non-local).
+    """
+    p=Path(path); root=Path(p.anchor)
+    if p==root:return dict(root=True,local=False)
+    install=Path(ROOT)
+    try:
+        under=p==install or p.is_relative_to(install)
+    except (ValueError,OSError):
+        under=False
+    if under:return dict(root=False,local=False)
+    return dict(root=False,local=True)
+
 def cache_pin(env):
     return all((same_literal(env.get(k),v) if k not in ("RUNNER_NAME","RUNNER_OS")
                 else env.get(k)==v) for k,v in EXPECTED.items())
@@ -54,46 +69,37 @@ def pending_clear(raw):
 
 def flags():
     return dict(cache_root_pin=False,config_fixed_path=False,legacy_no_post_cutoff_exposure=False,
-        no_pending=False,canonical_3_5_957=False,pilot_absent=False,pilot_present_needs_reconcile=False,
-        stable_custody=False,provider_billing_reconciled=False,writes=0,provider_calls=0,credential_accessed=False,dispatch_authorized=False)
+        no_pending=False,canonical_3_5_957=False,pilot_absent=False,stable_custody=False,
+        writes=0,provider_calls=0,credential_accessed=False,dispatch_authorized=False,
+        provider_billing_reconciled=False,pilot_present_needs_reconcile=False)
 
-def read_chunks(api,h,maximum):
-    c,w=api.c,api.w
-    kernel=c.WinDLL("kernel32",use_last_error=True,winmode=0x800)
-    fn=kernel.ReadFile
-    fn.argtypes=[w.HANDLE,c.c_void_p,w.DWORD,c.POINTER(w.DWORD),c.c_void_p]
-    fn.restype=w.BOOL
-    parts=[];total=0
-    while True:
-        size=min(65536,maximum+1-total)
-        req(size>0,"FILE_SIZE")
-        buffer=c.create_string_buffer(size);count=w.DWORD()
-        req(fn(h,buffer,size,c.byref(count),None) and 0<=count.value<=size,"READ_REFUSED")
-        if count.value==0:break
-        total+=count.value;req(total<=maximum,"FILE_SIZE")
-        parts.append(buffer.raw[:count.value])
-    return b"".join(parts)
-
-def bounded_locked_read(api,path,expected,volume,sid,maximum,empty=False,*,reader=read_chunks):
-    # OPEN_EXISTING, only read access; deny write/delete sharing during read.
-    h=api.open(str(path),0x80020000,1,None,3,0x00200080,None)
+def bounded_locked_read(api,path,expected,volume,sid,maximum,empty=False):
+    import ctypes as c
+    h=api.open_existing(path,0x80000000|0x20000,0x00000001)
     req(h not in (None,api.invalid),"READ_HANDLE_REFUSED")
     try:
         before=api.metadata(h)
         req(fs.metadata(before,directory=False,volume=volume)==expected,"OPEN_IDENTITY")
-        old.ancestor(api.read_acl(h),sid,local=True)
+        old.ancestor(api.read_acl(h),sid,**ancestor_opts(path))
         size=before["size"];req((0 if empty else 1)<=size<=maximum,"FILE_SIZE")
-        raw=reader(api,h,maximum)
+        raw=b"";total=0;fn=api.kernel.ReadFile
+        while total<size:
+            buffer=(c.c_char*(min(65536,size-total)))()
+            count=c.c_ulong()
+            req(size>0,"FILE_SIZE")
+            req(fn(h,buffer,size if size-total>65536 else size-total,c.byref(count),None) and 0<=count.value<=size,"READ_REFUSED")
+            if count.value==0:break
+            raw+=bytes(buffer[:count.value])
+            total+=count.value;req(total<=maximum,"FILE_SIZE")
         after=api.metadata(h)
         req(type(raw) is bytes and len(raw)==size and before==after
             and fs.metadata(after,directory=False,volume=volume)==expected,"FILE_CHANGED")
-        old.ancestor(api.read_acl(h),sid,local=True)
+        old.ancestor(api.read_acl(h),sid,**ancestor_opts(path))
         return raw
     finally:req(api.close(h),"READ_HANDLE_CLOSE")
 
 def custody(scope,env,out,mark=lambda stage:None):
     api=scope.api;local=scope.local
-    # Only one predetermined candidate, never open an environment/config-selected path.
     req(cache_pin(env),"CACHE_ROOT_UNVERIFIED")
     out["cache_root_pin"]=True
     import msvcrt
@@ -107,7 +113,7 @@ def custody(scope,env,out,mark=lambda stage:None):
             meta=api.metadata(h)
             if directory is None:directory=bool(meta["attributes"]&0x10)
             ident=fs.metadata(meta,directory=directory,volume=scope.volume)
-            old.ancestor(api.read_acl(h),scope.sid,root=path==Path(path.anchor),local=path!=Path(path.anchor))
+            old.ancestor(api.read_acl(h),scope.sid,**ancestor_opts(path))
             pins[path]=(ident,h,directory);return h
         def check():
             scope.check()
@@ -115,7 +121,7 @@ def custody(scope,env,out,mark=lambda stage:None):
                 req(fs.metadata(api.metadata(h),directory=d,volume=scope.volume)==ident,"IDENTITY_CHANGED")
                 with api.hold(p,"PATH") as fresh:
                     req(fs.metadata(api.metadata(fresh),directory=d,volume=scope.volume)==ident,"IDENTITY_CHANGED")
-                    old.ancestor(api.read_acl(fresh),scope.sid,root=p==Path(p.anchor),local=p!=Path(p.anchor))
+                    old.ancestor(api.read_acl(fresh),scope.sid,**ancestor_opts(p))
         def read(path,maximum,empty=False):
             hold(path,False)
             return bounded_locked_read(api,path,pins[path][0],scope.volume,scope.sid,maximum,empty)
@@ -143,7 +149,6 @@ def custody(scope,env,out,mark=lambda stage:None):
             req(len(parents)==5,"CACHE_ROOT_UNVERIFIED")
             for stage,p in zip(("CACHE_ROOT","CACHE_RUNNER","CACHE_WORK","CACHE_TOOL","CACHE_LEGACY_DIR"),parents):
                 mark(stage);hold(p,True)
-            # Fixed installed runner launcher: metadata only, never read or execute.
             mark("RUNNER_LAUNCHER");hold(Path(ROOT/"run.cmd"),False)
             mark("LEGACY_FILE");hold(target,False)
             mark("INITIAL_RECHECK");check()
@@ -198,7 +203,6 @@ def custody(scope,env,out,mark=lambda stage:None):
 STAGES=frozenset("PLATFORM PARENT_SCOPE PARENT_SCOPE_EXIT PILOT_PRESENCE PROFILE_GENERAL PROFILE_CANON LOCK_METADATA LOCK_OPEN LOCK_ID LOCK_ACQUIRE CONFIG_READ CACHE_ROOT CACHE_RUNNER CACHE_WORK CACHE_TOOL CACHE_LEGACY_DIR RUNNER_LAUNCHER LEGACY_FILE INITIAL_RECHECK CACHE_RESOLVE LEGACY_READ MISSION_INVENTORY MISSION_CHILD MISSION_MARKER CANON_FILE CANON_SIDECARS CANON_CONNECT CANON_AUDIT FINAL_RECHECK FINAL_INVENTORY FINAL_CONTENT FINAL_SIDECARS FINAL_PILOT FINAL_DB_CLOSE FINAL_SCOPE NONE".split())
 AUTHORITY_CODES=frozenset("LOCK_ID BASE_JOURNAL BASE_SCHEMA BASE_CAP BASE_COUNTS BASE_SIZE BASE_CHANGED".split())
 OS_CODES={2:"OS_FILE_NOT_FOUND",3:"OS_PATH_NOT_FOUND",5:"OS_ACCESS_DENIED",32:"OS_SHARING_VIOLATION",33:"OS_LOCK_VIOLATION",87:"OS_INVALID_PARAMETER",1314:"OS_PRIVILEGE_NOT_HELD"}
-NATIVE_REASONS=frozenset({"STORE_"+v for v in old.STOPS}|set(fs.REASONS)|set(AUTHORITY_CODES)|set(OS_CODES.values())|{"AUTHORITY_REFUSED","SQLITE_OPERATIONAL","SQLITE_DATABASE","OS_REFUSED","UNCLASSIFIED","NONE"})
 def diagnostic(exc):
     if type(exc) is old.StoreStop:return "STORE_"+old.reason(exc)
     if type(exc) in (fs.FsStop,fs.acl.AclStop):return fs.diagnostic_reason(exc)
@@ -227,7 +231,6 @@ def run():
         req(out["stable_custody"],"CUSTODY_UNVERIFIED")
         return {"status":"CACHE_CUSTODY_READ_ONLY_MATCH","reason":"NONE","failed_stage":"NONE","native_reason":"NONE",**out}
     except Exception as exc:
-        # Only our fixed enum is public; never output native error arguments.
         allowed={"CACHE_ROOT_UNVERIFIED","NATIVE_REQUIRED","IDENTITY_CHANGED","OPEN_IDENTITY",
             "FILE_SIZE","FILE_CHANGED","READ_REFUSED","READ_HANDLE_REFUSED","READ_HANDLE_CLOSE",
             "PRESENT_NEEDS_RECONCILE","LOCK_EMPTY","CONFIG_PATH_UNVERIFIED","CACHE_RESOLUTION_UNVERIFIED",
