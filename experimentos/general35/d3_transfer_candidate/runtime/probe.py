@@ -255,6 +255,38 @@ DIAGNOSTIC_ARGS = [*FIRST_ARGS,'--verbose-prompt','--no-log-prefix',
                    '--no-log-timestamps','--log-colors','off']
 
 
+# New development pair only; capacities/values not in the historical probes.
+# The sealed held-out set is separate, never read or imported by this script.
+SAMPLER_CONTROLS = (
+    (517, 47, ['A unidade de medida informada é pessoas.',
+               'O ano de referência é 2017.',
+               'O recorte territorial é o país inteiro.',
+               'O indicador informado é população residente.'],
+     ('sustentada','periodo','territorio','sustentada')),
+    (519, 47, ['A unidade de medida informada é pessoas.',
+               'O ano de referência é 2017.',
+               'O recorte territorial é o país inteiro.',
+               'O indicador informado é número de veículos.'],
+     ('sustentada','periodo','territorio','variavel')),
+)
+SAMPLER_VARIANTS = ('sampler_seed42','sampler_seed73')
+SAMPLER_SEEDS = dict(zip(SAMPLER_VARIANTS,('42','73')))
+
+
+def sampler_input(case,name,variant):
+    require(name=='q3' and variant in SAMPLER_VARIANTS and case in SAMPLER_CONTROLS)
+    require(variant in SAMPLER_SEEDS)
+    raw=prose_first(case)
+    require(raw.endswith('<|im_start|>assistant\n'))
+    args=DIAGNOSTIC_ARGS.copy()
+    require(args.count('--temp')==1 and args.count('--seed')==1
+            and all(x not in args for x in ('--top-p','--top-k','--min-p')))
+    args[args.index('--temp')+1]='0.7'
+    args[args.index('--seed')+1]=SAMPLER_SEEDS[variant]
+    args.extend(('--top-p','0.8','--top-k','20','--min-p','0'))
+    return raw+NONTHINK,args
+
+
 def diagnostic_input(case,name,variant):
     require(name=='q3' and variant in TEMPLATE_VARIANTS and case in TEMPLATE_CONTROLS)
     raw = prose_first(case)
@@ -292,8 +324,10 @@ def command(model, identifier, question, args=None):
 
 
 def run_case(identifier, model, name, number, case, variant):
-    require(variant in ('development','holdout',*TEMPLATE_VARIANTS))
-    question,args = (diagnostic_input(case,name,variant) if variant in TEMPLATE_VARIANTS else (prose_first(case),FIRST_ARGS))
+    require(variant in ('development','holdout',*TEMPLATE_VARIANTS,*SAMPLER_VARIANTS))
+    question,args = (sampler_input(case,name,variant) if variant in SAMPLER_VARIANTS else
+                     diagnostic_input(case,name,variant) if variant in TEMPLATE_VARIANTS else
+                     (prose_first(case),FIRST_ARGS))
     cid = checked(command(model,identifier,question,args)).decode().strip()
     require(re.fullmatch('[0-9a-f]{64}',cid))
     peak = 0
@@ -324,7 +358,7 @@ def run_case(identifier, model, name, number, case, variant):
                       exit_code=code,oom=status['OOMKilled'],stdout_bytes=len(raw),
                       prompt_sha256=sha256(question.encode()).hexdigest(),
                       stdout_sha256=sha256(raw).hexdigest(),valid_json_contract=False)
-        if variant in TEMPLATE_VARIANTS and not code and not status['ExitCode'] and not status['OOMKilled']:
+        if variant in (*TEMPLATE_VARIANTS,*SAMPLER_VARIANTS) and not code and not status['ExitCode'] and not status['OOMKilled']:
             try:
                 count,token_pin=prompt_tokens(diagnostic)
             except PromptEvidenceError as err:
@@ -365,6 +399,19 @@ def summary(rows,variant):
                 operational_go=False,semantic_learning_proven=False,approved_for_actors=False)
 
 
+def development_gate(rows,variant):
+    result=summary(rows,variant)
+    require(all(x.get('prompt_token_verified') is True for x in rows))
+    require(len(rows)==2 and len({x['prompt_token_sha256'] for x in rows})==2)
+    repeated=rows[0]['stdout_sha256']==rows[1]['stdout_sha256']
+    # For each fixed seed, all intended responses remain the denominator.
+    # This is a small development filter, never a held-out or actor qualification.
+    passed=(result['schema_valid']==2 and result['concepts']>=6 and
+            result['arithmetic']>=1 and not repeated)
+    return dict(**result,repeated_output=repeated,development_gate_pass=passed,
+                holdout_evaluated=False)
+
+
 def main():
     stage = 'HOSTED_ONLY'
     try:
@@ -389,17 +436,24 @@ def main():
                     download(url,pin,model,size,True)
                     model.chmod(0o444)
                     print(pack(dict(model=name,model_sha256=pin,model_bytes=size,exe_sha256=exe,
-                                    runtime_files_sha256=root,options_sha256=sha256(pack(DIAGNOSTIC_ARGS)).hexdigest(),
+                                    runtime_files_sha256=root,options_sha256={v:sha256(pack(sampler_input(SAMPLER_CONTROLS[0],name,v)[1])).hexdigest() for v in SAMPLER_VARIANTS},
                                     memory_cap_mib=CAP)).decode(),flush=True)
                     stage = 'INFERENCE'
                     baseline_pins=None
-                    for variant in TEMPLATE_VARIANTS:
-                        rows=[run_case(identifier,model,name,n,case,variant) for n,case in enumerate(TEMPLATE_CONTROLS,1)]
+                    gate_results=[]
+                    for variant in SAMPLER_VARIANTS:
+                        rows=[run_case(identifier,model,name,n,case,variant) for n,case in enumerate(SAMPLER_CONTROLS,1)]
                         pins=tuple(x['prompt_token_sha256'] for x in rows)
                         require(len(set(pins))==2)
                         if baseline_pins is None:baseline_pins=pins
-                        else:require(all(a!=b for a,b in zip(baseline_pins,pins)))
-                        print(pack(dict(model=name,**summary(rows,variant),repeated_output=rows[0]['stdout_sha256']==rows[1]['stdout_sha256'],diagnostic_only=True)).decode(),flush=True)
+                        else:require(baseline_pins==pins)  # identical token inputs across seeds
+                        outcome=development_gate(rows,variant)
+                        gate_results.append(outcome['development_gate_pass'])
+                        print(pack(dict(model=name,**outcome,diagnostic_only=True)).decode(),flush=True)
+                    print(pack(dict(status='CPU_DEVELOPMENT_SCREEN_ONLY',model=name,
+                                    development_gate_pass=all(gate_results),attempts=4,
+                                    holdout_evaluated=False,approved_for_actors=False,
+                                    paid_usd=0,provider_calls=0,operational_go=False)).decode(),flush=True)
                     model.unlink()
             finally:
                 checked(['docker','image','rm',identifier])
