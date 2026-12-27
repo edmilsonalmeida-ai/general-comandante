@@ -1,6 +1,6 @@
 # GENERAL LAB · #35 · D3 · Aplicação individual
 
-**Situação** — Candidato para revisão e testes isolados. A execução no host está desativada. A análise não autoriza mudança operacional, chamada a provedor, plugin, acesso escolar ou homologação.
+**Situação** — A avaliação individual permanece desativada. O único fluxo nativo desta etapa é o inventário manual de recursos, aprovado pelo titular em 27/12/2026. A análise não autoriza mudança operacional, chamada a provedor, plugin, acesso escolar ou homologação.
 
 ## O que a avaliação mede
 
@@ -38,9 +38,9 @@ Publicar, após revisão, apenas totais dos oito destinatários. Relatar Micéli
 
 ## Limites técnicos e reprodução
 
-- O arquivo de inventário em `experimentos/general35/d3_transfer_candidate/` é um exemplo inativo. O trecho Linux mede arquitetura, CPU, carga, memória, limite visível do grupo de controle, espaço e presença em caminhos fixos. Uma ausência nesses caminhos é inconclusiva. O valor -1 indica limite indisponível ou não definido. A inspeção pode iniciar a distribuição WSL. Não instala nem executa o motor ou o modelo.
+- O arquivo `.github/workflows/general35-p2-d3-resources-lab.yml` reproduz o exemplo revisado em `experimentos/general35/d3_transfer_candidate/`. O disparo exige o titular, a branch principal e a aprovação do ambiente LAB. Não há entradas livres, checkout ou segredos. O trecho Linux mede arquitetura, CPU, carga, memória, limite visível do grupo de controle, espaço e presença em caminhos fixos. Uma ausência nesses caminhos é inconclusiva. O valor -1 indica limite indisponível ou não definido. A inspeção pode iniciar a distribuição WSL. Não instala nem executa o motor ou o modelo.
 - Para execução real ainda são necessários inventário autorizado, validação do ambiente de inferência sem rede, processo de monitoramento protegido, vínculo dos signatários, diário durável com exclusão entre reinícios, adaptadores nativos de sessão e revisão autenticada independente. Os objetos injetados pelos testes são descartáveis. As chaves, conteúdos, registros e gabaritos de um eventual lote ficam privados.
-- A proposta não ativa fluxos do GitHub Actions. A integração e a inspeção no Windows precisam de revisão e autorização próprias. O item 7 segue em separado.
+- A autorização desta integração cobre uma inspeção manual de recursos. O retorno esperado é `D3_RESOURCES_ONLY`. Um resultado ausente ou inconclusivo exige análise antes de nova ação. O inventário não libera sessões D3. O item 7 segue em separado.
 
 Na raiz do repositório, execute apenas a suíte isolada com o comando abaixo.
 

@@ -1,4 +1,4 @@
-"""Isolated tests of the inactive inventory template. Never launch WSL."""
+"""Offline contract for the owner-gated, read-only inventory. Never launch WSL."""
 import json
 from pathlib import Path
 import subprocess
@@ -18,6 +18,12 @@ class ResourceTests(unittest.TestCase):
         cls.source = textwrap.dedent(cls.template.split('run: |\n', 1)[1])
         cls.module = {'__name__': 'inactive_lab_test'}
         exec(compile(cls.source, 'inventory.example', 'exec'), cls.module)
+
+    def test_workflow_matches_reviewed_template(self):
+        active = Path(__file__).resolve().parents[1] / '.github/workflows/general35-p2-d3-resources-lab.yml'
+        self.assertEqual(active.read_bytes(), EXAMPLE.read_bytes())
+        self.assertEqual(self.template.count('run: |'), 1)
+        self.assertIn('on:\n  workflow_dispatch:\npermissions: {}', self.template)
 
     def test_static_admission_and_no_side_effects(self):
         for text in ('permissions: {}', 'environment: lab', 'workflow_dispatch:',
