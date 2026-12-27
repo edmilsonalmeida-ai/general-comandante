@@ -1,0 +1,8 @@
+{
+  "core/p2_windows_acl35.py": "c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f",
+  "core/p2_windows_filesystem35.py": "9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25",
+  "core/p2_windows_store35.py": "a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4",
+  "experimentos/general26/pilot_stage1_candidate/core/e26_pilot_history_probe.py": "a31aef4f1ed88ba4b90ecefe8b1de8143d57e751a0711e6594fde6169f1ad235",
+  "experimentos/general26/pilot_stage1_candidate/core/pilot8_authority.py": "18f0efdbaed8ad784d89f9c12987ec12c16a86d1fe07f0989e85a9cc7e0be996",
+  "experimentos/general26/pilot_stage1_candidate/core/pilot8_windows_store.py": "f3d2cafe56063f4ee7989d741a8c6c672eb3ef961fabc465fb1c2814da9eb123"
+}
