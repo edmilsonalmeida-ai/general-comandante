@@ -16,10 +16,10 @@ import urllib.request
 # https://github.com/ggml-org/llama.cpp/attestations/87479986
 BUILD_URL = 'https://github.com/ggml-org/llama.cpp/releases/download/b13733/llama-b13733-bin-ubuntu-x64.tar.gz'
 BUILD_SHA = 'c802158d8e14a35c5ea9283627ffef40bcbcb52e5bb67a0584050f3eaa81877e'
-MODEL_URL = ('https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/'
-             'dd26da440ef0330c47919d1ecae0966d24022222/qwen2.5-1.5b-instruct-q4_k_m.gguf')
-MODEL_SHA = '6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e'
-MODEL_SIZE = 1117320736
+MODEL_URL = ('https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/'
+             '90862c4b9d2787eaed51d12237eafdfe7c5f6077/Qwen3-1.7B-Q8_0.gguf')
+MODEL_SHA = '061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a'
+MODEL_SIZE = 1834426016
 CAP = 2304
 PROGRAM = 'llama-completion'
 CODES = ('periodo', 'territorio', 'unidade', 'variavel', 'sustentada')

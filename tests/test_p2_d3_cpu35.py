@@ -27,7 +27,12 @@ class CapacityTests(unittest.TestCase):
             self.assertNotIn(needle,source)
 
     def test_pinned_inputs_and_isolation(self):
-        self.assertEqual(p.MODEL_SIZE,1117320736)
+        self.assertEqual(p.MODEL_SIZE,1834426016)
+        self.assertEqual([p.sha256(p.prompt(case).encode()).hexdigest() for case in p.EXAMPLES],[
+            '1131cd44e2282685f6578ebf8787dd65376d9a188d1fff526e0daefaaad43a87',
+            '0ccefdedb096d78490ee176142949acbf9cee6d4877250fa6e674568701ec5cb'])
+        self.assertEqual(p.sha256(p.pack(p.ARGS)).hexdigest(),
+                         'ab291662b4bbaf6abe45e7fe1ba07ed593376ee8e9f2086a6a792faf2b83b7a9')
         self.assertNotIn('latest',p.BUILD_URL)
         for v in (p.MODEL_SHA,p.BUILD_SHA):
             self.assertRegex(v,'^[a-f0-9]{64}$')
