@@ -1,0 +1,160 @@
+name: GENERAL P2 D2 pending read comparison LAB
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: general35-local-readiness
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner && github.run_attempt == '1'
+    environment: lab
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 5
+    steps:
+      - name: Match the two existing receipts with the stopped journal in read-only mode
+        shell: python.exe -I -B -S {0}
+        env:
+          PGHOST: ${{ secrets.GENERAL_LAB_PGHOST }}
+          PGPASSWORD: ${{ secrets.GENERAL_LAB_HOST_PASSWORD }}
+        run: |
+          import json,os,sys,io,pathlib,tempfile,zipfile,urllib.request,re,hashlib
+          EXPECTED={"RUNNER_NAME":"GENERAL-LAB-WINDOWS","GITHUB_ACTOR":"edmilsonalmeida-ai",
+                    "GITHUB_ACTOR_ID":"334182461","GITHUB_REF":"refs/heads/main",
+                    "GITHUB_EVENT_NAME":"workflow_dispatch","GITHUB_REPOSITORY":"edmilsonalmeida-ai/general-comandante",
+                    "GITHUB_REPOSITORY_ID":"1389293938","GITHUB_RUN_ATTEMPT":"1"}
+          PINS={
+              'core/br_science_catalog44.py': 'f6623fc19554820f5bf6ed62221786a2178b154784f5f69249ce1dcc558d99e1',
+              'core/colony_content_resolver35.py': '88e9d42aafb5c1cd72ede2c8bf7cb10b162c473422c0a910ef3136c948ca2012',
+              'core/colony_fontes44.py': '309e63ec853020efb4cb0776ae78094b81fa25a68641efecda40fdcabf1457cb',
+              'core/colony_pair35.py': 'd5773a5a1fcdba754f1d142ec32ef53e27edf7b5a9623fde8fd381f021bfbc8f',
+              'core/colony_pipe35.py': 'c3e4760849456833194926ca0341b8b13d040c3d8e6a0e157b4b3df727c09d6a',
+              'core/colony_postgres_broker.py': 'fe0c0606b2c21707079825684c7c58557ddd8005392ced4fdcc0ab44dc5e5234',
+              'core/colony_registry.py': 'be4c54a9fdc9709985d8f2b7a5b846034cd48e866997d3ee0aca9f02c2f5a8a7',
+              'core/learning_authority35.py': '52c987569cc2b00ace7dbfe2c297ec778c196c0571bc6f15f121073013d92a0f',
+              'core/learning_journal35.py': '76d44eb2cd05c5bb5ce04324e3956c56dc6acebd49ca192636858e79f3f98af1',
+              'core/micelio_fontes_receipt_verify.py': '8d39dd7624e64e1e2cf595460a5d4cf7aff9631fe27246f5a2600d82b6d9bd13',
+              'core/micelio_ledger.py': '38055f9b11a51877d671263a34fec5c8712d087433cb26602d773af5b3e52554',
+              'core/p2_assessment35.py': '9e7083538044c4c70095c8e863d7c0df6de1aad060c61d861652195a27801a96',
+              'core/p2_capture35.py': '249ae3495183050111902023f5f5a062cc4f297fc95d45668ea484ddbbdac675',
+              'core/p2_delivery35.py': 'a4a9504c3fd4a5d80414316b33ef53d234963ecb3f438edd67db6346ac0349f5',
+              'core/p2_journal35.py': '9e6e132d9449f8fc4a792914015c10b26b055ead2ce06c9a7309417bcfa39b38',
+              'core/p2_retention35.py': 'c700a5c446eadcfb1c774cf0dc723e1ec579f2df00b3d2ae7d46cfe628ee4c6d',
+              'core/p2_retention_inspect35.py': 'e23bd35478205f07f9c8e1d7117b3889411336579923062f70c1984ad1e8fd06',
+              'core/p2_retention_journal35.py': '22bc04644532ca457744fa221132a04f67b9ece48e41bce4780d419d6ad2413e',
+              'core/p2_retention_pg35.py': 'dd98d17fb88b5d1e06a492ea1ccb8fa9a18f85cd9e6a89be29d861fc6703d128',
+              'core/p2_retention_reconcile35.py': '8b4605eb5df9abd23f3047bb711dd05f7d70b5b9db874dee0a7ea61f2f71c6e4',
+              'core/p2_retention_storage35.py': 'e2825a33127590ee9337e6ddebb7bfd5d9873843f7570bbdfb0acee090c9b702',
+              'core/p2_solver35.py': 'a22da9ecce8eae9769d06244b3016c7cfc59b7f0900334c1e8862df601c91c70',
+              'core/p2_windows_acl35.py': 'c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f',
+              'core/p2_windows_filesystem35.py': '9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25',
+              'core/p2_windows_store35.py': 'a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4',
+              'core/ring9_host_readback.py': '3478686a0453c048aeb6eac83660c3de682d0f5d55794d1e0c672e9f20ed890c',
+              'core/ring9_runtime.py': '76f13c90fb45bb450ed0aa48365d8506024c867dfd74ca18a618297d88867c35',
+              'general_executor/agent_pair35.py': '08cb739be819e293df47ee5dc0fb529f3d94106f2d5e4d7cb315725ce9bad66a',
+              'general_executor/connectors_ambiental44.py': 'efa01503f4c58c381d53a8ca57beb0b2d7cae7fc115efec2e6aa31eec3df768f',
+              'general_executor/connectors_biblio44.py': 'c7db69771d09f99be25b56098f5abfac8293d7f7852b77a5ff77480b490666d0',
+              'general_executor/connectors_educacao44.py': '3ba6d218325f01b23e8a82a3b75b33d0cf4a58f1325343aedf6e112d660fe8dc',
+              'general_executor/connectors_ibge44.py': '26fe5c852a14561850cf031599c7106c97571a655b4c81e8a55d6aeb013155f6',
+              'general_executor/connectors_legal44.py': '0761c7a881b8d8417ec330f2ba2a289ee9ebaf5b241d1e6e0d42524f6294b642',
+              'general_executor/fontes44/__init__.py': '0b76aa1b91d68e00633c5624ca88afa1d0dc62b6333a41789454c4f8b9cd05b3',
+              'general_executor/fontes44/deepseek.py': '6ab9f2bdb61bad0d5e78db7038e518fbaf45890c4a9601dd31eb9acb58d36d39',
+              'general_executor/fontes44/lote.py': '9c3d6958e3b203dba1cfd5c784d4ecc1ac5568ac10ca39b91e88a8dba78e9b14',
+              'general_executor/fontes44/servidor.py': 'bfc5d411cf905f414b6765278d33b8c8d82a6b78fdaef1a4ee4fc16895c3fdaf',
+              'general_executor/public_get44.py': 'c08da90c39af0642770c900e88c605f17ff7375ae514a2858580ec22d5a37eec',
+              'general_executor/tools_registry44.py': 'e24992f02d65fcdba8021455acb1c49029551363ad97f7256b20f758a0d869c1',
+              'general_executor/worker35.py': 'a01bc670fe145acc437bc5035f5927d63c104874e3cfae2b831dc4b1308a7041',
+              'scripts/general35_d2_proof_lab.py': 'ac50245caca816634210e4a91ab7eb64f39bbfa51ef0d13528de3f4a8002a073',
+              'scripts/general35_pair_review.py': 'b8c1a9b6d6311ac453b2c2eaa7b7f40039c55aae2f49f870d47c33c79c5e1113',
+              'scripts/general35_session_lab.py': '954452e2521d0e97a7b73fbd66e982e004e26c9e6f851dadd7c06771163ab9f4',
+          }
+          PACKAGE_PIN='6fbab7f550c94e78900ecddbd6e8f8bb1a6044ec9c646e67a45ddd14cdb30f24'
+          ENTRY='import hashlib,pathlib,sys\np=pathlib.Path(sys.argv[1])\nif not sys.flags.isolated or not sys.flags.dont_write_bytecode or hashlib.sha256(p.read_bytes()).hexdigest()!=sys.argv[2]:\n    sys.exit(1)\nsys.path.insert(0,str(p))\nfrom scripts.general35_d2_proof_lab import launch\nsys.exit(launch())'
+          STOPS="ENVIRONMENT TLS READ_ONLY LEASE COMPARE DISCONNECT".split()
+          stage="ENVIRONMENT"
+          def need(ok):
+              if not ok:raise PermissionError
+          class Direct(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):raise PermissionError
+          def package(raw,sha,dest):
+              # No extraction of user input, no .pth, dependencies or executable files.
+              prefix="general-comandante-"+sha+"/"
+              with zipfile.ZipFile(io.BytesIO(raw)) as z, zipfile.ZipFile(dest,"x",zipfile.ZIP_STORED) as target:
+                  need(0<len(z.infolist())<=4000)
+                  for package_name in ("core","scripts","general_executor"):
+                      target.writestr(package_name+"/__init__.py",b"")
+                  for path,pin in PINS.items():
+                      name=prefix+path
+                      need(z.namelist().count(name)==1 and 0<z.getinfo(name).file_size<131072)
+                      content=z.read(name)
+                      need(hashlib.sha256(content).hexdigest()==pin)
+                      target.writestr(path,content)
+              return hashlib.sha256(dest.read_bytes()).hexdigest()
+          def sanitize(proc):
+              global stage
+              if proc.returncode:
+                  for fixed in STOPS:
+                      if not proc.stderr and proc.stdout in ((f"D2_PROOF_STOP {fixed}\n").encode(),
+                                                           (f"D2_PROOF_STOP {fixed}\r\n").encode()):
+                          stage=fixed
+                  raise PermissionError
+              need(not proc.stderr and 0<len(proc.stdout)<=2048)
+              def unique(pairs):
+                  out=dict(pairs)
+                  need(len(out)==len(pairs))
+                  return out
+              data=json.loads(proc.stdout,object_pairs_hook=unique)
+              expected={
+                  "status":"D2_PENDING_READ_EXACT_MATCH",
+                  "original_chain":"aadb8cb32cff5194ff7b1ee35d637dc89dcd69543a1a7e545470709c52c6c1a1",
+                  "file_sha256":"433fd6707e990467a4c8a91338afbff29708c9c516e3ece7df5c317c86683b23",
+                  "file_identity_sha256":"07d8a654ae8e31fac1d0e3daa9fa2826aa5cc9f67406076272eeac600397ee56",
+                  "pending_receipt_set_sha256":"67b5deff1abd704289b0d5a95876cc02d5fd6b5485d7374693056cdf95fb300e",
+                  "prior_receipts":231,"matched_committed_receipts":2,"remaining_effects":34,
+                  "opaque_legacy_unresolved":2,"original_retained":True,"recovery_authorized":False,
+                  "writes":0,"provider_calls":0,"pg_readback_verified":True,"replay":False,
+                  "new_challenges":0,"session_closed":False,"paid_usd":0,"operational_go":False
+              }
+              need(type(data) is dict and data.keys()==expected.keys())
+              need(all(type(data[k]) is type(v) and data[k]==v for k,v in expected.items()))
+              return data
+          def run():
+              import subprocess
+              global stage
+              need(sys.platform=="win32" and sys.flags.isolated and sys.flags.dont_write_bytecode and sys.flags.no_site)
+              need(all(os.environ.get(k)==v for k,v in EXPECTED.items()) and os.environ.get("RUNNER_DEBUG")!="1")
+              host,pw=os.environ.pop("PGHOST"),os.environ.pop("PGPASSWORD")
+              sha,run_id=os.environ["GITHUB_SHA"],os.environ["GITHUB_RUN_ID"]
+              need(host and pw and re.fullmatch("[a-f0-9]{40}",sha) and re.fullmatch("[1-9][0-9]{0,19}",run_id))
+              root=pathlib.Path(os.environ["LOCALAPPDATA"])
+              python=root/"GENERAL"/"operador-venv"/"Scripts"/"python.exe"
+              need(root.is_absolute() and python.is_file() and python.resolve(strict=True)==python)
+              stage="SOURCE_PIN"
+              url="https://codeload.github.com/edmilsonalmeida-ai/general-comandante/zip/"+sha
+              client=urllib.request.build_opener(urllib.request.ProxyHandler({}),Direct())
+              with client.open(url,timeout=35) as response:
+                  need(response.status==200 and response.geturl()==url)
+                  raw=response.read(8388609)
+              need(0<len(raw)<=8388608)
+              with tempfile.TemporaryDirectory(prefix="d2-proof-code-",dir=os.environ["RUNNER_TEMP"]) as tmp:
+                  dest=pathlib.Path(tmp)/"verified.zip"
+                  pin=package(raw,sha,dest)
+                  need(hashlib.sha256(b"".join(bytes.fromhex(v) for v in PINS.values())).hexdigest()==PACKAGE_PIN)
+                  keep={"SYSTEMROOT","WINDIR","SYSTEMDRIVE","USERPROFILE","LOCALAPPDATA","APPDATA","TEMP","TMP","USERNAME","COMPUTERNAME"}
+                  env={k:v for k,v in os.environ.items() if k.upper() in keep}
+                  env.update(EXPECTED)
+                  env.update(PGHOST=host,PGPASSWORD=pw,GITHUB_SHA=sha,GITHUB_RUN_ID=run_id,
+                             PATH=str(pathlib.Path(os.environ["SYSTEMROOT"])/"System32"))
+                  stage="OPERATOR"
+                  proc=subprocess.run([str(python),"-I","-B","-c",ENTRY,str(dest),pin],
+                                      env=env,cwd=tmp,stdin=subprocess.DEVNULL,capture_output=True,timeout=175,check=False)
+                  result=sanitize(proc)
+              print(json.dumps({**result,"source_sha":sha,"source_package_sha256":PACKAGE_PIN},sort_keys=True))
+          if __name__=="__main__":
+              try:run()
+              except BaseException:sys.exit("D2_PROOF_STOP stage="+stage+" PRESERVE_ORIGINAL")

@@ -8,6 +8,10 @@ from core import p2_windows_store35 as nt, p2_retention_storage35 as st
 from core.ring9_runtime import require
 
 def summarize(data, identity, d1, *, now):
+    return _validate_snapshot(data, identity, d1, now=now)[0]
+
+
+def _validate_snapshot(data, identity, d1, *, now):
     manifest,_,state,chain,issues,rows,pending,_=data
     require(type(manifest) is dict and set(manifest)=={'plan','before','identity'})
     require(j.pack(manifest['identity'])==j.pack(identity))
@@ -35,7 +39,7 @@ def summarize(data, identity, d1, *, now):
             'claims':len(rows),'settled':len(elapsed),'issued':len(issues),
             'pending':pending,'last_settled':elapsed[-1],
             'd1_chain_verified':True,'d1_receipt_set_verified':True,
-            'pg_readback_verified':False,'recovery_authorized':False,'writes':0}
+            'pg_readback_verified':False,'recovery_authorized':False,'writes':0}, cycle
 
 def file_hash(path, api, expected, volume):
     # Held metadata handle blocks deletion; this hash is read-only and bounded.
@@ -50,6 +54,14 @@ def file_hash(path, api, expected, volume):
 
 @contextmanager
 def inspect_scope():
+    """Public inspector. Only its original, sanitized summary can leave this scope."""
+    with _private_snapshot() as (report, _, __):
+        yield report
+
+
+@contextmanager
+def _private_snapshot():
+    """For trusted in-process comparison only. Never print or serialize the tuple."""
     require(sys.platform=='win32' and sys.flags.isolated and sys.flags.dont_write_bytecode)
     with j.windows_area(anchor=st.B_ANCHOR,admission=st.C_ADMISSION) as d1path:
         base=nt.bound_store(d1path)
@@ -86,9 +98,17 @@ def inspect_scope():
                     nt.settings(db,readonly=True);require(nt._runtime(db)==base.runtime)
                     db.execute('PRAGMA query_only=ON');require(db.execute('PRAGMA query_only').fetchone()==(1,))
                     db.execute('BEGIN');data=d.audit(db)
-                    result=summarize(data,identity,data1,now=datetime.now(timezone.utc))
+                    result,cycle=_validate_snapshot(data,identity,data1,now=datetime.now(timezone.utc))
                 finally:db.close()
                 require(verify()==fid and file_hash(path,api,fid,base.volume)==before and
                         file_hash(d1path,api,d1id[0],base.volume)==old)
-                yield {**result,'journal_sha256':before,'d1_unchanged':True,'explicit_acl':True}
+                report={**result,'journal_sha256':before,'d1_unchanged':True,'explicit_acl':True}
+                try:
+                    yield report,cycle,data
+                finally:
+                    # A comparison may involve a database round-trip. Recheck both
+                    # physical archives and their guards before releasing the scope.
+                    require(verify()==fid and file_hash(path,api,fid,base.volume)==before
+                            and file_hash(d1path,api,d1id[0],base.volume)==old)
+                    nt.check_marker(base,anchor=st.B_ANCHOR)
             finally:sibling.active=False

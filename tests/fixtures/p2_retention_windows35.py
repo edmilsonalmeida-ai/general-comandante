@@ -31,7 +31,7 @@ def refused(fn):
     raise RuntimeError("D2_CI_UNEXPECTED_ACCEPT")
 
 mode=sys.argv[1]
-check(mode in ("complete","claim","settle") and len(sys.argv) in (2,4))
+check(mode in ("complete","claim","settle","pending_read") and len(sys.argv) in (2,4))
 case=JournalTests("test_complete_69_ordered_with_prospectively_issued_challenges")
 case.c=cycle();case.before=baseline_fixture(case.c)
 prior_pin=digest(sorted(case.before["receipts"],key=lambda x:x["receipt_id"]))
@@ -101,7 +101,9 @@ def make(b,c):
             if action=="close":extra["sessions"].append({"session_id":cycle2.sessions[role],"agent_id":cycle2.ring.member(role),"closed":True})
             if action=="put_memory":extra["memories"].append({"agent_id":cycle2.ring.member(role),"key":args["key"],"version":1,"ref":args["value"]})
         if mode!="complete":
-            operation("general","open",{},settle=mode=="settle")
+            operation("general","open",{},settle=mode in ("settle","pending_read"))
+            if mode=="pending_read":
+                operation("general","read_memory",{},settle=False)
             # Terminate after actual committed admission/settlement and closed SQLite.
             os._exit(0)
         for role in ROLES:
@@ -131,6 +133,30 @@ def main():
     else:
         result=subprocess.run([sys.executable,"-I","-B","-S",__file__,mode,b,c],timeout=600)
         check(result.returncode==0)
+    if mode=="pending_read":
+        from core import p2_retention_inspect35 as inspector
+        with scope(b,c) as (path,base):
+            audited=d1_audit(path)
+            chain=audited[3]
+            receipts=j.unpack(audited[7])["receipt_set_digest"]
+            second=base.directory.parent/s.AREA/s.FILENAME
+            pin=sha256(second.read_bytes()).hexdigest()
+            check(sha256(path.read_bytes()).hexdigest()==prior)
+        with (patch.object(p,"BASE_RECEIPTS",prior_pin),patch.object(s,"B_ANCHOR",b),
+              patch.object(s,"C_ADMISSION",c),patch.object(r,"D1_CHAIN",chain),
+              patch.object(r,"D1_RECEIPTS",receipts),patch.object(inspector,"datetime") as clock):
+            clock.now.return_value=stamp
+            with inspector._private_snapshot() as (report,cycle2,original):
+                check(report["pending"] and report["claims"]==2 and report["settled"]==1)
+                check(report["issued"]==0 and report["last_settled"]=="open")
+                check(report["journal_sha256"]==pin and report["file_identity_sha256"]==sha256(j.pack(original[0]["identity"])).hexdigest())
+                check(original[5][1][1] is None and d.plan(cycle2)==original[0]["plan"])
+            with inspector.inspect_scope() as public:
+                check(public==report and not public["pg_readback_verified"] and not public["recovery_authorized"])
+        with scope(b,c) as (path,base):
+            check(sha256(path.read_bytes()).hexdigest()==prior and sha256(second.read_bytes()).hexdigest()==pin)
+        print("D2_HOSTED_NTFS_SYNTHETIC_OK boundary=pending_read d1_unchanged=1 d2_unchanged=1 read_only=1")
+        return
     with scope(b,c) as (path,base):
         check(sha256(path.read_bytes()).hexdigest()==prior)
         with reopen(base) as a:
