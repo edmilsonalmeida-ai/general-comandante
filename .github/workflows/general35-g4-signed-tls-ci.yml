@@ -12,7 +12,7 @@ jobs:
     if: >-
       github.repository == 'edmilsonalmeida-ai/general-comandante'
       && github.event.pull_request.head.repo.full_name == github.repository
-      && github.event.pull_request.head.ref == 'lab/g4-signed-tls-neon-20261228'
+      && github.event.pull_request.head.ref == 'lab/g4-signed-tls-flag-fix-20261228'
       && github.run_attempt == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 3
