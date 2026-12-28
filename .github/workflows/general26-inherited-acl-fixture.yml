@@ -1,0 +1,88 @@
+name: GENERAL E26 inherited ACL disposable fixture
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experimentos/general26/cache_acl_fixture/inherited_fixture.ps1'
+      - '.github/workflows/general26-inherited-acl-fixture.yml'
+permissions:
+  contents: read
+concurrency:
+  group: general26-inherited-acl-fixture-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  isolated:
+    if: github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'lab/e26-inherited-acl-fixture-20261228' && github.run_attempt == 1
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify checkout representation and run exact held Git blob
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $rel='experimentos/general26/cache_acl_fixture/inherited_fixture.ps1'
+          $p=Join-Path $env:GITHUB_WORKSPACE $rel
+          $sha=$env:GITHUB_SHA
+          if ($sha -cnotmatch '^[a-f0-9]{40}$') { throw 'HEAD_PIN' }
+          $head=(& git rev-parse HEAD); if ($LASTEXITCODE -ne 0 -or $head -cne $sha) { throw 'HEAD_PIN' }
+          $blob=(& git rev-parse "$($sha):$rel"); if ($LASTEXITCODE -ne 0 -or $blob -cne '3207e591c680e052112fc94f8cc2c64d032b67a0') { throw 'BLOB_PIN' }
+          $size=(& git cat-file -s $blob); if ($LASTEXITCODE -ne 0 -or $size -cne '11841') { throw 'BLOB_SIZE' }
+          $item=Get-Item -LiteralPath $p -Force
+          if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -gt 20000 -or $item.Length -le 0) { throw 'FILE_TYPE_OR_BOUND' }
+          function HashBytes([byte[]]$b) {
+            $h=[Security.Cryptography.SHA256]::Create()
+            try { return ([BitConverter]::ToString($h.ComputeHash($b))).Replace('-','').ToLowerInvariant() } finally { $h.Dispose() }
+          }
+          $worktree=[IO.File]::ReadAllBytes($p)
+          if ($worktree.Length -gt 20000) { throw 'FILE_BOUND' }
+          $worksha=HashBytes $worktree
+          $crlf=0; for($i=1;$i -lt $worktree.Length;$i++){if($worktree[$i-1] -eq 13 -and $worktree[$i] -eq 10){$crlf++}}
+          Write-Output ('E26_PIN_OBSERVED blob='+$blob+' sha256='+$worksha+' bytes='+$worktree.Length+' crlf='+$crlf)
+          $expected='f61b7cf93255e60598773d87f26974fbf7eaa89dad6a06b4510752180a6181b7'
+          if ($worksha -ceq $expected -and $worktree.Length -eq 11841 -and $crlf -eq 0) { 'E26_CHECKOUT_EXACT_LF' }
+          elseif ($worksha -ceq 'b1f8780aa3f935f2ec8c6c225a882ab4a37d62a1d72a0c260d5f06e39573a858' -and $worktree.Length -eq 12004 -and $crlf -eq 163) { 'E26_CHECKOUT_CRLF_EXACT_TRANSFORM' }
+          else { throw 'UNKNOWN_CHECKOUT_BYTES' }
+          # Do not execute the worktree file. Acquire exact raw blob without text redirection.
+          $psi=New-Object System.Diagnostics.ProcessStartInfo
+          $psi.FileName=(Get-Command git.exe -ErrorAction Stop).Source
+          $psi.Arguments='cat-file blob '+$blob
+          $psi.WorkingDirectory=$env:GITHUB_WORKSPACE
+          $psi.UseShellExecute=$false
+          $psi.RedirectStandardOutput=$true
+          $proc=New-Object System.Diagnostics.Process
+          $proc.StartInfo=$psi
+          $raw=New-Object byte[] 11842
+          $n=0
+          try {
+            if (!$proc.Start()) { throw 'BLOB_START' }
+            while ($n -lt $raw.Length) {
+              $got=$proc.StandardOutput.BaseStream.Read($raw,$n,$raw.Length-$n)
+              if ($got -eq 0) { break }
+              $n+=$got
+            }
+            if ($n -ne 11841) { throw 'RAW_SIZE' }
+            if (!$proc.WaitForExit(10000) -or $proc.ExitCode -ne 0) { throw 'BLOB_EXIT' }
+          } finally {
+            try { if (!$proc.HasExited) { $proc.Kill() } } catch {}
+            $proc.Dispose()
+          }
+          $exact=New-Object byte[] 11841
+          [Array]::Copy($raw,$exact,11841)
+          if ((HashBytes $exact) -cne $expected) { throw 'RAW_PIN' }
+          $dir=Join-Path $env:RUNNER_TEMP ('e26-verified-script-'+[Guid]::NewGuid().ToString('N'))
+          if (Test-Path -LiteralPath $dir) { throw 'TEMP_COLLISION' }
+          [void](New-Item -ItemType Directory -Path $dir)
+          $pin=Join-Path $dir 'inherited_fixture.ps1'
+          $stream=[IO.File]::Open($pin,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+          try { $stream.Write($exact,0,$exact.Length); $stream.Flush($true) } finally { $stream.Dispose() }
+          $held=[IO.File]::Open($pin,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+          try {
+            $h=[Security.Cryptography.SHA256]::Create()
+            try { $heldHash=([BitConverter]::ToString($h.ComputeHash($held))).Replace('-','').ToLowerInvariant() } finally { $h.Dispose() }
+            if ($heldHash -cne $expected) { throw 'PIN_DRIFT' }
+            'E26_RAW_BLOB_EXACT_PIN'
+            & $pin
+          } finally { $held.Dispose() }
