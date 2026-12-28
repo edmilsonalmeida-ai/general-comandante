@@ -106,12 +106,15 @@ def main(mode):
         try:
             db.execute('PRAGMA query_only=ON')
             try:db.execute('UPDATE control SET claimed=0')
-            except sqlite3.OperationalError:pass
+            except sqlite3.OperationalError as exc:
+                check(exc.sqlite_errorcode==sqlite3.SQLITE_READONLY)
             else:raise RuntimeError('G4_NTFS_READONLY_WRITE_ACCEPTED')
         finally:db.close()
         original_file=(base.file(path,'database'),sha256(path.read_bytes()).hexdigest())
         with n.hosted_fixture_storage(base,same) as duplicate:
-            refused(duplicate.allocate)
+            try:duplicate.allocate()
+            except nt.StoreStop as exc:check(nt.reason(exc)=='EXISTING_DIRECTORY')
+            else:raise RuntimeError('G4_NTFS_DUPLICATE_ACCEPTED')
         check(n.inspect_hosted_fixture(base)==actual)
         check((base.file(path,'database'),sha256(path.read_bytes()).hexdigest())==original_file)
         check(snapshot(base)==original)
