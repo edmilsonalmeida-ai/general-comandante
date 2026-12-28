@@ -1,0 +1,49 @@
+name: GENERAL G4 native signed client CI state predicates
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experimentos/general35/g4_native_signed_client_v2/**'
+      - '.github/workflows/general35-g4-native-signed-client-ci-state*.yml'
+permissions:
+  contents: read
+jobs:
+  predicates:
+    if: >-
+      github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.head.ref == 'lab/g4-native-signed-ci-state-20261228'
+      && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.11'
+      - name: Exact payload, new CI predicates and offline counterproofs
+        run: |
+          python -B - <<'PY'
+          import ast,base64,hashlib,json,sys,pathlib,zlib,unittest
+          root=pathlib.Path.cwd()
+          package=root/'experimentos/general35/g4_native_signed_client_v2'
+          sys.path.insert(0,str(package))
+          suite=unittest.defaultTestLoader.discover(str(package),pattern='test_native.py')
+          assert unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful()
+          workflow=(root/'.github/workflows/general35-g4-native-signed-client-ci-state-lab.yml').read_text()
+          def literal(name):
+              line=next(x.strip() for x in workflow.splitlines() if x.strip().startswith(name+'='))
+              return ast.literal_eval(line.split('=',1)[1])
+          src=zlib.decompress(base64.b64decode(literal('PACKED'),validate=True))
+          assert hashlib.sha256(src).hexdigest()==literal('PIN')
+          data=json.loads(src)
+          assert data['__main__']==(package/'native_client.py').read_text()
+          for k,v in data.items():
+              if k.startswith('core.'):assert v==(root/(k.replace('.','/')+'.py')).read_text()
+          import native_client
+          assert native_client.PINS == ast.literal_eval(next(n.value for n in ast.parse((root/'experimentos/general35/g4_native_signed_client/native_client.py').read_text()).body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='PINS' for t in n.targets)))
+          print('G4_CI_STATE_OFFLINE_MATCH_ONLY')
+          PY
