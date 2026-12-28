@@ -1,4 +1,5 @@
-import ast,pathlib,types,unittest,sys,os,io,zipfile,hashlib,warnings
+import ast,pathlib,types,unittest,sys,os,base64,hashlib,json
+from email.message import Message
 from unittest.mock import patch
 from contextlib import contextmanager
 HERE=pathlib.Path(__file__).resolve().parent
@@ -66,39 +67,69 @@ class Tests(unittest.TestCase):
         diag.coherent_acl=failure
         with self.assertRaises(fixture["FixtureStop"]) as ctx:fixture["main"]()
         self.assertEqual(ctx.exception.args,("ACL_FIRST",))
-    def test_archive_pins_and_refusals(self):
-        sha="b"*40;prefix="general-comandante-"+sha+"/";payload=b"public\\n"
-        pin=hashlib.sha256(payload).hexdigest()
-        def archive(rows):
-            out=io.BytesIO()
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore",UserWarning)
-                with zipfile.ZipFile(out,"w") as z:
-                    for name,data,mode in rows:
-                        entry=zipfile.ZipInfo(name);entry.create_system=3
-                        entry.external_attr=mode<<16
-                        z.writestr(entry,data)
-            return out.getvalue()
-        reg=0o100644;good=(prefix+"a.py",payload,reg)
-        fn=ns["read_pinned_archive"]
-        with patch.dict(ns,{"PINS":{"a.py":pin}}):
-            self.assertEqual(fn(archive([good]),sha),{"a.py":payload})
-            self.assertIsNone(ns["Direct"]().redirect_request(None))
-            for rows,stage in [
-                    ([good,good],"ARCHIVE_STRUCTURE"),
-                    ([(prefix+"../a.py",payload,reg)],"ARCHIVE_STRUCTURE"),
-                    ([(prefix+"bad\\\\a.py",payload,reg)],"ARCHIVE_STRUCTURE"),
-                    ([(prefix+"a.py",payload,0o120777)],"ARCHIVE_STRUCTURE"),
-                    ([(prefix+"a.py",payload,0)],"ARCHIVE_STRUCTURE"),
-                    ([(prefix+"x.py",payload,reg)],"SOURCE_PIN"),
-                    ([(prefix+"a.py",payload+b"\\r\\n",reg)],"SOURCE_PIN"),
-                    ([(prefix+"a.py",b"",reg)],"SOURCE_PIN"),
-                    ([(prefix+"a.py",b"x"*131073,reg)],"SOURCE_PIN"),
-                    ([("wrong/a.py",payload,reg)],"ARCHIVE_STRUCTURE")]:
-                with self.subTest(stage=stage,ordinal=len(rows)):
-                    with self.assertRaises(ns["Halt"]) as ctx:fn(archive(rows),sha)
-                    self.assertEqual(ctx.exception.args,(stage,))
-            for raw,pinned in [(b"not a zip",sha),(b"x"*33554433,sha),(archive([good]),"moving")]:
-                with self.assertRaises(ns["Halt"]) as ctx:fn(raw,pinned)
-                self.assertEqual(ctx.exception.args,("ARCHIVE_STRUCTURE",))
+    def test_blob_decode(self):
+        data=b"public LF\n"*20
+        blob=hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()
+        pin=hashlib.sha256(data).hexdigest();url="https://api.github.com/repos/edmilsonalmeida-ai/general-comandante/git/blobs/"+blob
+        encoded=base64.b64encode(data).decode()
+        canonical=dict(content=encoded,encoding="base64",sha=blob,size=len(data),url=url,node_id="fixture-id")
+        fn=ns["decode_blob"]
+        def raw(x):return json.dumps(x).encode()
+        self.assertEqual(fn(raw(canonical),url,blob,pin),data)
+        wrapped="\n".join(encoded[i:i+60] for i in range(0,len(encoded),60))+"\n"
+        self.assertEqual(fn(raw(dict(canonical,content=wrapped)),url,blob,pin),data)
+        for changes,stage in [
+                ({"encoding":"utf8"},"BLOB_JSON"),({"size":True},"BLOB_JSON"),
+                ({"url":"https://other.invalid"},"BLOB_JSON"),({"content":encoded+"="},"BLOB_JSON"),
+                ({"content":" "+encoded},"BLOB_JSON"),({"content":encoded[:4]+"\n"+encoded[4:]},"BLOB_JSON"),
+                ({"size":len(data)+1},"BLOB_HASH"),({"content":"YQ=="},"BLOB_HASH"),
+                ({"unknown":"PRIVATE"},"BLOB_JSON")]:
+            with self.subTest(stage=stage):
+                with self.assertRaises(ns["Halt"]) as ctx:fn(raw(dict(canonical,**changes)),url,blob,pin)
+                self.assertEqual(ctx.exception.args,(stage,))
+        for bad in (raw(canonical)[:-1]+b',"size":1}',b'junk',b'x'*262145):
+            with self.assertRaises(ns["Halt"]) as ctx:fn(bad,url,blob,pin)
+            self.assertEqual(ctx.exception.args,("BLOB_JSON",))
+        fake="a"*40
+        with self.assertRaises(ns["Halt"]) as ctx:fn(raw(dict(canonical,sha=fake)),url,fake,pin)
+        self.assertEqual(ctx.exception.args,("BLOB_HASH",))
+        with self.assertRaises(ns["Halt"]) as ctx:fn(raw(canonical),url,blob,"a"*64)
+        self.assertEqual(ctx.exception.args,("BLOB_HASH",))
+    def test_fixed_public_gets_rate_stop(self):
+        data={f"public{i}.py":str(i).encode() for i in range(7)}
+        blobs={p:hashlib.sha1(b"blob "+str(len(v)).encode()+b"\0"+v).hexdigest() for p,v in data.items()}
+        pins={p:hashlib.sha256(v).hexdigest() for p,v in data.items()}
+        byid={blobs[p]:v for p,v in data.items()}
+        class Response:
+            status=200
+            def __init__(self,url,remaining,redirect=False):
+                self.url=url;self.redirect=redirect
+                self.headers=Message();self.headers["Content-Type"]="application/json"
+                self.headers["X-RateLimit-Remaining"]=remaining
+            def geturl(self):return "https://wrong.invalid" if self.redirect else self.url
+            def __enter__(self):return self
+            def __exit__(self,*exc):return False
+            def read(self,size):
+                assert size==262145
+                b=self.url.rsplit("/",1)[-1];v=byid[b]
+                return json.dumps(dict(content=base64.b64encode(v).decode(),sha=b,
+                    encoding="base64",url=self.url,size=len(v),node_id="fixture")).encode()
+        class Opener:
+            def __init__(self,remaining="59",redirect=False):
+                self.urls=[];self.remaining=remaining;self.redirect=redirect
+            def open(self,r,timeout):
+                assert timeout==20 and r.get_method()=="GET"
+                assert not r.has_header("Authorization")
+                assert r.full_url.startswith("https://api.github.com/repos/edmilsonalmeida-ai/general-comandante/git/blobs/")
+                self.urls.append(r.full_url)
+                return Response(r.full_url,self.remaining,self.redirect)
+        with patch.dict(ns,{"PINS":pins,"BLOBS":blobs}):
+            good=Opener();self.assertEqual(ns["fetch_sources"](good),data)
+            self.assertEqual(len(set(good.urls)),7)
+            for op,stage in [(Opener("0"),"BLOB_RATE"),(Opener("bogus"),"BLOB_RATE"),
+                             (Opener(redirect=True),"BLOB_HTTP")]:
+                with self.assertRaises(ns["Halt"]) as ctx:ns["fetch_sources"](op)
+                self.assertEqual(ctx.exception.args,(stage,))
+                self.assertEqual(len(op.urls),1)
+        self.assertIsNone(ns["Direct"]().redirect_request(None))
 if __name__=="__main__":unittest.main()
