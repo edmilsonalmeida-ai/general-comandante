@@ -14,11 +14,22 @@ SHA=re.compile(r"[0-9a-f]{64}\Z")
 STATES=p.STATES[:-1]  # Actual install driver never writes READY_PUBLIC.
 TLS_KEYS=("SSLKEYLOGFILE","SSL_CERT_FILE","SSL_CERT_DIR")
 MAX_JOURNAL=4096
+VHDX_PRIOR_RUN="52194944691"
+VHDX_ANCHOR={
+    "root":"9ccac9403f151f197b9486ea4a6551768322e52791784725ef0b1d6f1d293f20",
+    "instance":"200fec2bc13959e551cb65e8bc2956a053657825c0205ab6b65559d214e1f904",
+    "journal":{"id_sha256":"f0d981971ffe196968ce32ca5a7130ec77bb480f76cc265a81a7d17a2beee94d","size":244,
+               "sha256":"73b5f151b8941250bc4f391598f80f469896da22586ea677924e21ac5fd66154"},
+    "source":{"id_sha256":"f387c6c484f3d4dad4dc5aaf5c295f22fab745113f1710bfb3e05611e2f6cfb3","size":89228801,
+              "sha256":"5ec7dc68216e75d1d4d4761474e99d8461a98d316537110314b137122a879e0f"},
+    "derived":{"id_sha256":"14333c4d5def316fc06ea29c45ec16d5c3a23901f907b027c394bb984122cd40","size":237998080,
+               "sha256":"7c98f43c8c060c12151c1ffe516ba12ca91a9ea485233af0252eccac0704b486"},
+}
 REASONS=frozenset(("REG_DEFAULT","REG_COUNT","REG_GUID","REG_TYPES","REG_VALUE","REG_DRIFT","REG_NAMES","REG_BASE",
                    "REG_INVENTORY","WSL_COMMAND","WSL_OUTPUT_BOUND","WSL_ENCODING","WSL_NUL","WSL_INVENTORY",
                    "WSL_DUPLICATE","DISTRO_NOT_STOPPED","WSL_DEFAULT","WSL_DEFAULT_UNKNOWN","WSL_DEFAULT_AMBIGUOUS","WSL_NEW_VERSION",
                    "JOURNAL_EMPTY","JOURNAL_SHAPE","JOURNAL_STATES","JOURNAL_HASH","JOURNAL_BOUND",
-                   "ROOTFS_SIZE","DERIVED_SIZE","HOLD_FAILED","FILE_CHANGED","FILE_BOUND","HASH_DEADLINE"))
+                   "ROOTFS_SIZE","DERIVED_SIZE","HOLD_FAILED","FILE_CHANGED","FILE_BOUND","HASH_DEADLINE","ACL_DIAG_SHAPE","ACL_DIAG_CONSISTENCY"))
 def need(ok,reason="CHECK_FAILED"):
     if not ok:raise ValueError(reason)
 def why(exc):
@@ -69,13 +80,14 @@ def registration(snapshot,instance):
     return {"present":True,"exact_name":name==p.NAME,"wsl2":type(version) is int and version==2,
             "base_match":match,"new_is_default":key==default}
 
-def observe_file(api,path,sid,volume,kind,limit=None,deadline=None):
+def observe_file(api,path,sid,volume,kind,limit=None,deadline=None,*,retained=None,checks=None):
     # Check existence via existing read-only metadata API; only error2 is absence.
     with api.handle(path,absent_ok=True) as h:
         if h is None:return {"present":False}
     # Deny write/delete sharing while reading exact known files.
     q=api.open(str(path),0x20080,1,None,3,0x00200080,None)
     need(q not in (None,api.invalid),"HOLD_FAILED")
+    keep=False
     try:
         def guard():
             meta=api.metadata(q);ident=fs.metadata(meta,directory=False,volume=volume)
@@ -101,8 +113,105 @@ def observe_file(api,path,sid,volume,kind,limit=None,deadline=None):
         if kind=="journal":
             try:result["journal"]=journal(bytes(body));result["journal_valid"]=True
             except Exception as e:result["journal_valid"]=False;result["journal_reason"]=why(e)
+        if retained is not None:
+            need(type(checks) is list)
+            retained.callback(lambda:need(api.close(q),"HOLD_FAILED"));keep=True
+            checks.append(lambda:need(guard()==(ident,size,acl),"FILE_CHANGED"))
         return result
-    finally:need(api.close(q),"HOLD_FAILED")
+    finally:
+        if not keep:need(api.close(q),"HOLD_FAILED")
+
+def anchor_matches(result):
+    reg=result.get("registry")
+    if type(reg) is not dict or set(reg)!={"present","exact_name","wsl2","base_match","new_is_default"}:return False
+    if any(reg[k] is not True for k in ("present","exact_name","wsl2","base_match")) or reg["new_is_default"] is not False:return False
+    if result.get("wsl_list_consistent") is not True or result.get("new_stopped_verified") is not True:return False
+    for key in ("root","instance"):
+        row=result.get(key)
+        if not row or row.get("present") is not True or row.get("acl_verified") is not True or row.get("id_sha256")!=VHDX_ANCHOR[key]:return False
+    files=result.get("files",{})
+    for key in ("journal","source","derived"):
+        row=files.get(key)
+        if not row or row.get("present") is not True or row.get("acl_verified") is not True:return False
+        if any(type(row.get(k)) is not type(v) or row[k]!=v for k,v in VHDX_ANCHOR[key].items()):return False
+    j=files["journal"]
+    return j.get("journal_valid") is True and j.get("journal")=={
+        "states":["RESERVED","ROOTFS_VERIFIED","IMPORT_ADMITTED"],
+        "source_pin":VHDX_ANCHOR["source"]["sha256"],"derived_pin":VHDX_ANCHOR["derived"]["sha256"]}
+
+def acl_aggregate(row,sid):
+    # Never return a raw SID, owner string, path or ACE row. Aggregate only.
+    need(type(row) is dict and row.keys()=={"owner","dacl_present","protected","aces"}
+         and type(row["owner"]) is str and row["dacl_present"] is True and type(row["protected"]) is bool
+         and type(row["aces"]) is list and 0<len(row["aces"])<=256,"ACL_DIAG_SHAPE")
+    def principal(value):
+        need(type(value) is str,"ACL_DIAG_SHAPE")
+        if value==sid:return "current"
+        if value==store.acl.SYSTEM:return "system"
+        if value==store.acl.ADMIN:return "administrators"
+        return "other"
+    owner=principal(row["owner"]);protected=row["protected"]
+    counts={};diff=set();current=system=0
+    if owner!="current" and not(not protected and owner=="administrators"):diff.add("OWNER_MISMATCH")
+    if len(row["aces"])!=2:diff.add("ACE_COUNT_MISMATCH")
+    valid_flags={0} if protected else {0,store.INHERITED}
+    for a in row["aces"]:
+        need(type(a) is dict and a.keys()=={"kind","sid","mask","flags"} and a["kind"] in ("allow","deny")
+             and fs.uint(a["mask"],32) and fs.uint(a["flags"],8),"ACL_DIAG_SHAPE")
+        who=principal(a["sid"]);kind=a["kind"];mask=a["mask"];flags=a["flags"]
+        flags_class="zero" if flags==0 else "inherited" if flags==store.INHERITED else "other"
+        mask_class="modify" if mask==store.MODIFY else "full" if mask==store.acl.FILE_ALL_ACCESS else "other"
+        key=(who,kind,flags_class,mask_class);counts[key]=counts.get(key,0)+1
+        if kind!="allow":diff.add("NON_ALLOW_ACE")
+        if who=="current":
+            current+=1
+            if mask!=store.MODIFY:diff.add("CURRENT_MASK_MISMATCH")
+        elif who=="system":
+            system+=1
+            if mask!=store.acl.FILE_ALL_ACCESS:diff.add("SYSTEM_MASK_MISMATCH")
+        else:diff.add("UNEXPECTED_PRINCIPAL")
+        if flags not in valid_flags:diff.add("FLAGS_MISMATCH")
+    if current!=1:diff.add("CURRENT_ACE_CARDINALITY")
+    if system!=1:diff.add("SYSTEM_ACE_CARDINALITY")
+    try:store.verify_acl(row,sid,"database" if protected else "rollback");strict=True
+    except store.StoreStop:strict=False
+    need(strict==(not diff),"ACL_DIAG_CONSISTENCY")
+    return {"protected":protected,"dacl_present":True,"owner_is_current":owner=="current","owner_is_system":owner=="system",
+            "owner_is_administrators":owner=="administrators","owner_is_other":owner=="other",
+            "ace_count":len(row["aces"]),"ace_aggregates":[{"principal_class":k[0],"type":k[1],"flags_class":k[2],"mask_class":k[3],"count":v} for k,v in sorted(counts.items())],
+            "strict_acl_verified":strict,"vetting_differences":sorted(diff)}
+
+def observe_disk_acl(api,path,sid,volume,retained,checks):
+    # FILE_READ_ATTRIBUTES | READ_CONTROL, OPEN_EXISTING, no write/delete sharing.
+    # No disk payload read, no replacement, ACL modification, path output or identity export.
+    q=api.open(str(path),0x20080,1,None,3,0x00200080,None)
+    need(q not in (None,api.invalid),"HOLD_FAILED")
+    keep=False
+    try:
+        def guard():
+            meta=api.metadata(q);ident=fs.metadata(meta,directory=False,volume=volume)
+            need(meta["size"]>0,"FILE_BOUND");api.object_integrity(q)
+            row=api.read_acl(q)
+            return ident,meta["size"],row
+        expected=guard();result=acl_aggregate(expected[2],sid)
+        need(guard()==expected,"FILE_CHANGED")
+        retained.callback(lambda:need(api.close(q),"HOLD_FAILED"));keep=True
+        checks.append(lambda:need(guard()==expected,"FILE_CHANGED"))
+        return {"metadata_verified":True,"payload_read":False,**result}
+    finally:
+        if not keep:need(api.close(q),"HOLD_FAILED")
+
+def project_vhdx(result):
+    valid=(result.get("filesystem_fence_verified") is True and result.get("stages",{}).get("FINAL_FENCE")=="OBSERVED"
+           and result.get("vhdx_anchor_verified") is True and result.get("new_stopped_verified") is True
+           and result.get("registration_recheck") is True)
+    return {"status":"D3_VHDX_ACL_DIAGNOSTIC_READ_ONLY","prior_run":VHDX_PRIOR_RUN,
+            "anchor_verified":valid,"filesystem_fence_verified":result.get("filesystem_fence_verified") is True,
+            "stopped_verified":result.get("new_stopped_verified") is True,
+            "registration_recheck":result.get("registration_recheck") is True,
+            "acl_diagnostic":result.get("disk_acl_diagnostic") if valid else None,
+            "diagnostic_completed":valid and result.get("disk_acl_diagnostic") is not None,
+            "stages":result.get("stages",{}),"writes":0,"vhdx_payload_reads":0,"runtime_ready":False,"heldout_allowed":False}
 
 def classify(result):
     root=result["root"];reg=result["registry"];files=result["files"]
@@ -119,7 +228,7 @@ def classify(result):
 def latch_filesystem(result,verified):
     result["filesystem_fence_verified"]=verified is True
     if verified is not True:
-        result["root"]=None;result["instance"]=None;result["files"]={}
+        result["root"]=None;result["instance"]=None;result["files"]={};result["disk_acl_diagnostic"]=None;result["vhdx_anchor_verified"]=False
         result["stages"]["FINAL_FENCE"]="CHECK_FAILED"
     else:result["stages"]["FINAL_FENCE"]="OBSERVED"
     return finalize(result)
@@ -128,7 +237,7 @@ def finalize(result):
     if result.get("filesystem_fence_verified") is not True or result.get("stages",{}).get("FINAL_FENCE")!="OBSERVED":
         result["filesystem_fence_verified"]=False
         result["root"]=None;result["instance"]=None;result["files"]={}
-        for key in ("ROOT","INSTANCE","JOURNAL","SOURCE","DERIVED","DISK"):
+        for key in ("ROOT","INSTANCE","JOURNAL","SOURCE","DERIVED","DISK","VHDX_ACL"):
             if key in result.get("stages",{}):result["stages"][key]="UNPROVEN"
     result["observed_checkpoint"]=classify(result)
     j=result["files"].get("journal");src=result["files"].get("source");derived=result["files"].get("derived")
@@ -144,7 +253,7 @@ def native():
     result={"status":"D3_DEBIAN_RECONCILIATION_READ_ONLY","previous_run":"52163434926",
             "historical_default_unchanged_proven":False,"tls_env_present":tls_presence(os.environ),
             "registry":None,"wsl_list_consistent":None,"new_stopped_verified":None,"filesystem_fence_verified":False,"root":None,"instance":None,"files":{},
-            "stages":{},"writes":0,"runtime_ready":False,"heldout_allowed":False,"paid_usd":0}
+            "disk_acl_diagnostic":None,"vhdx_anchor_verified":False,"registration_recheck":False,"stages":{},"writes":0,"runtime_ready":False,"heldout_allowed":False,"paid_usd":0}
     def stage(key,action):
         try:
             value=action();result["stages"][key]="OBSERVED";return value
@@ -175,7 +284,7 @@ def native():
     sid=stage("OWNER",lambda:store.owner(tok));integrity=stage("INTEGRITY",api.process_integrity)
     if sid is None or integrity is None:return finalize(result)
     with ExitStack() as stack:
-        references=[];volume=None
+        references=[];file_checks=[];volume=None
         def ancestors():
             nonlocal volume
             for path in [*reversed(local.parents),local]:
@@ -191,6 +300,7 @@ def native():
             try:
                 need(scope_ok and api.token()==tok and api.process_integrity()==integrity)
                 for h,entry,opts in references:need(store._directory(api,h,sid,volume,**opts)==entry)
+                for check in file_checks:check()
             except BaseException:
                 scope_ok=False
                 raise
@@ -213,17 +323,21 @@ def native():
             return latch_filesystem(result,stage("RECHECK",lambda:(fence(),True)[1]) is True)
         # Parent directory held, strict ACL; only fixed names, no arbitrary enumeration.
         deadline=time.monotonic()+120
-        result["files"]["journal"]=observed("JOURNAL",lambda:observe_file(api,root/"admission.jsonl",sid,volume,"journal",MAX_JOURNAL,deadline))
-        result["files"]["source"]=observed("SOURCE",lambda:observe_file(api,source,sid,volume,"source",p.ROOTFS_BYTES,deadline))
-        result["files"]["derived"]=observed("DERIVED",lambda:observe_file(api,root/"derived.tar",sid,volume,"derived",old.MAX_DERIVED,deadline))
+        result["files"]["journal"]=observed("JOURNAL",lambda:observe_file(api,root/"admission.jsonl",sid,volume,"journal",MAX_JOURNAL,deadline,retained=stack,checks=file_checks))
+        result["files"]["source"]=observed("SOURCE",lambda:observe_file(api,source,sid,volume,"source",p.ROOTFS_BYTES,deadline,retained=stack,checks=file_checks))
+        result["files"]["derived"]=observed("DERIVED",lambda:observe_file(api,root/"derived.tar",sid,volume,"derived",old.MAX_DERIVED,deadline,retained=stack,checks=file_checks))
         result["instance"]=observed("INSTANCE",lambda:directory(instance))
-        if result["new_stopped_verified"] is True and result["instance"] is not None and result["instance"]["present"]:
-            # Fresh list-only check immediately before VHDX metadata; no VHDX read.
-            result["new_stopped_verified"]=stage("WSL_STOPPED_RECHECK",lambda:(old.stopped(env,n),True)[1]) is True
-            if result["new_stopped_verified"]:
-                result["files"]["disk"]=observed("DISK",lambda:observe_file(api,instance/"ext4.vhdx",sid,volume,"disk"))
-                result["new_stopped_verified"]=stage("WSL_STOPPED_AFTER",lambda:(old.stopped(env,n),True)[1]) is True
-                if not result["new_stopped_verified"]:
-                    result["files"].pop("disk",None);result["stages"]["DISK"]="UNPROVEN_RUNNING"
+        if anchor_matches(result):
+            result["vhdx_anchor_verified"]=True
+            # Same current registry snapshot and fresh nonrunning observation before VHDX metadata.
+            def same_registration():
+                need(old.registry(env)==snapshot and old.names(env,new=True)==(n,d),"REG_DRIFT")
+                old.stopped(env,n);return True
+            if stage("WSL_STOPPED_RECHECK",same_registration) is True:
+                result["disk_acl_diagnostic"]=observed("VHDX_ACL",lambda:observe_disk_acl(api,instance/"ext4.vhdx",sid,volume,stack,file_checks))
+                result["registration_recheck"]=stage("WSL_STOPPED_AFTER",same_registration) is True
+            if not result["registration_recheck"]:
+                result["disk_acl_diagnostic"]=None;result["vhdx_anchor_verified"]=False;result["new_stopped_verified"]=False
+                result["stages"]["VHDX_ACL"]="UNPROVEN_RUNNING_OR_DRIFT"
         # No filesystem-derived positives if scope/final fence was lost.
         return latch_filesystem(result,stage("RECHECK",lambda:(fence(),True)[1]) is True)
