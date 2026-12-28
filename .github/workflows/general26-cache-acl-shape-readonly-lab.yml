@@ -1,0 +1,118 @@
+name: GENERAL E26 runner ACL shape READ ONLY LAB
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: general35-local-readiness
+  cancel-in-progress: false
+jobs:
+  e26_acl_shape_readonly:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+      && github.run_attempt == '1'
+    environment: lab
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 5
+    steps:
+      - name: Observe fixed runner root DACL shape only
+        shell: python.exe -I -B -S {0}
+        run: |
+          """Official GitHub protected workflow launcher. Selected files only."""
+          import hashlib,io,json,os,re,ssl,sys,types,urllib.request,zipfile
+          PINS={"core/p2_windows_acl35.py":"c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f","core/p2_windows_filesystem35.py":"9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25","core/p2_windows_store35.py":"a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4","experimentos/general26/pilot_stage1_candidate/core/pilot8_windows_store.py":"f3d2cafe56063f4ee7989d741a8c6c672eb3ef961fabc465fb1c2814da9eb123","experimentos/general26/cache_acl_shape_diagnostic/core/classify26.py":"6b57072c7d3852b621a1334ba4f0002e98362f2b73c03955a0b0647e883117be","experimentos/general26/cache_acl_shape_diagnostic/core/e26_diag.py":"50e22d7ff950ab3176e00688cefd9b54ad5a4722d55ab5376f0d4868742359dd"}
+          class Halt(Exception):pass
+          def check(ok):
+              if not ok:raise Halt("LAUNCH_REFUSED")
+          class Direct(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          def validate_observation(r,probe):
+              base=probe.unproven()
+              check(type(r) is dict)
+              if r.get("status")=="DACL_OBSERVATION_UNPROVEN":
+                  check(set(r)==set(base) and all(type(r[k]) is type(v) and r[k]==v for k,v in base.items()))
+                  return False
+              bools=("protected","auto_inherited","auto_inherit_requested","defaulted","self_relative",
+                     "other_control_bits_present","control_fixture_match")
+              counts=("entry_count","allow_count","deny_count","inherited_count","child_inherit_count",
+                      "inherit_only_count","no_propagate_count","unknown_flags_count","nonzero_flags_count")
+              check(set(r)==set(base)|set(bools)|set(counts)|{"category"})
+              check(r["status"]=="DACL_SHAPE_OBSERVED_ONLY")
+              for k,v in base.items():
+                  if k in ("status","root_native_verified","runner_token_verified","root_fileid_digest"):continue
+                  check(type(r[k]) is type(v) and r[k]==v)
+              check(r["root_native_verified"] is True and r["runner_token_verified"] is True
+                    and r["root_fileid_digest"]==probe.ROOT_ID)
+              check(all(type(r[k]) is bool for k in bools))
+              check(all(type(r[k]) is int and 0<=r[k]<=256 for k in counts))
+              check(0<r["entry_count"]<=256 and r["allow_count"]+r["deny_count"]==r["entry_count"])
+              check(all(r[k]<=r["nonzero_flags_count"]<=r["entry_count"] for k in counts[3:-1]))
+              match=r["protected"] and r["self_relative"] and not any(r[k] for k in
+                      ("auto_inherit_requested","defaulted","other_control_bits_present"))
+              check(r["control_fixture_match"] is match)
+              category=("UNPROTECTED" if not r["protected"] else
+                        "PROTECTED_CONTROL_OUTSIDE_FIXTURE" if not match else
+                        "PROTECTED_ACE_FLAGS_OUTSIDE_FIXTURE" if r["nonzero_flags_count"] else
+                        "PROTECTED_FIXTURE_SHAPE_ONLY")
+              check(r["category"]==category)
+              return True
+          def main():
+              check(sys.platform=="win32" and sys.flags.isolated and sys.flags.dont_write_bytecode and sys.flags.no_site)
+              expected={"GITHUB_ACTIONS":"true","GITHUB_REPOSITORY":"edmilsonalmeida-ai/general-comandante",
+                        "GITHUB_REPOSITORY_ID":"1389293938","GITHUB_REPOSITORY_OWNER":"edmilsonalmeida-ai",
+                        "GITHUB_ACTOR":"edmilsonalmeida-ai","GITHUB_ACTOR_ID":"334182461","GITHUB_TRIGGERING_ACTOR":"edmilsonalmeida-ai",
+                        "GITHUB_EVENT_NAME":"workflow_dispatch","GITHUB_REF":"refs/heads/main","GITHUB_RUN_ATTEMPT":"1",
+                        "RUNNER_NAME":"GENERAL-LAB-WINDOWS","RUNNER_OS":"Windows","RUNNER_ARCH":"X64",
+                        "GITHUB_WORKFLOW_REF":"edmilsonalmeida-ai/general-comandante/.github/workflows/general26-cache-acl-shape-readonly-lab.yml@refs/heads/main"}
+              check(all(os.environ.get(k)==v for k,v in expected.items()) and os.environ.get("RUNNER_DEBUG")!="1")
+              sha=os.environ.get("GITHUB_SHA","");runid=os.environ.get("GITHUB_RUN_ID","")
+              check(re.fullmatch("[a-f0-9]{40}",sha) and re.fullmatch("[1-9][0-9]{0,19}",runid) and os.environ.get("GITHUB_WORKFLOW_SHA")==sha)
+              check(not any(os.environ.get(v) for v in ("SSL_CERT_FILE","SSL_CERT_DIR","SSLKEYLOGFILE")))
+              tls=ssl.create_default_context();check(tls.check_hostname and tls.verify_mode==ssl.CERT_REQUIRED)
+              url="https://codeload.github.com/edmilsonalmeida-ai/general-comandante/zip/"+sha
+              opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),Direct(),urllib.request.HTTPSHandler(context=tls))
+              with opener.open(url,timeout=35) as response:
+                  check(response.status==200 and response.geturl()==url);raw=response.read(33554433)
+              check(0<len(raw)<=33554432)
+              with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                  infos=z.infolist();check(len(infos)<10000)
+                  names=[i.filename for i in infos];check(len(names)==len(set(names)))
+                  prefix="general-comandante-"+sha+"/"
+                  verified={}
+                  for rel,pin in PINS.items():
+                      info=z.getinfo(prefix+rel);check(0<info.file_size<=131072)
+                      data=z.read(info);check(hashlib.sha256(data).hexdigest()==pin)
+                      verified[rel]=data
+              # No executable material is written to the host's default TEMP DACL.
+              # Create isolated module names exclusively from exact pinned bytes in memory.
+              base="experimentos/general26/pilot_stage1_candidate/"
+              modules=[
+                ("core.p2_windows_acl35","core/p2_windows_acl35.py"),
+                ("core.p2_windows_filesystem35","core/p2_windows_filesystem35.py"),
+                ("core.p2_windows_store35","core/p2_windows_store35.py"),
+                ("pilot8_windows_store",base+"core/pilot8_windows_store.py"),
+                ("classify26","experimentos/general26/cache_acl_shape_diagnostic/core/classify26.py"),
+                ("e26_diag","experimentos/general26/cache_acl_shape_diagnostic/core/e26_diag.py")]
+              check(all(n not in sys.modules for n in ["core"]+[n for n,_ in modules]))
+              for name in ("core",):
+                  pkg=types.ModuleType(name);pkg.__path__=[];pkg.__package__=name;sys.modules[name]=pkg
+              for name,rel in modules:
+                  module=types.ModuleType(name);module.__file__=rel;module.__package__=name.rpartition(".")[0]
+                  sys.modules[name]=module
+                  parent,_,child=name.rpartition(".")
+                  if parent:setattr(sys.modules[parent],child,module)
+                  exec(compile(verified[rel],rel,"exec"),module.__dict__)
+              probe=sys.modules["e26_diag"]
+              r=probe.run()
+              observed=validate_observation(r,probe)
+              print("E26_CACHE_ACL_SHAPE_READ_ONLY "+json.dumps({**r,"source_sha":sha,"run_id":runid},sort_keys=True,separators=(",",":")),flush=True)
+              if not observed:raise Halt("OBSERVATION_UNPROVEN")
+
+          if __name__=="__main__":
+              try:main()
+              except BaseException:
+                  # Fixed literal only. No exception, descriptor or raw values.
+                  print("E26_CACHE_ACL_SHAPE_READ_ONLY_STOP RECONCILE_READ_ONLY",flush=True)
+                  raise SystemExit(2)

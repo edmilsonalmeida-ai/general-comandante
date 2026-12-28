@@ -1,0 +1,7 @@
+# E26: diagnóstico isolado de etapa de custódia
+
+O run #130 / 52135809596, job 161213016719, parou com CUSTODY_UNVERIFIED antes de comprovar custódia, sem escrita, provedor, credencial ou T2. #26 8124770457. O código anterior condensava erros nativos e do guard histórico em um único enum.
+
+Este candidato preserva os predicados, única origem fixa, identidade, reparse/volume/link, DACL, lock do gateway, bounded handle read-only/share READ, config estável, histórico não vazio e cutoff, SQLite mode=ro e ausência de pendências. Acrescenta exclusivamente etapas controladas e classificação de tipos/códigos nativos conhecidos. Não muda #130 nem T2, não reexecuta seus runs. Qualquer falha continua STOP e limpa flags positivos; presença observada preservada, motivo e etapa são diagnósticos e não autorização. Nenhum valor de caminho, identidade, conteúdo, exceção bruta, credencial ou hash de ledger é publicado.
+
+13/13 fixtures (inclui ACL runner recusado antes de abrir/ler ledger, classes nativas e falha antes/depois de parent scope), 8/8 fontes pinadas; teste real native ainda necessário. Uma execução manual protegida em main attempt1 com autorização específica; se ACL ou outro controle recusar, não enfraquecer nem repetir diagnóstico sem delta. Se passar, readback pontual apenas, não autorização para T2 nem prova de fatura externa. LAB_ONLY, OPERATIONAL_GO=false, WRITE_ESCOLAR=NO_GO, paid_usd=0.
