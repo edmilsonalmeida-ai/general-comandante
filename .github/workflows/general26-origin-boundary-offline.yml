@@ -1,0 +1,24 @@
+name: E26 fixed origin boundary offline
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experimentos/general26/cache_acl_shape_diagnostic/core/*origin_boundary*.py'
+      - '.github/workflows/general26-origin-boundary-offline.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'lab/e26-fixed-host-origin-readonly-20261228'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Pure classification and syntax checks
+        working-directory: experimentos/general26/cache_acl_shape_diagnostic/core
+        run: |
+          python3 -B -m unittest -v test_origin_boundary26.py
+          python3 -B -c "import ast,pathlib;ast.parse(pathlib.Path('e26_origin_boundary_candidate.py').read_text())"
