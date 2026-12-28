@@ -1,0 +1,39 @@
+name: E26 origin launcher and disposable Windows checks
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experimentos/general26/cache_acl_shape_diagnostic/core/*eligibility*.py'
+      - 'experimentos/general26/cache_acl_shape_diagnostic/core/runner_evidence26.py'
+      - 'experimentos/general26/cache_acl_shape_diagnostic/core/test_rastro_origin26.py'
+      - '.github/workflows/general26-eligibility-offline.yml'
+      - '.github/workflows/general26-rastro-origin-readonly-lab.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: >-
+      github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.head.ref == 'lab/e26-real-shape-eligibility-ro-20261228'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante' && github.repository_id == '1389293938'
+      && github.run_attempt == '1'
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Verify exact HEAD, classifier deltas and protected launcher
+        env:
+          REVIEWED: ${{ github.event.pull_request.head.sha }}
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -cne $env:REVIEWED) { throw 'HEAD_MISMATCH' }
+          python.exe -I -B -S experimentos/general26/cache_acl_shape_diagnostic/core/test_rastro_origin26.py -v
+      - name: Exercise real token APIs only on a fresh hosted directory
+        shell: pwsh
+        run: python.exe -I -B -S experimentos/general26/cache_acl_shape_diagnostic/core/test_rastro_origin26.py --hosted
