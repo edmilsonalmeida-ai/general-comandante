@@ -29,6 +29,14 @@ class Test(unittest.TestCase):
         import inspect
         t=ast.parse(inspect.getsource(n.reopen_client_root))
         self.assertFalse(any(isinstance(x,ast.Call) and isinstance(x.func,ast.Attribute) and x.func.attr in ("create_directory","mkdir","create_database","unlink","write_text","write_bytes") for x in ast.walk(t)))
+    def test_valid_native_integer_flags(self):
+        # Reproduces old strict require(int(1)) fault; normal CPython flags are integer.
+        with self.assertRaises(ValueError):n.require(1)
+        n.require(n.context_ok("win32",(3,11),8,1,1,1))
+        for args in (("linux",(3,11),8,1,1,1),("win32",(3,11),8,0,1,1),
+                     ("win32",(3,11),8,1,0,1),("win32",(3,11),8,1,1,0),
+                     ("win32",(3,11),8,True,1,1),("win32",(3,10),8,1,1,1)):
+            with self.subTest(args=args):self.assertFalse(n.context_ok(*args))
     def test_platform_refused(self):
         if n.sys.platform!="win32":
             with self.assertRaises(ValueError):n.run()
