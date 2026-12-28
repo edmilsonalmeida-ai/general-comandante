@@ -1,5 +1,7 @@
 """Real signature and disposable database test; never connect to deployed LAB."""
 import os
+from pathlib import Path
+from fixture_pins_v2 import fixture_pin
 from uuid import uuid4
 import unittest
 
@@ -40,9 +42,12 @@ class NativeStatus(native.PostgreSQLTests):
         broker = Broker(connect, verifier, registry, {
             r: Binding(r, "general35_"+r, "test-"+r) for r in keys})
         admin.execute((native.ROOT / "sql/general_lab_queue.sql").read_text())
+        admin.execute(Path(__file__).with_name("receipt_v2_candidate.sql").read_text())
         # Fixture-only role and privileges on the disposable socket/database.
         admin.execute("CREATE ROLE general_winbridge_reader LOGIN")
         admin.execute("GRANT USAGE ON SCHEMA general_lab_queue TO general_winbridge_reader")
+        admin.execute("GRANT SELECT ON general_lab_queue.receipt_v2, general_lab_queue.lease_v2, "
+                      "general_lab_queue.executor_pin_v2 TO general_winbridge_reader")
         admin.execute("GRANT SELECT(id,request_digest,operation,state,fence,receipt_digest,worker) "
                       "ON general_lab_queue.job TO general_winbridge_reader")
         admin.execute("INSERT INTO general_colony35.broker_epoch VALUES (1,%s,%s)",
@@ -68,16 +73,16 @@ class NativeStatus(native.PostgreSQLTests):
         for r in keys:
             broker.execute(sign(keys[r], broker.seal, r, sessions[r], "open"))
         req = packet("general", "first")
-        out = gw.read(req, "first", job["id"], case)
+        out = gw.read_v2(req, "first", job["id"], case)
         self.assertEqual(out["snapshot"]["state"], "queued")
         self.assertFalse(out["windows_execution_proven"])
         self.assertFalse(out["worker_authenticated"])
         with self.assertRaises(PermissionError):
-            gw.read(packet("micelio", "other"), "other", job["id"], case)
+            gw.read_v2(packet("micelio", "other"), "other", job["id"], case)
         with self.assertRaises(PermissionError):
-            gw.read(packet("general", "wrong", "d3_canary"), "wrong", job["id"], case)
+            gw.read_v2(packet("general", "wrong", "d3_canary"), "wrong", job["id"], case)
         with self.assertRaises((PermissionError, psycopg.Error)):
-            gw.read(req, "first", job["id"], case)
+            gw.read_v2(req, "first", job["id"], case)
         # The fixture worker advances the existing queue via its native API.
         ident, digest, operation, fence, _ = admin.execute(
             "SELECT * FROM general_lab_queue.claim('lab-fixture',60)").fetchone()
@@ -85,22 +90,18 @@ class NativeStatus(native.PostgreSQLTests):
                                      (ident, "lab-fixture", fence)).fetchone()[0])
         self.assertTrue(admin.execute("SELECT general_lab_queue.complete(%s,%s,%s,%s)",
                                      (ident, "lab-fixture", fence, "a"*64)).fetchone()[0])
-        out = gw.read(packet("general", "second"), "second", job["id"], case)
-        self.assertEqual(out["snapshot"]["receipt_digest"], "a"*64)
-        self.assertFalse(out["windows_execution_proven"])
-        print("WINBRIDGE_BROKER_STATUS_NATIVE_PASS scope=disposable_postgres worker_authenticated=false")
+        with self.assertRaisesRegex(PermissionError, "V2_REQUIRED"):
+            gw.read_v2(packet("general", "second"), "second", job["id"], case)
+        self.assertFalse(hasattr(gw, "read"))
 
         # Native SDK integration, persisted V2 only. All authority below is disposable.
         import asyncio
         import json
         from secrets import token_hex
-        from pathlib import Path
         from authenticated_mcp import NAME, server
-        from authenticated_mcp import sign_receipt as legacy_sign, receipt_digest as legacy_digest
+        from fixture_v1 import sign_receipt as legacy_sign, receipt_digest as legacy_digest
         from receipt_context_v2 import sign_receipt, digest
         from mcp.shared.memory import create_connected_server_and_client_session
-        admin.execute(Path(__file__).with_name("receipt_v2_candidate.sql").read_text())
-        admin.execute("GRANT SELECT ON general_lab_queue.receipt_v2, general_lab_queue.lease_v2 TO general_winbridge_reader")
         worker_key = Ed25519PrivateKey.generate()
         worker, host, instance = "lab-fixture-signer", "host-fixture", token_hex(32)
         jobs = [request("g26-mcp-d3", "d3_canary"),
@@ -109,8 +110,10 @@ class NativeStatus(native.PostgreSQLTests):
         grants = {("general", j["id"]): j["case"] for j in jobs+[old]}
         pins = {(host,worker): worker_key.public_key().public_bytes_raw()}
         from lease_v2_candidate import LeaseAuthority
-        authority = LeaseAuthority(epoch=broker.auth.epoch,seal=broker.seal,instance=instance,
-                                   generation=broker.auth.generation,host_pins=pins)
+        scope = dict(epoch=broker.auth.epoch, seal=broker.seal, instance=instance,
+                     generation=broker.auth.generation)
+        fixture_pin(admin, host, worker, pins[(host, worker)], **scope)
+        authority = LeaseAuthority(**scope, host_pins=pins)
         signed_receipts = {}
         for j in jobs+[old]:
             admin.execute("SELECT general_lab_queue.submit(%s,%s,%s)",
@@ -118,13 +121,11 @@ class NativeStatus(native.PostgreSQLTests):
             ident, d, op, fence, _ = admin.execute(
                 "SELECT * FROM general_lab_queue.claim(%s,60)", (worker,)).fetchone()
             self.assertEqual((ident,d,op), (j["id"],j["request_digest"],j["operation"]))
-            ctx = authority.reserve(admin,j,host=host,worker=worker,fence=fence)
-            with self.assertRaises(psycopg.errors.UniqueViolation):
-                authority.reserve(admin,j,host=host,worker=worker,fence=fence)
-            self.assertTrue(admin.execute("SELECT general_lab_queue.mark_dispatched(%s,%s,%s)",
-                                         (ident,worker,fence)).fetchone()[0])
+            ctx = authority.reserve_and_mark(admin, j, host=host, worker=worker,
+                                             fence=fence, prove=worker_key.sign)
             with self.assertRaises(PermissionError):
-                authority.reserve(admin,j,host=host,worker=worker,fence=fence)
+                authority.reserve_and_mark(admin, j, host=host, worker=worker,
+                                           fence=fence, prove=worker_key.sign)
             if j == old:
                 envelope = legacy_sign(worker_key,j,worker,1,fence)
                 self.assertTrue(admin.execute("SELECT general_lab_queue.complete(%s,%s,%s,%s)",
@@ -149,7 +150,7 @@ class NativeStatus(native.PostgreSQLTests):
                           reservation(label,j["id"],j["case"]))
             return dict(signed=signed,query_id=label,job_id=j["id"],case=j["case"])
 
-        async def roundtrip(label, *, negatives=False, selected_instance=instance, selected_pins=pins):
+        async def roundtrip(label, *, negatives=False, selected_instance=instance, selected_pins=pins, revoked=False):
             private = StatusGateway(broker,read_connect,authorized_jobs=grants)
             async with create_connected_server_and_client_session(
                     server(private,queue_instance=selected_instance,host_pins=selected_pins)) as client:
@@ -157,7 +158,7 @@ class NativeStatus(native.PostgreSQLTests):
                 for i,j in enumerate(jobs):
                     args = make_args(j,label+str(i))
                     result = await client.call_tool(NAME,args)
-                    if selected_instance != instance or selected_pins != pins:
+                    if revoked or selected_instance != instance or selected_pins != pins:
                         self.assertTrue(result.isError)
                         continue
                     self.assertFalse(result.isError,str(result))
@@ -187,8 +188,9 @@ class NativeStatus(native.PostgreSQLTests):
         self.assertEqual(admin.execute("SELECT count(*) FROM general_lab_queue.job "
                                       "WHERE id IN ('g26-mcp-d3','g26-mcp-independent') "
                                       "AND state='complete' AND fence=1").fetchone()[0],2)
-        print("WINBRIDGE_AUTH_MCP_V2_PASS cases=2 reconnect=1 negatives=12 no_v1_fallback=true windows=false")
-        print("WINBRIDGE_LEASE_V2_FIXTURE_PASS pre_effect=2 atomic_completion=2 host_authenticated=false")
+        admin.execute("UPDATE general_lab_queue.executor_pin_v2 SET active=false")
+        asyncio.run(roundtrip("revoked", revoked=True))
+        print("WINBRIDGE_V2_MCP_REGRESSION cases=2 reconnect=1 legacy_denied=true host_authenticated=false")
 
 
 if __name__ == "__main__":

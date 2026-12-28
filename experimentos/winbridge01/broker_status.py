@@ -58,13 +58,7 @@ class StatusGateway:
             request(job_id, case)
         self._jobs = MappingProxyType(bindings)
 
-    def read(self, signed, query_id, job_id, case):
-        return self._read(signed, query_id, job_id, case, v2=False)
-
     def read_v2(self, signed, query_id, job_id, case):
-        return self._read(signed, query_id, job_id, case, v2=True)
-
-    def _read(self, signed, query_id, job_id, case, *, v2):
         if self._broker.seal != self._seal:
             raise PermissionError("GENERATION_CHANGED")
         frozen = json.loads(canonical(signed))
@@ -90,27 +84,36 @@ class StatusGateway:
                 cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
                 cur.execute("SET LOCAL search_path TO pg_catalog, pg_temp")
                 cur.execute("SET LOCAL statement_timeout TO '5s'")
-                cur.execute("SELECT current_database(), current_user")
-                if cur.fetchone() != ("general_lab", "general_winbridge_reader"):
+                cur.execute("SELECT current_database(), current_user, session_user")
+                if cur.fetchone() != ("general_lab", "general_winbridge_reader", "general_winbridge_reader"):
                     raise PermissionError("QUEUE_READER_DENIED")
                 cur.execute("SELECT id, request_digest, operation, state, fence, receipt_digest, worker "
                             "FROM general_lab_queue.job WHERE id=%s", (job_id,))
                 data = project(job, cur.fetchone())
                 context_record = None
-                if v2:
-                    cur.execute("SELECT l.context, r.envelope FROM general_lab_queue.receipt_v2 r "
-                                "JOIN general_lab_queue.lease_v2 l ON r.id=l.id AND r.context=l.context "
-                                "WHERE r.id=%s",
-                                (job_id,))
-                    context_record = cur.fetchone()
-                    if context_record is not None:
-                        context, envelope = context_record
-                        if (type(context) is not dict or context.get("seal") != self._seal
-                                or context.get("epoch") != self._broker.auth.epoch
-                                or type(context.get("generation")) is not int
-                                or context["generation"] != p["generation"]):
-                            raise PermissionError("RECEIPT_EPOCH_DENIED")
-                        context_record = {"context": context, "envelope": envelope}
+                cur.execute("""
+                    SELECT l.context, r.envelope, l.proof, p.public_key
+                    FROM general_lab_queue.receipt_v2 r
+                    JOIN general_lab_queue.lease_v2 l ON r.id=l.id AND r.context=l.context
+                    JOIN general_lab_queue.executor_pin_v2 p ON p.active
+                        AND p.host=l.context->>'host' AND p.worker=l.context->>'worker'
+                        AND p.epoch=l.context->>'epoch' AND p.seal=l.context->>'seal'
+                        AND p.queue_instance=l.context->>'queue_instance'
+                        AND p.generation::text=l.context->>'generation'
+                    WHERE r.id=%s
+                """, (job_id,))
+                found = cur.fetchone()
+                if (data["state"] == "complete") != (found is not None):
+                    raise PermissionError("V2_REQUIRED")
+                if found is not None:
+                    context, envelope, proof, pinned = found
+                    if (type(context) is not dict or context.get("seal") != self._seal
+                            or context.get("epoch") != self._broker.auth.epoch
+                            or type(context.get("generation")) is not int
+                            or context["generation"] != p["generation"]):
+                        raise PermissionError("RECEIPT_EPOCH_DENIED")
+                    context_record = {"context": context, "envelope": envelope,
+                                      "proof": proof, "pinned": pinned}
         if self._broker.seal != self._seal:
             raise PermissionError("GENERATION_CHANGED")
         return {"scope": "LAB_BROKER_ADMISSION_QUEUE_READBACK", "admission": r,

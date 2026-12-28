@@ -9,7 +9,8 @@ import unittest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from broker_status import project
 from contract import request
-from lease_v2_candidate import LeaseAuthority
+from lease_v2_candidate import LeaseAuthority, verify_proof
+from fixture_pins_v2 import fixture_pin
 from receipt_context_v2 import sign_receipt, verify, digest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -49,14 +50,14 @@ class RestartV2(unittest.TestCase):
                 host, worker = "host-restart-fixture", "lab-restart-fixture"
                 key = Ed25519PrivateKey.generate()
                 public = key.public_key().public_bytes_raw()
-                config = dict(epoch="restart-epoch",seal=token_hex(32),
-                              instance=token_hex(32),generation=1,
-                              host_pins={(host,worker):public})
-                authority = LeaseAuthority(**config)
+                scope = dict(epoch="restart-epoch", seal=token_hex(32),
+                             instance=token_hex(32), generation=1)
+                authority = LeaseAuthority(**scope, host_pins={(host, worker): public})
                 expected = {}
                 with db() as conn:
                     conn.execute((ROOT/"sql/general_lab_queue.sql").read_text())
                     conn.execute(Path(__file__).with_name("receipt_v2_candidate.sql").read_text())
+                    fixture_pin(conn, host, worker, public, **scope)
                     before = conn.execute("SELECT pg_postmaster_start_time()").fetchone()[0]
                     for job in jobs+[uncertain]:
                         conn.execute("SELECT general_lab_queue.submit(%s,%s,%s)",
@@ -65,9 +66,8 @@ class RestartV2(unittest.TestCase):
                             "SELECT * FROM general_lab_queue.claim(%s,60)",(worker,)).fetchone()
                         self.assertEqual((ident,d,op,fence),
                                          (job["id"],job["request_digest"],job["operation"],1))
-                        ctx = authority.reserve(conn,job,host=host,worker=worker,fence=fence)
-                        self.assertEqual(conn.execute("SELECT general_lab_queue.mark_dispatched(%s,%s,%s)",
-                                                      (ident,worker,fence)).fetchone(),(True,))
+                        ctx = authority.reserve_and_mark(conn, job, host=host, worker=worker,
+                                                         fence=fence, prove=key.sign)
                         env = sign_receipt(key,job,ctx)
                         if job != uncertain:
                             self.assertEqual(authority.complete(conn,job,env),"V2_FIXTURE_COMMITTED")
@@ -83,14 +83,18 @@ class RestartV2(unittest.TestCase):
                 with db() as conn:
                     after = conn.execute("SELECT pg_postmaster_start_time()").fetchone()[0]
                     self.assertGreater(after,before)
-                    authority = LeaseAuthority(**config)
+                    stored = conn.execute("SELECT public_key FROM general_lab_queue.executor_pin_v2 "
+                                          "WHERE host=%s AND worker=%s AND active", (host, worker)).fetchone()
+                    self.assertEqual(stored, (public,))
+                    authority = LeaseAuthority(**scope, host_pins={(host, worker): public})
                     for job in jobs:
                         row = conn.execute("SELECT id,request_digest,operation,state,fence,receipt_digest,worker "
                                            "FROM general_lab_queue.job WHERE id=%s",(job["id"],)).fetchone()
                         snap = project(job,row)
-                        ctx,env = conn.execute("SELECT l.context,r.envelope FROM general_lab_queue.lease_v2 l "
+                        ctx,env,proof = conn.execute("SELECT l.context,r.envelope,l.proof FROM general_lab_queue.lease_v2 l "
                                                "JOIN general_lab_queue.receipt_v2 r ON r.id=l.id AND r.context=l.context "
                                                "WHERE l.id=%s AND l.fence=1",(job["id"],)).fetchone()
+                        verify_proof(job, ctx, public, proof)
                         self.assertEqual((ctx,digest(env)),expected[job["id"]])
                         self.assertEqual(snap["fence"],1)
                         self.assertEqual(verify(job,ctx,public,env,

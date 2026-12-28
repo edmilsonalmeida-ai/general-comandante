@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from authenticated_mcp import ReceiptVerifier, receipt_digest, sign_receipt
+from fixture_v1 import ReceiptVerifier, receipt_digest, sign_receipt
 from broker_status import project
 from contract import request
 

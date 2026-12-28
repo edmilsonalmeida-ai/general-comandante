@@ -6,10 +6,25 @@ DO $$ BEGIN
         RAISE EXCEPTION 'GENERAL_LAB_DATABASE_REQUIRED';
     END IF;
 END $$;
+-- Empty by default. A different provisioning step pins the public identity
+-- in the disposable fixture. The runtime cannot enroll or replace a worker.
+CREATE TABLE general_lab_queue.executor_pin_v2 (
+    host text NOT NULL CHECK (host ~ '^[a-z0-9][a-z0-9-]{0,63}$'),
+    worker text NOT NULL UNIQUE CHECK (worker ~ '^lab-[a-z0-9][a-z0-9-]{0,59}$'),
+    epoch text NOT NULL CHECK (epoch ~ '^[a-z0-9][a-z0-9-]{0,63}$'),
+    seal text NOT NULL CHECK (seal ~ '^[0-9a-f]{64}$'),
+    queue_instance text NOT NULL CHECK (queue_instance ~ '^[0-9a-f]{64}$'),
+    generation bigint NOT NULL CHECK (generation>0),
+    public_key bytea NOT NULL UNIQUE CHECK (octet_length(public_key)=32),
+    active boolean NOT NULL DEFAULT false,
+    PRIMARY KEY (host,worker)
+);
+REVOKE ALL ON general_lab_queue.executor_pin_v2 FROM PUBLIC;
 CREATE TABLE general_lab_queue.lease_v2 (
     id text NOT NULL REFERENCES general_lab_queue.job(id),
     fence bigint NOT NULL CHECK (fence > 0),
     context jsonb NOT NULL CHECK (jsonb_typeof(context) = 'object'),
+    proof bytea NOT NULL CHECK (octet_length(proof)=64),
     PRIMARY KEY (id, fence),
     UNIQUE (id, context),
     CHECK ((context->>'fence' = fence::text) IS TRUE),

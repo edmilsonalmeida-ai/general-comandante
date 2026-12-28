@@ -6,69 +6,14 @@ No enrollment, dispatch, filesystem access, or remote deployment.
 """
 import json
 import re
-from hashlib import sha256
 from types import MappingProxyType
 
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from core.colony_postgres_broker import canonical
 from broker_status import StatusGateway
 from contract import request
+from lease_v2_candidate import verify_proof
 
-DOMAIN = "general-winbridge-worker-receipt-v1"
 NAME = "winbridge_status_authenticated"
-WORKER = re.compile(r"lab-[a-z0-9][a-z0-9-]{0,59}")
-HEX = re.compile(r"[0-9a-f]{128}")
-
-
-def receipt_frame(job, worker, generation, fence):
-    if (type(job) is not dict or job != request(job["id"], job["case"])
-            or type(worker) is not str or not WORKER.fullmatch(worker)
-            or type(generation) is not int or not 1 <= generation < 2**63
-            or type(fence) is not int or not 1 <= fence < 2**63):
-        raise ValueError("INVALID_WORKER_FRAME")
-    return {"domain": DOMAIN, "job": job, "worker": worker, "generation": generation,
-            "fence": fence, "result": "synthetic_readback_ok"}
-
-
-def sign_receipt(private_key, job, worker, generation, fence):
-    """Executor-side candidate; key custody and actual effect are external gates."""
-    frame = receipt_frame(job, worker, generation, fence)
-    return {"frame": frame, "signature": private_key.sign(canonical(frame)).hex()}
-
-
-def receipt_digest(envelope):
-    return sha256(canonical(envelope)).hexdigest()
-
-
-class ReceiptVerifier:
-    def __init__(self, *, worker, public_key, generation):
-        if (type(worker) is not str or not WORKER.fullmatch(worker)
-                or type(public_key) is not bytes or len(public_key) != 32
-                or type(generation) is not int or not 1 <= generation < 2**63):
-            raise PermissionError("PIN_REQUIRED")
-        self.worker, self.generation = worker, generation
-        self.key = Ed25519PublicKey.from_public_bytes(public_key)
-
-    def verify(self, job, envelope, snapshot):
-        try:
-            if type(envelope) is not dict or set(envelope) != {"frame", "signature"}:
-                raise ValueError
-            frozen = json.loads(canonical(envelope))
-            expected = receipt_frame(job, self.worker, self.generation, snapshot["fence"])
-            if (canonical(frozen["frame"]) != canonical(expected)
-                    or type(frozen["signature"]) is not str
-                    or not HEX.fullmatch(frozen["signature"])
-                    or snapshot["state"] != "complete"
-                    or snapshot["worker"] != self.worker
-                    or snapshot["id"] != job["id"]
-                    or snapshot["request_digest"] != job["request_digest"]
-                    or snapshot["receipt_digest"] != receipt_digest(frozen)):
-                raise ValueError
-            self.key.verify(bytes.fromhex(frozen["signature"]), canonical(expected))
-            return "PINNED_SIGNATURE_AND_QUEUE_DIGEST_MATCH"
-        except (InvalidSignature, ValueError, KeyError, TypeError, OverflowError, RecursionError):
-            raise PermissionError("WORKER_RECEIPT_DENIED") from None
 
 
 def server(gateway, *, queue_instance, host_pins):
@@ -121,9 +66,11 @@ def server(gateway, *, queue_instance, host_pins):
                         or ctx.get("fence") != snap["fence"]):
                     raise PermissionError("LEASE_CONTEXT_DENIED")
                 pin = pins.get((ctx.get("host"), ctx.get("worker")))
-                if pin is None:
+                if pin is None or record["pinned"] != pin:
                     raise PermissionError("HOST_PIN_DENIED")
-                status = verify(request(args["job_id"], args["case"]), ctx, pin,
+                job = request(args["job_id"], args["case"])
+                verify_proof(job, ctx, pin, record["proof"])
+                status = verify(job, ctx, pin,
                                 record["envelope"],
                                 {k: snap[k] for k in ("id", "request_digest", "state", "receipt_digest")}
                                 | {"context": ctx})
