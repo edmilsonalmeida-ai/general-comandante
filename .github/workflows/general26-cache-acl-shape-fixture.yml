@@ -1,0 +1,82 @@
+name: GENERAL E26 coherent DACL disposable fixture
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experimentos/general26/cache_acl_shape_diagnostic/core/classify26.py'
+      - 'experimentos/general26/cache_acl_shape_diagnostic/core/e26_diag.py'
+      - 'experimentos/general26/cache_acl_shape_diagnostic/core/native_fixture.py'
+      - '.github/workflows/general26-cache-acl-shape-fixture.yml'
+permissions:
+  contents: read
+concurrency:
+  group: general26-acl-shape-fixture-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  fixture:
+    if: >-
+      github.event.repository.private == false
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.head.ref == 'lab/e26-coherent-root-ro-20261228'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938'
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Prove coherent held DACL reads on one disposable directory
+        shell: python.exe -I -B -S {0}
+        run: |
+          import hashlib,os,stat,sys,types
+          from pathlib import Path
+          PINS={"core/p2_windows_acl35.py":"c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f","core/p2_windows_filesystem35.py":"9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25","core/p2_windows_store35.py":"a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4","experimentos/general26/pilot_stage1_candidate/core/pilot8_windows_store.py":"f3d2cafe56063f4ee7989d741a8c6c672eb3ef961fabc465fb1c2814da9eb123","experimentos/general26/cache_acl_shape_diagnostic/core/classify26.py":"6b57072c7d3852b621a1334ba4f0002e98362f2b73c03955a0b0647e883117be","experimentos/general26/cache_acl_shape_diagnostic/core/e26_diag.py":"50e22d7ff950ab3176e00688cefd9b54ad5a4722d55ab5376f0d4868742359dd","experimentos/general26/cache_acl_shape_diagnostic/core/native_fixture.py":"ed7081107d2ad894f3d115503d7601c2a4c2064ad16705e4edcf61d66b7a9b01"}
+          class Halt(Exception):pass
+          def need(ok):
+              if not ok:raise Halt("FIXTURE_BOOTSTRAP_REFUSED")
+          def main():
+              expected={"GITHUB_ACTIONS":"true","GITHUB_EVENT_NAME":"pull_request",
+                        "GITHUB_REPOSITORY":"edmilsonalmeida-ai/general-comandante",
+                        "GITHUB_REPOSITORY_ID":"1389293938","RUNNER_ENVIRONMENT":"github-hosted",
+                        "RUNNER_OS":"Windows","RUNNER_ARCH":"X64"}
+              need(sys.platform=="win32" and sys.flags.isolated and sys.flags.dont_write_bytecode and sys.flags.no_site)
+              need(all(os.environ.get(k)==v for k,v in expected.items()) and sys.version_info[:2]==(3,12))
+              need(not any(os.environ.get(k) for k in ("GITHUB_TOKEN","GH_TOKEN")) and os.environ.get("RUNNER_DEBUG")!="1")
+              root=Path(os.environ["GITHUB_WORKSPACE"])
+              need(root.is_absolute() and root.is_dir())
+              verified={}
+              for rel,pin in PINS.items():
+                  p=root/rel
+                  before=p.lstat()
+                  need(stat.S_ISREG(before.st_mode) and not before.st_file_attributes&0x400
+                       and before.st_nlink==1 and 0<before.st_size<=131072)
+                  data=p.read_bytes();after=p.lstat()
+                  need(all(getattr(before,k)==getattr(after,k) for k in ("st_dev","st_ino","st_mode","st_nlink","st_size","st_mtime_ns","st_ctime_ns","st_file_attributes"))
+                  and len(data)==before.st_size and hashlib.sha256(data).hexdigest()==pin)
+                  verified[rel]=data
+              modules=[
+                  ("core.p2_windows_acl35","core/p2_windows_acl35.py"),
+                  ("core.p2_windows_filesystem35","core/p2_windows_filesystem35.py"),
+                  ("core.p2_windows_store35","core/p2_windows_store35.py"),
+                  ("pilot8_windows_store","experimentos/general26/pilot_stage1_candidate/core/pilot8_windows_store.py"),
+                  ("classify26","experimentos/general26/cache_acl_shape_diagnostic/core/classify26.py"),
+                  ("e26_diag","experimentos/general26/cache_acl_shape_diagnostic/core/e26_diag.py"),
+                  ("native_fixture","experimentos/general26/cache_acl_shape_diagnostic/core/native_fixture.py")]
+              need(all(n not in sys.modules for n in ["core"]+[n for n,_ in modules]))
+              pkg=types.ModuleType("core");pkg.__path__=[];pkg.__package__="core";sys.modules["core"]=pkg
+              for name,rel in modules:
+                  m=types.ModuleType(name);m.__file__=rel;m.__package__=name.rpartition(".")[0]
+                  sys.modules[name]=m
+                  parent,_,child=name.rpartition(".")
+                  if parent:setattr(sys.modules[parent],child,m)
+                  exec(compile(verified[rel],rel,"exec"),m.__dict__)
+              sys.modules["native_fixture"].main()
+          if __name__=="__main__":
+              try:main()
+              except BaseException:
+                  print("E26_DISPOSABLE_COHERENT_DACL_FIXTURE_STOP",flush=True)
+                  raise SystemExit(2)
