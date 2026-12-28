@@ -1,0 +1,5 @@
+# GENERAL #35 — D3 closed-domain rule candidate (inactive LAB)
+
+No runtime integration, provider, hosted workflow, protected host, ledger, B02 or held-out B03. This is an isolated reproducible **rule-based closed-domain** candidate, not model learning. Explicit trusted vocabulary domain/revision/SHA and independent domain-owner governance required; content hash proves integrity, not semantic authority. Never bless new aliases per case. Unknown/qualified/unrecognized values are refused under the fixed vocabulary. No arbitrary language claim.
+
+Reproduce from this directory: `python -B -m unittest discover -q`. Public DEV05 only. 23 tests; 8 cases/32 labels/8 calculations/4 classification paired contrasts. Separate audit of 4 new examples/16 decisions/4 calculations, one fixed-operand paired contrast, 11 negatives, #35 comment 8136609737. No B02 reuse, no provider/model calls. B02 and DEV01–03 remain historical STOP. Do not treat DEV05 as blind evidence or homologation. Do not deploy until approved issuer/revision and actual signed integration gate. LAB_ONLY; OPERATIONAL_GO=false.
