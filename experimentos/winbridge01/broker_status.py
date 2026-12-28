@@ -98,7 +98,9 @@ class StatusGateway:
                 data = project(job, cur.fetchone())
                 context_record = None
                 if v2:
-                    cur.execute("SELECT context, envelope FROM general_lab_queue.receipt_v2 WHERE id=%s",
+                    cur.execute("SELECT l.context, r.envelope FROM general_lab_queue.receipt_v2 r "
+                                "JOIN general_lab_queue.lease_v2 l ON r.id=l.id AND r.context=l.context "
+                                "WHERE r.id=%s",
                                 (job_id,))
                     context_record = cur.fetchone()
                     if context_record is not None:
