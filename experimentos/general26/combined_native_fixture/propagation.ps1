@@ -177,6 +177,68 @@ try {
  $rootPlan=Reduce $rb $target 1
  $opPlanned=Rights $rootPlan $null $identity.Token $groupBytes
  Need ($opPlanned -eq $effective[$root].operator) 'PREFLIGHT_OPERATOR'
+ # Read-only counterfactual for EVERY known object, including sibling branch.
+ # Do not treat a projected descriptor as evidence of actual propagation.
+ function Project([byte[]]$bytes){
+  $sd=Raw $bytes
+  foreach($ace in $sd.DiscretionaryAcl){
+   Need ($ace.GetType() -eq [Security.AccessControl.CommonAce] -and !$ace.IsCallback -and [int]$ace.AceType -eq 0) 'PROJECT_UNSUPPORTED_ACE'
+   if($ace.SecurityIdentifier.Value -in @($group,$target)){
+    Need ([uint32]$ace.AccessMask -eq $old) 'PROJECT_ORIGIN_MISMATCH'
+    $ace.AccessMask=[int]($old -band $allowed)
+   }
+  }
+  return ,(Bytes $sd)
+ }
+ function InventoryMatches($expected){
+  $actual=@($parent)
+  $items=@(Get-ChildItem -LiteralPath $parent -Force -Recurse)
+  Need ($items.Count -le 32) 'INVENTORY_BOUND'
+  foreach($item in $items){
+   Need (!(($item.Attributes -band [IO.FileAttributes]::ReparsePoint))) 'INVENTORY_REPARSE'
+   $actual+= $item.FullName
+  }
+  return (@($actual | Sort-Object) -join ';') -ceq (@($expected | Sort-Object) -join ';')
+ }
+ function RequireRoles($roles,$rightsByNode,$inventoryComplete){
+  if(!$inventoryComplete -or @($rightsByNode.Keys).Count -ne $nodes.Count){return $false}
+  if (@($roles).Count -ne 3 -or @($roles | Sort-Object -Unique).Count -ne 3){return $false}
+  foreach($role in @('operator','runner','service')){
+   if($role -notin $roles){return $false}
+   foreach($p in $nodes){
+    if(!$rightsByNode.ContainsKey($p) -or !$rightsByNode[$p].ContainsKey($role)){return $false}
+    $q=$rightsByNode[$p][$role]
+    if($q.before -ne $q.after -or ($q.after -band 0x00020001) -ne 0x00020001){return $false}
+    if($p -in @($parent,$root,$child,$nested,$sibling) -and ($q.after -band 6) -ne 6){return $false}
+   }
+  }
+  return $true
+ }
+ Need (InventoryMatches $nodes) 'PREFLIGHT_INVENTORY_DRIFT'
+ Need (!(InventoryMatches @($nodes | Where-Object {$_ -ne $siblingFile}))) 'OMITTED_SIBLING_NOT_REFUSED'
+ $predicted=@{};$projectedRights=@{};$dependent=@{}
+ foreach($p in $nodes){
+  $projected=Project $before[$p];$predicted[$p]=$projected
+  $op=Rights $projected $null $identity.Token $groupBytes
+  $ob=Rights $projected $observerBytes ([IntPtr]::Zero) $null
+  $tr=Rights $projected $targetBytes ([IntPtr]::Zero) $groupBytes
+  $gr=Rights $projected $observerBytes ([IntPtr]::Zero) $groupBytes
+  Need ($op -eq $effective[$p].operator -and $ob -eq $effective[$p].observer) 'PREFLIGHT_RIGHTS_LOST'
+  Need (($tr -band $effective[$p].target) -eq $tr -and ($gr -band $effective[$p].member) -eq $gr -and ($tr -band 6) -eq 0 -and ($gr -band 6) -eq 0) 'PREFLIGHT_EXCESS'
+  # Role fixtures use the same disposable token deliberately; no claim of
+  # three separate real principals or services. Negative substitutes group-only.
+  $pair=@{before=$effective[$p].operator;after=$op}
+  $projectedRights[$p]=@{operator=$pair;runner=$pair;service=$pair}
+  $dependent[$p]=@{operator=$pair;runner=@{before=$effective[$p].member;after=$gr};service=$pair}
+ }
+ Need (RequireRoles @('operator','runner','service') $projectedRights $true) 'PREFLIGHT_ROLE_FIXTURE'
+ Need (!(RequireRoles @('operator','runner') $projectedRights $true)) 'MISSING_SERVICE_NOT_REFUSED'
+ Need (!(RequireRoles @('operator','runner','service') $dependent $true)) 'GROUP_DEPENDENT_NOT_REFUSED'
+ Need (!(RequireRoles @('operator','runner','service') $projectedRights $false)) 'INCOMPLETE_INVENTORY_NOT_REFUSED'
+ # No actual writes have occurred since baseline; fail closed if drift.
+ foreach($p in $nodes){Need (EqualBytes (Current $p) $before[$p]) 'PREFLIGHT_BASELINE_DRIFT'}
+ foreach($p in $outsideNodes){Need (EqualBytes (Current $p) $outsideBefore[$p]) 'PREFLIGHT_OUTSIDE_DRIFT'}
+ Write-Output 'E26_COMBINED_PREFLIGHT_PASS objects=7 missing_service_refused=true group_dependency_refused=true omitted_sibling_refused=true inventory_refused=true roles_simulated=true'
  $touched=$false;$completed=$false
  try {
   $touched=$true
@@ -187,6 +249,7 @@ try {
   [E26CombinedNative]::WriteDacl($rh,$rootPlan)
   foreach($p in $nodes){
    $after=Current $p;$oldSd=Raw $before[$p];$newSd=Raw $after
+   Need (EqualBytes (Bytes $newSd) $predicted[$p]) 'COUNTERFACTUAL_NATIVE_MISMATCH'
    Need ($oldSd.ControlFlags -eq $newSd.ControlFlags -and $oldSd.DiscretionaryAcl.Count -eq $newSd.DiscretionaryAcl.Count) 'SHAPE_CHANGED'
    for($i=0;$i -lt $oldSd.DiscretionaryAcl.Count;$i++){
     $x=$oldSd.DiscretionaryAcl[$i];$y=$newSd.DiscretionaryAcl[$i]
