@@ -26,6 +26,11 @@ SUITES = (
     "test_g4_native_preflight35.py",
     "test_g4_workflow_policy35.py",
     "test_g4_signed_connect35.py",
+    "test_d3_pilot_journal35.py",
+    "test_d3_pilot_effect35.py",
+    "test_d3_pilot_actor_pin35.py",
+    "test_d3_pilot_workflow35.py",
+    "test_d3_pilot_wire35.py",
 )
 BOOT = (
     "import sys,runpy,pathlib;"

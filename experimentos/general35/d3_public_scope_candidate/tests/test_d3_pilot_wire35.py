@@ -1,0 +1,98 @@
+"""Full signed wire fixture. Synthetic DB/HTTP, actual signatures and journal.
+Never a native authority or live call."""
+import copy,hashlib,json,queue,sqlite3,threading,time,unittest
+from contextlib import contextmanager
+from datetime import datetime,timezone
+from unittest.mock import patch
+from uuid import uuid4
+from core import d3_pilot_effect35 as m,d3_pilot_journal35 as j,d3_public_actor35 as actor
+from core.ring9_host_readback import OLD_RECEIPT_PIN
+from general_executor.public_get44 import RawResponse
+import test_ring9_runtime as f
+class Journal:
+    def __init__(self,meta):
+        self.ident=('fixture',);self.input=meta;self.meta=j.meta_bytes(meta,self.ident);self.seq=0
+        self.db=sqlite3.connect(':memory:',isolation_level=None)
+        for s in j.SCHEMA:self.db.execute(s)
+        self.db.execute('INSERT INTO ctl VALUES(1,?)',(self.meta,))
+    def verify(self,x):return self.ident
+    def append(self,phase,state,value,evidence=None):
+        self.db.execute('BEGIN')
+        try:j.append_event(self.db,self.meta,self.seq,phase,state,value,evidence);self.db.commit()
+        except BaseException:self.db.rollback();raise
+        self.seq+=1
+class Row:
+    def __init__(self,x):self.x=x
+    def fetchone(self):return (self.x,)
+class Conn:
+    autocommit=True
+    def __init__(self,base):self.state=copy.deepcopy(base);self.calls=0;self.fail_after=False
+    @contextmanager
+    def transaction(self):
+        yield
+        if self.fail_after:raise RuntimeError('synthetic uncertain commit')
+    def execute(self,sql,params=None):
+        if sql!=m.DISPATCH:return None
+        q=json.loads(params[0]);self.calls+=1;r=q['actor'];s=q['session'];a=q['action'];v=q['args']
+        data=s if a in ('open','close') else {'key':v['key'],'version':1};raw=m.canonical(data).decode()
+        receipt={'receipt_id':str(uuid4()),'generation':2,'agent_id':r,'session_id':s,'action':a,
+                 'subject':v.get('key',s),'request_sha256':q['request_sha256'],'result_sha256':hashlib.sha256(raw.encode()).hexdigest(),
+                 'repeated':False,'recorded_at':datetime.now(timezone.utc).isoformat()}
+        self.state['receipts'].append(receipt)
+        if a=='open':self.state['sessions'].append({'session_id':s,'agent_id':r,'closed':False})
+        elif a=='close':self.state['sessions'][-1]['closed']=True
+        else:self.state['memories'].append({'agent_id':r,'key':v['key'],'version':1,'ref':v['value']})
+        return Row({'receipt':receipt,'result_text':raw})
+class Wire(unittest.TestCase):
+    def run_case(self,mode):
+        fixture=f.RingTests();fixture.setUp();now=int(time.time())
+        from core.colony_postgres_broker import Authenticator,Binding,Broker
+        from core.colony_registry import ColonyRegistry
+        from core.ring9_runtime import Ring
+        from pathlib import Path
+        manifest=fixture.broker.registry.export_manifest()
+        for entry in manifest['agents']:entry['runtime_binding']=hashlib.sha256(entry['role'].encode()).hexdigest()
+        inventory=Path(f.__file__).resolve().parents[1]/'docs/missoes/role_inventory35.json'
+        registry=ColonyRegistry(manifest,inventory_path=inventory)
+        auth=Authenticator({k:bytes.fromhex(v) for k,v in fixture.broker.auth.public.items()},audience='fixture',
+            epoch='e'*64,generation=2,manifest_digest=registry.digest)
+        broker=Broker(fixture.db.connect,auth,registry,{v.agent_id:Binding(v.agent_id,'general35_'+v.role,v.runtime_binding) for v in registry.list_agents()})
+        ring=Ring(broker.seal,fixture.actors)
+        plan=m.scope.build_plan(broker,ring,{k:str(uuid4()) for k in m.scope.ASSIGNMENTS},
+                {k:uuid4().hex for k in m.scope.ASSIGNMENTS},issued=now-1,expires=now+120,code_pin='a'*64)
+        base={'seal':plan.seal,'old_receipt_count':77,'old_receipt_digest':OLD_RECEIPT_PIN,'sessions':[],
+              'receipts':[],'messages':[],'acks':[],'memories':[]}
+        before=m.scope.hash_obj(m.stable_snapshot(base));meta={k:'b'*64 for k in j.KEYS}
+        meta.update(plan=plan.id,before=before,code=plan.code_pin);journal=Journal(meta);conn=Conn(base)
+        send,receive=queue.Queue(),queue.Queue();t=plan.task(m.ROLE);errors=[];gets=[]
+        b=actor.LaunchBinding(t.role,t.actor,t.runtime,t.session,t.actor_public,plan.seal,plan.manifest,plan.epoch,plan.id,plan.code_pin,'live_http')
+        def peer():
+            try:actor.serve(plan.body,b,fixture.keys[t.role],lambda n:send.get(timeout=1),receive.put)
+            except BaseException as e:errors.append(type(e).__name__)
+        thread=threading.Thread(target=peer,daemon=True);thread.start()
+        def public():
+            gets.append(journal.seq);self.assertEqual(journal.seq,5)
+            if mode=='get_failure':raise RuntimeError('synthetic timeout')
+            body=json.dumps({'id':5104203,'nome':'Fixture','microrregiao':{'mesorregiao':{'UF':{'id':51,'sigla':'MT'}}}}).encode()
+            return RawResponse(m.public.URL,200,'application/json',body,'identity')
+        def lease():return not(mode=='lease_loss' and journal.seq==5)
+        conn.fail_after=mode=='commit_uncertain'
+        try:
+            with patch.object(m,'PilotJournal',Journal),patch.object(m.anchor,'CURRENT_PIN',before),patch.object(m,'HostReadback',lambda *a:lambda:copy.deepcopy(conn.state)),patch.object(m.public,'fetch_once',public):
+                args=dict(expected_plan_id=plan.id,expected_before=before,expected_meta=meta,lease=lease,verify_files=lambda:True,
+                    receive=lambda n:receive.get(timeout=1),send=send.put)
+                if mode=='ok':
+                    result=m.execute_pilot(conn,broker,ring,plan,journal,**args)
+                    self.assertEqual(result['status'],'G4_FORRAGEIRAS_PILOT_PROVISIONAL')
+                    self.assertEqual(result['broker_receipts_new'],4)
+                else:
+                    with self.assertRaises(Exception):m.execute_pilot(conn,broker,ring,plan,journal,**args)
+            self.assertEqual((journal.seq,conn.calls,gets),{'ok':(10,4,[5]),'get_failure':(5,2,[5]),'lease_loss':(5,2,[]),'commit_uncertain':(1,1,[])}[mode])
+            self.assertEqual(len(j.audit(journal.db,journal.meta)[0]),journal.seq)
+        finally:thread.join(2);journal.db.close()
+        if mode=='ok':self.assertEqual(errors,[])
+    def test_full_fixture_wire(self):self.run_case('ok')
+    def test_get_failure_no_repeat(self):self.run_case('get_failure')
+    def test_lost_lease_before_get(self):self.run_case('lease_loss')
+    def test_unknown_commit_no_repeat(self):self.run_case('commit_uncertain')
+if __name__=='__main__':unittest.main(verbosity=2)
