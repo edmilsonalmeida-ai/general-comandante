@@ -1,0 +1,22 @@
+name: E26 read-only structural eligibility offline
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experimentos/general26/cache_acl_shape_diagnostic/core/*eligibility*.py'
+      - '.github/workflows/general26-eligibility-offline.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'lab/e26-real-shape-eligibility-ro-20261228'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Pure synthetic structural classification tests
+        working-directory: experimentos/general26/cache_acl_shape_diagnostic/core
+        run: python3 -B -m unittest -v test_eligibility26.py
