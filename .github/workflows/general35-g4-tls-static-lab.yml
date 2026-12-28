@@ -1,0 +1,71 @@
+name: GENERAL G4 TLS static prerequisites LAB
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_diagnostic_sha256:
+        description: Independently reviewed embedded diagnostic SHA256
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: general35-local-readiness
+  cancel-in-progress: false
+jobs:
+  static_tls_no_effect:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.run_attempt == '1'
+    environment: lab
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 2
+    steps:
+      - name: Offline driver and trust prerequisites only
+        shell: python.exe -I -B -S {0}
+        env:
+          REVIEWED_PIN: ${{ inputs.reviewed_diagnostic_sha256 }}
+        run: |
+          import base64,hashlib,json,os,pathlib,subprocess,sys
+          PROGRAM='IiIiRzQgbmF0aXZlIGRlcGVuZGVuY3kvdHJ1c3QgZGlhZ25vc2lzIG9ubHkuIE5ldmVyIGNvbm5lY3RzIHRvIFBvc3RncmVTUUwuIiIiCmltcG9ydCBqc29uCmltcG9ydCBvcwppbXBvcnQgc3NsCmltcG9ydCBzdGF0CmltcG9ydCBzeXMKZnJvbSBwYXRobGliIGltcG9ydCBQYXRoCmZyb20gaW1wb3J0bGliLm1ldGFkYXRhIGltcG9ydCB2ZXJzaW9uCgpkZWYgcmVzdWx0KHN0YXR1cyk6CiAgICByZXR1cm4geyJzdGF0dXMiOiBzdGF0dXMsICJjcmVkZW50aWFsX2FjY2Vzc2VkIjogRmFsc2UsICJwb3N0Z3Jlc19jb25uZWN0ZWQiOiBGYWxzZSwKICAgICAgICAgICAgIm5ldHdvcmtfY2FsbHMiOiAwLCAicXVlcmllcyI6IDAsICJsZWFzZV9hY3F1aXJlZCI6IEZhbHNlLAogICAgICAgICAgICAiYWN0b3JfY2FsbHMiOiAwLCAicHJvdmlkZXJfY2FsbHMiOiAwLCAid3JpdGVzIjogMCwKICAgICAgICAgICAgImRpc3BhdGNoX2F1dGhvcml6ZWQiOiBGYWxzZSwgInBhaWRfdXNkIjogMH0KCmRlZiBkaWFnbm9zZSgqLGxvYWRfZHJpdmVyLGxvYWRfY2VydGlmaSxwcmVmaXgsY29udGV4dF9mYWN0b3J5KToKICAgIHRyeTogZHJpdmVyPWxvYWRfZHJpdmVyKCkKICAgIGV4Y2VwdCBFeGNlcHRpb246IHJldHVybiByZXN1bHQoIlBTWUNPUEdfSU1QT1JUX1JFRlVTRUQiKQogICAgdHJ5OiBsaWJwcT1kcml2ZXIucHEudmVyc2lvbigpCiAgICBleGNlcHQgRXhjZXB0aW9uOiByZXR1cm4gcmVzdWx0KCJMSUJQUV9WRVJTSU9OX1VOUFJPVkVOIikKICAgIGlmIHR5cGUobGlicHEpIGlzIG5vdCBpbnQgb3IgbGlicHE8MTcwMDAwOiByZXR1cm4gcmVzdWx0KCJMSUJQUV9WRVJTSU9OX1JFRlVTRUQiKQogICAgdHJ5OiBjZXJ0aWZpLHBhY2thZ2VfdmVyc2lvbj1sb2FkX2NlcnRpZmkoKQogICAgZXhjZXB0IEV4Y2VwdGlvbjogcmV0dXJuIHJlc3VsdCgiQ0VSVElGSV9JTVBPUlRfT1JfTUVUQURBVEFfUkVGVVNFRCIpCiAgICBpZiBwYWNrYWdlX3ZlcnNpb24hPSIyMDI2LjEwLjIzIjogcmV0dXJuIHJlc3VsdCgiQ0VSVElGSV9WRVJTSU9OX1JFRlVTRUQiKQogICAgdHJ5OgogICAgICAgIGNhPVBhdGgoY2VydGlmaS53aGVyZSgpKS5yZXNvbHZlKHN0cmljdD1UcnVlKQogICAgICAgIHJvb3Q9UGF0aChwcmVmaXgpLnJlc29sdmUoc3RyaWN0PVRydWUpCiAgICAgICAgaWYgcm9vdCBub3QgaW4gY2EucGFyZW50czogcmV0dXJuIHJlc3VsdCgiQ0FfT1VUU0lERV9JTlRFUlBSRVRFUiIpCiAgICAgICAgYmVmb3JlPWNhLnN0YXQoKQogICAgICAgIGlmIG5vdCBzdGF0LlNfSVNSRUcoYmVmb3JlLnN0X21vZGUpIG9yIG5vdCAwPGJlZm9yZS5zdF9zaXplPD0xMDQ4NTc2OgogICAgICAgICAgICByZXR1cm4gcmVzdWx0KCJDQV9GSUxFX1JFRlVTRUQiKQogICAgICAgIHdpdGggY2Eub3BlbigicmIiKSBhcyBmOgogICAgICAgICAgICBpZiBub3QgZi5yZWFkKDEpOiByZXR1cm4gcmVzdWx0KCJDQV9GSUxFX1JFRlVTRUQiKQogICAgICAgIGFmdGVyPWNhLnN0YXQoKQogICAgICAgIGlmIChiZWZvcmUuc3RfZGV2LGJlZm9yZS5zdF9pbm8sYmVmb3JlLnN0X3NpemUsYmVmb3JlLnN0X210aW1lX25zKSE9KGFmdGVyLnN0X2RldixhZnRlci5zdF9pbm8sYWZ0ZXIuc3Rfc2l6ZSxhZnRlci5zdF9tdGltZV9ucyk6CiAgICAgICAgICAgIHJldHVybiByZXN1bHQoIkNBX0ZJTEVfRFJJRlQiKQogICAgZXhjZXB0IEV4Y2VwdGlvbjogcmV0dXJuIHJlc3VsdCgiQ0FfRklMRV9VTlBST1ZFTiIpCiAgICB0cnk6IGN0eD1jb250ZXh0X2ZhY3RvcnkoY2FmaWxlPXN0cihjYSkpCiAgICBleGNlcHQgRXhjZXB0aW9uOiByZXR1cm4gcmVzdWx0KCJQWVRIT05fQ0FfUEFSU0VfUkVGVVNFRCIpCiAgICBpZiBjdHguY2hlY2tfaG9zdG5hbWUgaXMgbm90IFRydWUgb3IgY3R4LnZlcmlmeV9tb2RlIT1zc2wuQ0VSVF9SRVFVSVJFRCBvciBjdHgua2V5bG9nX2ZpbGVuYW1lIGlzIG5vdCBOb25lOgogICAgICAgIHJldHVybiByZXN1bHQoIlBZVEhPTl9DQV9DT05URVhUX1JFRlVTRUQiKQogICAgcmV0dXJuIHJlc3VsdCgiVExTX1NUQVRJQ19QUkVSRVFVSVNJVEVTX01BVENIX09OTFkiKQoKZGVmIG5hdGl2ZSgpOgogICAgaWYgc3lzLnBsYXRmb3JtIT0id2luMzIiIG9yIG5vdCBzeXMuZmxhZ3MuaXNvbGF0ZWQgb3Igbm90IHN5cy5mbGFncy5kb250X3dyaXRlX2J5dGVjb2RlOgogICAgICAgIHJldHVybiByZXN1bHQoIk5BVElWRV9DT05URVhUX1JFRlVTRUQiKQogICAgaWYgYW55KGsudXBwZXIoKS5zdGFydHN3aXRoKCgiUEciLCJTU0xfQ0VSVF8iLCJPUEVOU1NMXyIpKSBvciBrLnVwcGVyKCkgaW4KICAgICAgICAgICAoIlNTTEtFWUxPR0ZJTEUiLCJSRVFVRVNUU19DQV9CVU5ETEUiLCJDVVJMX0NBX0JVTkRMRSIpIGZvciBrIGluIG9zLmVudmlyb24pOgogICAgICAgIHJldHVybiByZXN1bHQoIkFNQklFTlRfQ09OVEVYVF9SRUZVU0VEIikKICAgIGRlZiBkcml2ZXIoKToKICAgICAgICBpbXBvcnQgcHN5Y29wZwogICAgICAgIHJldHVybiBwc3ljb3BnCiAgICBkZWYgY2EoKToKICAgICAgICBpbXBvcnQgY2VydGlmaQogICAgICAgIHJldHVybiBjZXJ0aWZpLHZlcnNpb24oImNlcnRpZmkiKQogICAgcmV0dXJuIGRpYWdub3NlKGxvYWRfZHJpdmVyPWRyaXZlcixsb2FkX2NlcnRpZmk9Y2EscHJlZml4PXN5cy5wcmVmaXgsY29udGV4dF9mYWN0b3J5PXNzbC5jcmVhdGVfZGVmYXVsdF9jb250ZXh0KQoKaWYgX19uYW1lX189PSJfX21haW5fXyI6CiAgICB0cnk6IHJlY29yZD1uYXRpdmUoKQogICAgZXhjZXB0IEJhc2VFeGNlcHRpb246IHJlY29yZD1yZXN1bHQoIlNUQVRJQ19VTkNMQVNTSUZJRUQiKQogICAgcHJpbnQoanNvbi5kdW1wcyhyZWNvcmQsc29ydF9rZXlzPVRydWUsc2VwYXJhdG9ycz0oIiwiLCI6IikpLGZsdXNoPVRydWUpCiAgICBzeXMuZXhpdCgwIGlmIHJlY29yZFsic3RhdHVzIl09PSJUTFNfU1RBVElDX1BSRVJFUVVJU0lURVNfTUFUQ0hfT05MWSIgZWxzZSAxKQo='
+          PIN='f2a6d023998a4f52c414983c7837ab00dce4f651376a75c149cb8b3f95a6dd8b'
+          MATCH="TLS_STATIC_PREREQUISITES_MATCH_ONLY"
+          ALLOWED={MATCH,"PSYCOPG_IMPORT_REFUSED","LIBPQ_VERSION_UNPROVEN","LIBPQ_VERSION_REFUSED",
+                   "CERTIFI_IMPORT_OR_METADATA_REFUSED","CERTIFI_VERSION_REFUSED","CA_OUTSIDE_INTERPRETER",
+                   "CA_FILE_REFUSED","CA_FILE_DRIFT","CA_FILE_UNPROVEN","PYTHON_CA_PARSE_REFUSED",
+                   "PYTHON_CA_CONTEXT_REFUSED","NATIVE_CONTEXT_REFUSED","AMBIENT_CONTEXT_REFUSED","STATIC_UNCLASSIFIED"}
+          FIXED={"credential_accessed":False,"postgres_connected":False,"network_calls":0,"queries":0,
+                 "lease_acquired":False,"actor_calls":0,"provider_calls":0,"writes":0,
+                 "dispatch_authorized":False,"paid_usd":0}
+          def run():
+              expected={"RUNNER_NAME":"GENERAL-LAB-WINDOWS","RUNNER_OS":"Windows","RUNNER_ENVIRONMENT":"self-hosted",
+                        "GITHUB_ACTIONS":"true","GITHUB_ACTOR":"edmilsonalmeida-ai","GITHUB_ACTOR_ID":"334182461",
+                        "GITHUB_REPOSITORY":"edmilsonalmeida-ai/general-comandante","GITHUB_REPOSITORY_ID":"1389293938",
+                        "GITHUB_REF":"refs/heads/main","GITHUB_EVENT_NAME":"workflow_dispatch","GITHUB_RUN_ATTEMPT":"1",
+                        "GITHUB_TRIGGERING_ACTOR":"edmilsonalmeida-ai"}
+              if not (sys.platform=="win32" and sys.flags.isolated and sys.flags.dont_write_bytecode and sys.flags.no_site
+                      and all(os.environ.get(k)==v for k,v in expected.items()) and os.environ.get("RUNNER_DEBUG")!="1"):
+                  raise ValueError
+              source=base64.b64decode(PROGRAM,validate=True)
+              if hashlib.sha256(source).hexdigest()!=PIN or os.environ.pop("REVIEWED_PIN",None)!=PIN:
+                  raise ValueError
+              python=pathlib.Path(os.environ["LOCALAPPDATA"])/"GENERAL"/"operador-venv"/"Scripts"/"python.exe"
+              if not python.is_file() or python.resolve(strict=True)!=python:
+                  raise ValueError
+              keep={"SYSTEMROOT","WINDIR","SYSTEMDRIVE","USERPROFILE","LOCALAPPDATA","TEMP","TMP","USERNAME","COMPUTERNAME"}
+              env={k:v for k,v in os.environ.items() if k.upper() in keep}
+              env["PATH"]=str(pathlib.Path(os.environ["SYSTEMROOT"])/"System32")
+              proc=subprocess.run([str(python),"-I","-B","-c",source.decode("utf-8")],env=env,
+                                  stdin=subprocess.DEVNULL,capture_output=True,timeout=35,check=False)
+              if proc.stderr or len(proc.stdout)>4096: raise ValueError
+              data=json.loads(proc.stdout)
+              if type(data) is not dict or set(data)!=set(FIXED)|{"status"} or type(data["status"]) is not str or data["status"] not in ALLOWED:
+                  raise ValueError
+              if any(type(data[k]) is not type(v) or data[k]!=v for k,v in FIXED.items()): raise ValueError
+              if proc.returncode!=(0 if data["status"]==MATCH else 1): raise ValueError
+              print("G4_TLS_STATIC_RESULT "+json.dumps(data,sort_keys=True,separators=(",",":")),flush=True)
+              return proc.returncode
+          try: rc=run()
+          except BaseException:
+              print("G4_TLS_STATIC_BOOTSTRAP_STOP_RECONCILE_READ_ONLY",flush=True);rc=1
+          sys.exit(rc)
