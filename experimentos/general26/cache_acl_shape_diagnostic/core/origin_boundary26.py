@@ -35,6 +35,10 @@ def classify_sources(aces, trusted, sources):
             category="inherited_volume"
         else:
             category="unknown"
+        # Every ACE must have a coherent origin, even a trusted/non-excess grant.
+        # Otherwise an aggregate result could conceal an inconclusive native row.
+        if category=="unknown":
+            return result("ORIGIN_UNPROVEN")
         if a["sid"] not in trusted and a["mask"]&~ALLOWED:
             bins[category]+=1
     if bins["unknown"] or bins["explicit"]!=1 or bins["inherited_volume"]!=2:
