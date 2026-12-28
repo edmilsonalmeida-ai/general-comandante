@@ -29,12 +29,12 @@ jobs:
         with:
           python-version: '3.11'
           architecture: 'x64'
-      - name: Read archive metadata and CRC only
+      - name: Verify signed client using exact observed archive count
         shell: python.exe -I -B -S {0}
         run: |
           import subprocess,hashlib
           path="experimentos/general35/g4_signed_client_fixture/fixture.py"
           source=subprocess.check_output(["git","show","HEAD:"+path])
-          if hashlib.sha256(source).hexdigest()!="a03a17cbbfae7af8a646e31a2eaa46b444c9bc281c85cca9fdd807ee2affffc2":
+          if hashlib.sha256(source).hexdigest()!="f18ee048790a0c25b588911b9f9fe6a8991a880b60abf63174eb6f56ddffa55a":
               raise SystemExit("SOURCE_PIN_STOP")
           exec(compile(source,path,"exec"),{"__name__":"__main__"})
