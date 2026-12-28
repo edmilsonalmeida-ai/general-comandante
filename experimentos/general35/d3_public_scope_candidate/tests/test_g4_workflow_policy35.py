@@ -25,7 +25,7 @@ class Test(unittest.TestCase):
         self.assertEqual(self.ns['WORKFLOW_REF'],a.REPO+'/'+a.PATH+'@refs/heads/main')
     def test_exact_source_map_and_bundle(self):
         files=self.ns['FILES'];mapping=self.ns['SOURCE_MAP']
-        self.assertEqual(len(files),89);self.assertEqual(len(files),len(set(files)))
+        self.assertEqual(len(files),91);self.assertEqual(len(files),len(set(files)))
         paths=[self.root/mapping.get(f,f) for f in files]
         self.assertEqual(len(paths),len(set(paths)))
         self.assertTrue(all(p.is_file() and p.resolve()==p for p in paths))
@@ -33,6 +33,13 @@ class Test(unittest.TestCase):
         self.assertEqual(actual,self.ns['PIN'])
         for f in ('core/d3_possession_review35.py','scripts/general35_g4_possession_actor_cli.py','scripts/general35_g4_possession_windows.py','scripts/general35_g4_native_preflight.py'):
             self.assertTrue(mapping[f].startswith('experimentos/general35/d3_public_scope_candidate/'))
+    def test_signed_manifest_boundary(self):
+        self.assertEqual(self.ns['SOURCE_MAP']['core/g4_signed_tls_probe.py'],'experimentos/general35/g4_signed_tls_candidate/tls_probe.py')
+        self.assertIn("tls.reopen_client_root()",self.text)
+        self.assertEqual(self.text.count("tls.tree_digests(scope,snap)==digests"),2)
+        self.assertIn('tls.hold_client_dlls(scope,dlls)',self.text)
+        self.assertIn('selected_ci_predicates_unchanged',self.text)
+        self.assertIn('"SIGNED_RUNTIME"',self.text)
     def test_tls_ambient_refused_before_context(self):
         for key in ("SSLKEYLOGFILE","SSL_CERT_FILE","SSL_CERT_DIR","REQUESTS_CA_BUNDLE","CURL_CA_BUNDLE"):
             with patch.dict(os.environ,{key:'fixture'},clear=True),patch.object(self.ns['ssl'],'create_default_context') as ctx:
