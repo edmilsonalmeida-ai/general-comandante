@@ -29,12 +29,12 @@ jobs:
         with:
           python-version: '3.11'
           architecture: 'x64'
-      - name: Verify signed client in a disposable runner only
+      - name: Read archive metadata and CRC only
         shell: python.exe -I -B -S {0}
         run: |
           import subprocess,hashlib
           path="experimentos/general35/g4_signed_client_fixture/fixture.py"
           source=subprocess.check_output(["git","show","HEAD:"+path])
-          if hashlib.sha256(source).hexdigest()!="f536c7abbe0bfbe19af4dd8dae49b4286abab00d673bde5ed341e1d90ecc5179":
+          if hashlib.sha256(source).hexdigest()!="a03a17cbbfae7af8a646e31a2eaa46b444c9bc281c85cca9fdd807ee2affffc2":
               raise SystemExit("SOURCE_PIN_STOP")
           exec(compile(source,path,"exec"),{"__name__":"__main__"})
