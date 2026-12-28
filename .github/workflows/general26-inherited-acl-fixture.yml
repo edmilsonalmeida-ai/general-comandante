@@ -1,0 +1,27 @@
+name: GENERAL E26 inherited ACL disposable fixture
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experimentos/general26/cache_acl_fixture/inherited_fixture.ps1'
+      - '.github/workflows/general26-inherited-acl-fixture.yml'
+permissions:
+  contents: read
+concurrency:
+  group: general26-inherited-acl-fixture-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  isolated:
+    if: github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'lab/e26-inherited-acl-fixture-20261228' && github.run_attempt == 1
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify synthetic fixture hash and prove restrictive delta and rollback
+        shell: powershell
+        run: |
+          $p = '.\experimentos\general26\cache_acl_fixture\inherited_fixture.ps1'
+          if ((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash -ine 'f61b7cf93255e60598773d87f26974fbf7eaa89dad6a06b4510752180a6181b7') { throw 'PIN_MISMATCH' }
+          & $p
