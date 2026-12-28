@@ -22,6 +22,7 @@ SUITES = (
     "test_d3_file_anchor35.py",
     "test_d3_native_journal35.py",
     "test_d3_native_admission_review35.py",
+    "test_d3_possession_review35.py",
 )
 BOOT = (
     "import sys,runpy,pathlib;"

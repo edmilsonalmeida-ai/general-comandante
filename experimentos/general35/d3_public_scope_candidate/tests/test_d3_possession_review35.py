@@ -42,6 +42,16 @@ class Test(unittest.TestCase):
             bad=dict(f,plan_id='9'*64);cli.read_frame.return_value={'frame':bad,'frame_sha256':p.sha(bad)}
             with self.assertRaises(PermissionError):p.prove('forrageiras',good['expected_scope'],actor_cli=cli)
             signer.sign.assert_not_called()
+    def test_tampered_signature_and_stateless_boundary(self):
+        f,k=self.fixture('forrageiras');good=self.item(f,k)
+        first=p.verify(**good,now=NOW)
+        # The pure checker deliberately has no durable nonce ledger.
+        # Future native coordinator must refuse replay; never treat this as authority.
+        self.assertEqual(p.verify(**good,now=NOW+1),first)
+        sig=good['proof']['signature']
+        wrong=('0' if sig[0]!='0' else '1')+sig[1:]
+        with self.assertRaises(PermissionError):
+            p.verify(**dict(good,proof=dict(good['proof'],signature=wrong)),now=NOW)
     def test_batch_duplicate_and_mixed_run(self):
         fx=[self.fixture(role,i) for i,role in enumerate(p.ASSIGNMENTS,1)]
         items=[self.item(f,k) for f,k in fx]
