@@ -11,6 +11,7 @@ from core.colony_postgres_broker import canonical
 from core.ring9_runtime import require
 
 AREA='GENERAL-P2-35-D3-FORRAGEIRAS-PILOT1'
+FIXTURE_AREA='GENERAL-P2-35-D3-FORRAGEIRAS-FIXTURE1'
 NAME='pilot1.sqlite'
 PHASES=('open','reserve','get','result','close')
 DOMAIN='GENERAL35_D3_FORRAGEIRAS_PILOT1'
@@ -34,6 +35,9 @@ def expected_step(seq):
     return PHASES[seq//2], 'PENDING' if seq%2==0 else 'SETTLED'
 
 def audit(db,meta):
+    require(db.execute("SELECT type,name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name").fetchall()
+        ==sorted([('table',stmt.split()[2].split('(')[0],stmt) for stmt in SCHEMA],key=lambda x:x[1]))
+    require(db.execute('PRAGMA quick_check').fetchall()==[('ok',)])
     require(db.execute('SELECT id,meta FROM ctl').fetchall()==[(1,meta)])
     rows=db.execute('SELECT seq,phase,state,pin,chain FROM event ORDER BY seq LIMIT 11').fetchall()
     require(type(rows) is list and len(rows)<=10)
@@ -59,15 +63,23 @@ def append_event(db,meta,seq,phase,state,value,evidence=None):
     return audit(db,meta)
 
 class PilotJournal:
-    def __init__(self,base,origin,verify_files,lease,meta):
+    def __init__(self,base,origin,verify_files,lease,meta,*,fixture=False):
         require(sys.platform=='win32' and sys.flags.isolated and sys.flags.dont_write_bytecode
                 and type(base) is nt.Store and base.active
                 and base.directory.name==nt.AREA and base.retained is not None
                 and base.retained_names()=={nt.ADMISSION})
+        require(type(fixture) is bool)
+        if fixture:
+            require(os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted'
+                and os.environ.get('GITHUB_EVENT_NAME')=='pull_request'
+                and os.environ.get('RUNNER_NAME')!='GENERAL-LAB-WINDOWS')
+        else:
+            require(type(origin) is host.OriginalProof and origin.base is base
+                and os.environ.get('RUNNER_ENVIRONMENT')=='self-hosted' and os.environ.get('RUNNER_NAME')=='GENERAL-LAB-WINDOWS')
         require(type(meta) is dict and set(meta)==KEYS and all(pin(v)==v for v in meta.values()))
         self.base=base;self.origin=origin;self.verify_files=verify_files;self.lease=lease
         self.input=dict(meta);self.meta=None;self.pid=os.getpid();self.halted=False
-        self.stack=ExitStack();self.seq=0;self.path=base.directory.parent/AREA/NAME
+        self.stack=ExitStack();self.seq=0;self.path=base.directory.parent/(FIXTURE_AREA if fixture else AREA)/NAME
         self.area=self.path.parent;self.sibling=None;self.created=False
         self.d1=base.verify(nt.JOURNAL);require(len(str(self.path)+'-journal')<248)
     def guard(self):

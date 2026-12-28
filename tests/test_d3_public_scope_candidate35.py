@@ -30,6 +30,7 @@ SUITES = (
     "test_d3_pilot_effect35.py",
     "test_d3_pilot_actor_pin35.py",
     "test_d3_pilot_workflow35.py",
+    "test_d3_pilot_wire35.py",
 )
 BOOT = (
     "import sys,runpy,pathlib;"
