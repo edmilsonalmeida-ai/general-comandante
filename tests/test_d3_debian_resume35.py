@@ -10,7 +10,7 @@ def fixture(extra=(),*,devices=None):
              ("usr/share/man/man3/Locale::gettext.3pm.gz","file",b"man"),
              ("var/lib/dpkg/info/libc6:amd64.shlibs","file",b"info"),
              ("ordinary","file",b"preserve"),("devlink","symlink","/dev/null"),*extra]
-    with tarfile.open(fileobj=out,mode="w:gz") as tar:
+    with tarfile.open(fileobj=out,mode="w:gz",format=tarfile.GNU_FORMAT) as tar:
         for name,kind,value in entries:
             q=tarfile.TarInfo("./"+name);q.uid=10;q.gid=20;q.mode=0o640;q.mtime=123
             if kind=="dir":q.type=tarfile.DIRTYPE;tar.addfile(q)
@@ -19,7 +19,7 @@ def fixture(extra=(),*,devices=None):
             elif kind=="fifo":q.type=tarfile.FIFOTYPE;tar.addfile(q)
             else:q.type=tarfile.SYMTYPE;q.linkname=value;tar.addfile(q)
         for name,(major,minor) in (r.DEVICES if devices is None else devices).items():
-            q=tarfile.TarInfo("./"+name);q.type=tarfile.CHRTYPE;q.devmajor=major;q.devminor=minor;tar.addfile(q)
+            q=tarfile.TarInfo("./"+name);q.type=tarfile.CHRTYPE;q.devmajor=major;q.devminor=minor;q.mode=0o666;tar.addfile(q)
     out.seek(0);return out
 class Resume(unittest.TestCase):
     def test_exact_narrow_transform(self):
@@ -54,6 +54,23 @@ class Resume(unittest.TestCase):
         for extra in ([("dev/null/child","file",b"x")],[("a","fifo",None)],[("dev/null","file",b"x")],
                       [("etc/wsl.conf","symlink","ordinary")],[("ordinary/child","file",b"x")],[("alias","hard","/ordinary")]):
             with self.assertRaises(ValueError):r.derive(fixture(extra),r.BoundedBuffer())
+    def test_exact_generated_unicode_pax_only(self):
+        entries=[(r.CERT_CRT,"file",b"certificate"),(r.CERT_PEM,"symlink","/"+r.CERT_CRT),
+                 (r.CERT_HASHLINK,"symlink",r.CERT+".pem")]
+        out=r.BoundedBuffer();shape=r.derive(fixture(entries),out)
+        self.assertEqual(shape["derived_pax_count"],3)
+        self.assertEqual(shape["derived_pax_sha256"],hashlib.sha256(r.obs.canonical(r.DERIVED_PAX)).hexdigest())
+        with tarfile.open(fileobj=out,mode="r:") as tar:
+            observed={r.linux_name(q.name):q.pax_headers for q in tar if q.pax_headers}
+        self.assertEqual(observed,r.DERIVED_PAX)
+        for bad in ([("unexpected","symlink","/usr/share/ca-certificates/mozilla/é.crt")],
+                    [(r.CERT_HASHLINK,"symlink","é.pem")]):
+            with self.assertRaises(ValueError):r.derive(fixture(bad),r.BoundedBuffer())
+        # The same generated PAX headers remain forbidden in SOURCE inventory.
+        out.seek(0)
+        with tarfile.open(fileobj=out,mode="r:") as tar:
+            with self.assertRaises(ValueError):r.inventory(tar,official=True)
+        with self.assertRaises(ValueError):r.verify_official_transform(shape,out)
     def test_bounded_writer_before_write(self):
         with patch.object(r,"MAX_DERIVED",3):
             out=r.BoundedBuffer();out.write(b"a")
