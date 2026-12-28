@@ -1,0 +1,163 @@
+name: GENERAL E26 fixed origin boundary READ ONLY LAB
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_main:
+        description: Exact 40-character main SHA reviewed for one read-only observation
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: general35-local-readiness
+  cancel-in-progress: false
+jobs:
+  e26_rastro_origin:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+      && github.run_attempt == '1' && github.run_number == '1' && inputs.reviewed_main == github.sha
+    environment: lab
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 5
+    steps:
+      - name: Read fixed runner root origin and process token only
+        shell: python.exe -I -B -S {0}
+        env:
+          E26_REVIEWED_MAIN: ${{ inputs.reviewed_main }}
+        run: |
+          """Official GitHub protected workflow launcher. Selected files only."""
+          import hashlib,io,json,os,re,ssl,sys,types,urllib.request,zipfile
+          PINS={"core/p2_windows_acl35.py":"c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f","core/p2_windows_filesystem35.py":"9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25","core/p2_windows_store35.py":"a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4","experimentos/general26/pilot_stage1_candidate/core/pilot8_windows_store.py":"f3d2cafe56063f4ee7989d741a8c6c672eb3ef961fabc465fb1c2814da9eb123","experimentos/general26/cache_acl_shape_diagnostic/core/classify26.py":"6b57072c7d3852b621a1334ba4f0002e98362f2b73c03955a0b0647e883117be","experimentos/general26/cache_acl_shape_diagnostic/core/eligibility26.py":"f8c6fbd0ed54fb13349239a5daeaf7d1eff88665163c622d75602fc8e3bb7087","experimentos/general26/cache_acl_shape_diagnostic/core/runner_evidence26.py":"628426f1e297eff1c66953f189d0c03cbb039f630ccff09a54c601be5bc0cb0a","experimentos/general26/cache_acl_shape_diagnostic/core/origin_boundary26.py":"ddb17a94c68bff9bde9d5145d2f92cc365f192d052a9bfebf34889be4c503410","experimentos/general26/cache_acl_shape_diagnostic/core/e26_origin_boundary_candidate.py":"7161d24897923fb4a4041f294e4bf533a1dbe96826d47621e741ff486fdeab48"}
+          class Halt(Exception):pass
+          def check(ok):
+              if not ok:raise Halt("LAUNCH_REFUSED")
+          class Direct(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          def validate_observation(r):
+              # All #141 totals including the nonzero count. A #143 leaf is incompatible.
+              expected = dict(status="DACL_SHAPE_OBSERVED_ONLY", category="UNPROTECTED",
+                  root_native_verified=True, runner_token_verified=True,
+                  root_fileid_digest="e5642a1476e7953e69f7fa54b66f9c02fe76941fa6f0fcaf264e3f0279b78cce",
+                  writes=0, provider_calls=0, credential_accessed=False, ledger_read=False,
+                  scheduled_task_verified=False, repair_authorized=False, protected=False,
+                  auto_inherited=True, auto_inherit_requested=False, defaulted=False,
+                  self_relative=True, other_control_bits_present=False, control_fixture_match=False,
+                  entry_count=6, allow_count=6, deny_count=0, inherited_count=5,
+                  child_inherit_count=5, inherit_only_count=1, no_propagate_count=0,
+                  unknown_flags_count=0, nonzero_flags_count=6)
+              def fixed(row, values, variable):
+                  check(type(row) is dict and set(row) == set(values) | set(variable))
+                  check(all(type(row[k]) is type(v) and row[k] == v for k,v in values.items()))
+              fixed(r,expected,("runner_access","task_observation","eligibility","origin_boundary"))
+              check(type(r["task_observation"]) is str and r["task_observation"] in (
+                  "UNVERIFIED","AMBIGUOUS","ACTION_UNVERIFIED","PRINCIPAL_UNVERIFIED",
+                  "VISIBLE_ACTION_PRINCIPAL_MATCH"))
+              rights = r["runner_access"]
+              fixed(rights,dict(groups_checked=True),("enabled_group_excess","root_read_traverse",
+                                                    "root_create_both","root_write_dac"))
+              check(all(type(v) is bool for v in rights.values()))
+              e=r["eligibility"]
+              fixed(e,dict(repair_authorized=False, target_identity_verified=False,
+                           effective_access_verified=False, scheduled_task_verified=False, writes=0),
+                    ("status","excess_count","origins"))
+              origins=e["origins"]
+              keys=("explicit_leaf","explicit_propagating","explicit_inherit_only",
+                    "inherited_leaf","inherited_propagating","inherited_inherit_only")
+              fixed(origins,{},keys)
+              check(all(type(v) is int and 0<=v<=6 for v in origins.values()))
+              # Either the explicit ACE or one of the inherited ACEs is inherit-only.
+              check(any(all(origins[k] <= limit for k,limit in zip(keys,limits))
+                        for limits in ((0,1,0,1,3,1),(0,0,1,1,4,0))))
+              n=e["excess_count"]
+              check(type(n) is int and n == sum(origins.values()))
+              check(type(e["status"]) is str and e["status"] == (
+                  "EXCESS_INHERITED_OR_PROPAGATING" if n == 1 else "NO_UNIQUE_EXCESS"))
+              applicable=n-origins["explicit_inherit_only"]-origins["inherited_inherit_only"]
+              check(not rights["enabled_group_excess"] or applicable>0)
+              # Only accept the exact previous excess distribution; changed state stops.
+              check(origins == dict(explicit_leaf=0,explicit_propagating=1,
+                         explicit_inherit_only=0,inherited_leaf=1,
+                         inherited_propagating=0,inherited_inherit_only=1))
+              b=r["origin_boundary"]
+              fixed(b,dict(status="VOLUME_ORIGIN_OUTSIDE_REPAIR_SCOPE",
+                           repair_authorized=False,race_exclusion_proven=False,writes=0),
+                    ("excess_origins",))
+              fixed(b["excess_origins"],dict(explicit=1,inherited_volume=2,unknown=0),())
+              # Reconstruct the public result. Never print raw probe output.
+              return dict(status="VOLUME_ORIGIN_OUTSIDE_REPAIR_SCOPE",race_exclusion_proven=False,
+                          inherited_volume_excess=2,origins={k:origins[k] for k in keys},
+                          root_applicable_excess=applicable,runner_access=dict(rights),
+                          task_observation=r["task_observation"],root_native_verified=True,
+                          runner_token_verified=True,shape_141=True,fixture_143_eligible=False,
+                          scheduled_task_verified=False,operator_identity_verified=False,
+                          services_verified=False,repair_authorized=False,writes=0,ledger_read=False,
+                          credential_accessed=False,provider_calls=0)
+
+          def main():
+              check(sys.platform=="win32" and sys.flags.isolated and sys.flags.dont_write_bytecode and sys.flags.no_site)
+              expected={"GITHUB_ACTIONS":"true","GITHUB_REPOSITORY":"edmilsonalmeida-ai/general-comandante",
+                        "GITHUB_REPOSITORY_ID":"1389293938","GITHUB_REPOSITORY_OWNER":"edmilsonalmeida-ai",
+                        "GITHUB_ACTOR":"edmilsonalmeida-ai","GITHUB_ACTOR_ID":"334182461","GITHUB_TRIGGERING_ACTOR":"edmilsonalmeida-ai",
+                        "GITHUB_EVENT_NAME":"workflow_dispatch","GITHUB_REF":"refs/heads/main","GITHUB_RUN_ATTEMPT":"1",
+                        "RUNNER_NAME":"GENERAL-LAB-WINDOWS","RUNNER_OS":"Windows","RUNNER_ARCH":"X64","GITHUB_RUN_NUMBER":"1","RUNNER_ENVIRONMENT":"self-hosted",
+                        "GITHUB_WORKFLOW_REF":"edmilsonalmeida-ai/general-comandante/.github/workflows/general26-rastro-boundary-readonly-lab.yml@refs/heads/main"}
+              check(all(os.environ.get(k)==v for k,v in expected.items()) and os.environ.get("RUNNER_DEBUG")!="1")
+              sha=os.environ.get("GITHUB_SHA","");runid=os.environ.get("GITHUB_RUN_ID","")
+              check(re.fullmatch("[a-f0-9]{40}",sha) and re.fullmatch("[1-9][0-9]{0,19}",runid) and os.environ.get("GITHUB_WORKFLOW_SHA")==sha
+                    and os.environ.get("E26_REVIEWED_MAIN")==sha)
+              check(not any(os.environ.get(v) for v in ("SSL_CERT_FILE","SSL_CERT_DIR","SSLKEYLOGFILE")))
+              tls=ssl.create_default_context();check(tls.check_hostname and tls.verify_mode==ssl.CERT_REQUIRED)
+              url="https://codeload.github.com/edmilsonalmeida-ai/general-comandante/zip/"+sha
+              opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),Direct(),urllib.request.HTTPSHandler(context=tls))
+              with opener.open(url,timeout=35) as response:
+                  check(response.status==200 and response.geturl()==url);raw=response.read(33554433)
+              check(0<len(raw)<=33554432)
+              with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                  infos=z.infolist();check(len(infos)<10000)
+                  names=[i.filename for i in infos];check(len(names)==len(set(names)))
+                  prefix="general-comandante-"+sha+"/"
+                  verified={}
+                  for rel,pin in PINS.items():
+                      info=z.getinfo(prefix+rel);check(0<info.file_size<=131072)
+                      data=z.read(info);check(hashlib.sha256(data).hexdigest()==pin)
+                      verified[rel]=data
+              return execute_pinned(verified)
+
+          def execute_pinned(verified):
+              check(set(verified)==set(PINS))
+              check(all(type(b) is bytes and hashlib.sha256(b).hexdigest()==PINS[k] for k,b in verified.items()))
+              # No executable material is written to the host's default TEMP DACL.
+              # Create isolated module names exclusively from exact pinned bytes in memory.
+              base="experimentos/general26/pilot_stage1_candidate/"
+              modules=[
+                ("core.p2_windows_acl35","core/p2_windows_acl35.py"),
+                ("core.p2_windows_filesystem35","core/p2_windows_filesystem35.py"),
+                ("core.p2_windows_store35","core/p2_windows_store35.py"),
+                ("pilot8_windows_store",base+"core/pilot8_windows_store.py"),
+                ("classify26","experimentos/general26/cache_acl_shape_diagnostic/core/classify26.py"),
+                ("eligibility26","experimentos/general26/cache_acl_shape_diagnostic/core/eligibility26.py"),
+                ("runner_evidence26","experimentos/general26/cache_acl_shape_diagnostic/core/runner_evidence26.py"),
+                ("origin_boundary26","experimentos/general26/cache_acl_shape_diagnostic/core/origin_boundary26.py"),
+                ("e26_origin_boundary_candidate","experimentos/general26/cache_acl_shape_diagnostic/core/e26_origin_boundary_candidate.py")]
+              check(all(n not in sys.modules for n in ["core"]+[n for n,_ in modules]))
+              for name in ("core",):
+                  pkg=types.ModuleType(name);pkg.__path__=[];pkg.__package__=name;sys.modules[name]=pkg
+              for name,rel in modules:
+                  module=types.ModuleType(name);module.__file__=rel;module.__package__=name.rpartition(".")[0]
+                  sys.modules[name]=module
+                  parent,_,child=name.rpartition(".")
+                  if parent:setattr(sys.modules[parent],child,module)
+                  exec(compile(verified[rel],rel,"exec"),module.__dict__)
+              return sys.modules["e26_origin_boundary_candidate"]
+          if __name__=="__main__":
+              try:
+                  probe=main()
+                  result=validate_observation(probe.run())
+                  result.update(source_sha=os.environ["GITHUB_SHA"],run_id=os.environ["GITHUB_RUN_ID"])
+                  print("E26_RASTRO_BOUNDARY_RO "+json.dumps(result,sort_keys=True,separators=(",",":")),flush=True)
+              except BaseException:
+                  # Fixed literal only. No exception, descriptor or raw values.
+                  print("E26_RASTRO_BOUNDARY_STOP RECONCILE_READ_ONLY",flush=True)
+                  raise SystemExit(2)

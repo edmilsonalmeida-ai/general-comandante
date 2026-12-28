@@ -1,0 +1,24 @@
+name: E26 ctypes native source fixture
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experimentos/general26/cache_acl_shape_diagnostic/core/native_origin_boundary26_fixture.py'
+      - 'experimentos/general26/cache_acl_shape_diagnostic/core/native_origin_boundary26_fixture.ps1'
+      - 'experimentos/general26/cache_acl_shape_diagnostic/core/origin_boundary26.py'
+      - '.github/workflows/general26-origin-ctypes-fixture.yml'
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'lab/e26-fixed-host-origin-readonly-20261228'
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Native ctypes source binding in disposable fixture
+        shell: powershell
+        run: '& .\experimentos\general26\cache_acl_shape_diagnostic\core\native_origin_boundary26_fixture.ps1'
