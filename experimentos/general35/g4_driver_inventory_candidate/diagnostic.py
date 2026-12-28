@@ -1,5 +1,4 @@
 """Read-only exact G4 venv diagnostic. No install, network, database or credentials."""
-import importlib
 import importlib.machinery as machinery
 import base64, csv, hashlib, io, json, os, pathlib, re, stat, struct, sys
 from email.parser import BytesParser
@@ -12,10 +11,7 @@ MATCH="PIN_METADATA_AND_SPEC_MATCH"
 MISSING="MISSING_CLEAN_CANDIDATE"
 CATEGORIES={MATCH,MISSING,"UNPROVEN","ORPHAN_OR_UNPROVEN","DUPLICATE_METADATA","VERSION_MISMATCH","METADATA_SPEC_INCONSISTENT"}
 STATUSES={"SCOPE_UNPROVEN","INVENTORY_UNPROVEN","MISSING_ONLY_NEEDS_REVIEW","INCONSISTENT_STOP_NO_REPAIR",
-          "DRIVER_IMPORT_AND_LIBPQ_MATCH","KNOWN_DEPENDENCY_IMPORT_MISSING","MODULE_IMPORT_MISSING_OTHER",
-          "IMPORT_OR_NATIVE_DLL_REFUSED","NATIVE_LOAD_REFUSED","IMPORT_OTHER_REFUSED","IMPORT_ORIGIN_MISMATCH",
-          "LIBPQ_OR_IMPLEMENTATION_REFUSED","DRIVER_READBACK_UNPROVEN","AMBIENT_CONTEXT_REFUSED",
-          "DLL_MISSING","DLL_ENTRYPOINT","DLL_ARCH","DLL_INIT","RECORD_UNPROVEN_STOP"}
+          "LOCAL_METADATA_AND_RECORD_MATCH_ONLY","AMBIENT_CONTEXT_REFUSED","RECORD_UNPROVEN_STOP"}
 def norm(s): return re.sub(r"[-_.]+","-",s).lower()
 def classify(versions,spec_state,remnant,wanted):
     if type(versions) is not list or spec_state not in ("ABSENT","MATCH","FOREIGN","UNKNOWN") or type(remnant) is not bool:
@@ -29,10 +25,13 @@ def safepath(path,*,directory):
     return not getattr(st,"st_file_attributes",0)&0x400 and (stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode))
 def scope():
     if (sys.platform!="win32" or sys.implementation.name!="cpython" or sys.version_info[:2]!=(3,11)
-        or struct.calcsize("P")!=8 or not sys.flags.isolated or not sys.flags.dont_write_bytecode): return None
+        or struct.calcsize("P")!=8 or not sys.flags.isolated or not sys.flags.dont_write_bytecode or not sys.flags.no_site): return None
     local=pathlib.Path(os.environ["LOCALAPPDATA"]);venv=local/"GENERAL"/"operador-venv";site=venv/"Lib"/"site-packages";exe=venv/"Scripts"/"python.exe"
-    if not local.is_absolute() or pathlib.Path(sys.prefix)!=venv or pathlib.Path(sys.executable)!=exe or sys.prefix==sys.base_prefix: return None
+    if not local.is_absolute() or pathlib.Path(sys.executable)!=exe: return None
     if not all(safepath(p,directory=True) for p in (local,local/"GENERAL",venv,venv/"Lib",site,venv/"Scripts")) or not safepath(exe,directory=False): return None
+    cfg=record_bytes(venv,("pyvenv.cfg",),4096).decode("utf-8-sig").splitlines()
+    policy=[v.strip().lower() for line in cfg if "=" in line for k,v in [line.split("=",1)] if k.strip().lower()=="include-system-site-packages"]
+    if policy!=["false"]:return None
     return site
 def origin_match(site,module,origin):
     if type(origin) is not str:return False
@@ -66,7 +65,7 @@ def verify_record(site,module,distribution,wanted):
         raw=record_bytes(site,(di,"RECORD"),1048576)
         rows=list(csv.reader(io.StringIO(raw.decode("utf-8"),newline=""),strict=True))
         need(0<len(rows)<=4096)
-        seen=set();total=0;generated=False;record_seen=False
+        seen=set();hashed=set();total=0;generated=False;record_seen=False
         for row in rows:
             need(len(row)==3);name,h,size=row
             need(name and not name.startswith("/") and chr(92) not in name and ":" not in name and chr(0) not in name)
@@ -84,8 +83,11 @@ def verify_record(site,module,distribution,wanted):
             need(h.startswith("sha256=") and re.fullmatch(r"0|[1-9][0-9]{0,8}",size) is not None)
             count=int(size);need(count<=16*1024*1024 and total+count<=64*1024*1024)
             b=record_bytes(site,parts,count)
-            need(len(b)==count and base64.urlsafe_b64encode(hashlib.sha256(b).digest()).rstrip(b"=").decode("ascii")==h[7:]);total+=count
-        need(record_seen and (di+"/METADATA").casefold() in seen)
+            need(len(b)==count and base64.urlsafe_b64encode(hashlib.sha256(b).digest()).rstrip(b"=").decode("ascii")==h[7:]);total+=count;hashed.add(name.casefold())
+        need(record_seen and (di+"/METADATA").casefold() in hashed)
+        spec=machinery.PathFinder.find_spec(module,[str(site)])
+        need(spec is not None and origin_match(site,module,spec.origin))
+        need(pathlib.Path(spec.origin).relative_to(site).as_posix().casefold() in hashed)
         return "RECORD_HASHED_ENTRIES_MATCH_GENERATED_UNHASHED" if generated else "RECORD_HASHED_ENTRIES_MATCH_ONLY"
     except Exception:return "RECORD_UNPROVEN"
 
@@ -120,19 +122,6 @@ def collect(site):
         rows[name]=classify(versions,specstate(site,module),remnant,want)
         records[name]=verify_record(site,module,name,want) if rows[name]==MATCH else "RECORD_NOT_CHECKED"
     return rows,records
-def importcheck(site):
-    try:
-        for name in ("typing_extensions","tzdata","certifi","psycopg","psycopg_binary"):
-            try:m=importlib.import_module(name)
-            except ModuleNotFoundError as e:return "KNOWN_DEPENDENCY_IMPORT_MISSING" if e.name in {x[0] for x in PINS.values()} else "MODULE_IMPORT_MISSING_OTHER"
-            except ImportError:return "IMPORT_OR_NATIVE_DLL_REFUSED"
-            except OSError as e:return {126:"DLL_MISSING",127:"DLL_ENTRYPOINT",193:"DLL_ARCH",1114:"DLL_INIT"}.get(getattr(e,"winerror",None),"NATIVE_LOAD_REFUSED")
-            except Exception:return "IMPORT_OTHER_REFUSED"
-            if not origin_match(site,name,m.__file__):return "IMPORT_ORIGIN_MISMATCH"
-        pq=importlib.import_module("psycopg").pq
-        v=pq.version()
-        return "DRIVER_IMPORT_AND_LIBPQ_MATCH" if type(v) is int and v>=170000 and pq.__impl__=="binary" else "LIBPQ_OR_IMPLEMENTATION_REFUSED"
-    except Exception:return "DRIVER_READBACK_UNPROVEN"
 def result(status="SCOPE_UNPROVEN",packages=None,records=None):
     return {"status":status,"packages":{} if packages is None else packages,"records":{} if records is None else records,"network_calls":0,
             "credential_accessed":False,"writes":0,"sql_queries":0,"repair_authorized":False,
@@ -146,11 +135,11 @@ def run():
         if site is None:return result()
         rows,records=collect(site)
         if any(v=="RECORD_UNPROVEN" for v in records.values()):return result("RECORD_UNPROVEN_STOP",rows,records)
-        if all(v==MATCH for v in rows.values()):return result(importcheck(site),rows,records)
+        if all(v==MATCH for v in rows.values()):return result("LOCAL_METADATA_AND_RECORD_MATCH_ONLY",rows,records)
         if all(v in (MATCH,MISSING) for v in rows.values()):return result("MISSING_ONLY_NEEDS_REVIEW",rows,records)
         return result("INCONSISTENT_STOP_NO_REPAIR",rows,records)
     except BaseException:return result("INVENTORY_UNPROVEN")
 if __name__=="__main__":
     record=run()
     print(json.dumps(record,sort_keys=True,separators=(",",":")),flush=True)
-    sys.exit(0 if record["status"]=="DRIVER_IMPORT_AND_LIBPQ_MATCH" else 1)
+    sys.exit(0 if record["status"]=="LOCAL_METADATA_AND_RECORD_MATCH_ONLY" else 1)

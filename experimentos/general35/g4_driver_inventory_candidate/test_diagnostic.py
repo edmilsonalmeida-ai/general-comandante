@@ -12,12 +12,11 @@ class Tests(unittest.TestCase):
             with self.subTest(expected=expected):self.assertEqual(d.classify(versions,spec,remnant,"3.3.11"),expected)
     def test_known_scope_results(self):
         with patch.object(d,"scope",return_value=Path("/synthetic")),patch.object(d.os,"environ",{}):
-            for cat,wanted in [(d.MISSING,"MISSING_ONLY_NEEDS_REVIEW"),("VERSION_MISMATCH","INCONSISTENT_STOP_NO_REPAIR"),(d.MATCH,"DRIVER_IMPORT_AND_LIBPQ_MATCH")]:
+            for cat,wanted in [(d.MISSING,"MISSING_ONLY_NEEDS_REVIEW"),("VERSION_MISMATCH","INCONSISTENT_STOP_NO_REPAIR"),(d.MATCH,"LOCAL_METADATA_AND_RECORD_MATCH_ONLY")]:
                 rows={k:d.MATCH for k in d.PINS};rows["psycopg"]=cat
                 records={k:"RECORD_HASHED_ENTRIES_MATCH_ONLY" if v==d.MATCH else "RECORD_NOT_CHECKED" for k,v in rows.items()}
-                with patch.object(d,"collect",return_value=(rows,records)),patch.object(d,"importcheck",return_value=wanted) as imp:
+                with patch.object(d,"collect",return_value=(rows,records)):
                     self.assertEqual(d.run(),d.result(wanted,rows,records))
-                    self.assertEqual(imp.call_count,int(cat==d.MATCH))
     def test_no_ambient(self):
         with patch.object(d.os,"environ",{"PGPASSWORD":"private"}),patch.object(d,"scope") as scope:
             self.assertEqual(d.run(),d.result("AMBIENT_CONTEXT_REFUSED"));scope.assert_not_called()
@@ -40,13 +39,13 @@ class Tests(unittest.TestCase):
             a=row("psycopg/__init__.py");b=row("psycopg-3.3.11.dist-info/METADATA");c="psycopg-3.3.11.dist-info/RECORD,,"
             record=di/"RECORD"
             good="\n".join((a,b,c))+"\n"
-            for text,expected in [(good,"RECORD_HASHED_ENTRIES_MATCH_ONLY"),(good+"../private,,\n","RECORD_UNPROVEN"),(good+a+"\n","RECORD_UNPROVEN"),(good+"psycopg/unhashed.py,,\n","RECORD_UNPROVEN"),(good+"psycopg/__pycache__/generated.pyc,,\n","RECORD_HASHED_ENTRIES_MATCH_GENERATED_UNHASHED")]:
+            for text,expected in [(good,"RECORD_HASHED_ENTRIES_MATCH_ONLY"),(good+"../private,,\n","RECORD_UNPROVEN"),(good+a+"\n","RECORD_UNPROVEN"),(b+"\n"+c+"\n","RECORD_UNPROVEN"),(good+"psycopg/unhashed.py,,\n","RECORD_UNPROVEN"),(good+"psycopg/__pycache__/generated.pyc,,\n","RECORD_HASHED_ENTRIES_MATCH_GENERATED_UNHASHED")]:
                 record.write_text(text)
                 self.assertEqual(d.verify_record(site,"psycopg","psycopg","3.3.11"),expected)
             record.write_text(good);(mod/"__init__.py").write_text("altered")
             self.assertEqual(d.verify_record(site,"psycopg","psycopg","3.3.11"),"RECORD_UNPROVEN")
     def test_linux_entrypoint(self):
         if sys.platform=="win32":self.skipTest("non-host refusal only")
-        p=subprocess.run([sys.executable,"-I","-B",str(Path(d.__file__))],capture_output=True,timeout=10,env={})
+        p=subprocess.run([sys.executable,"-I","-B","-S",str(Path(d.__file__))],capture_output=True,timeout=10,env={})
         self.assertEqual(p.returncode,1);self.assertEqual(json.loads(p.stdout),d.result());self.assertEqual(p.stderr,b"")
 if __name__=="__main__":unittest.main()
