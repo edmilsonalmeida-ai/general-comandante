@@ -19,6 +19,9 @@ SUITES = (
     "test_p2_d3_carry_anchor35.py",
     "test_d3_public_actor35.py",
     "test_general35_d3_carry_anchor_lab.py",
+    "test_d3_file_anchor35.py",
+    "test_d3_native_journal35.py",
+    "test_d3_native_admission_review35.py",
 )
 BOOT = (
     "import sys,runpy,pathlib;"
