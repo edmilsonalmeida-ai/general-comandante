@@ -26,6 +26,11 @@ class Tests(unittest.TestCase):
         for source in [(-1,None),(1,None),(1,"D:\\"),(2,"C:\\"),(0,None),(True,"C:\\"),(1,"C:\\other")]:
             a,s=fixture();s[4]=source
             self.assertEqual(classify_sources(a,TRUSTED,s)["status"],"ORIGIN_UNPROVEN")
+    def test_trusted_origin_unknown(self):
+        for idx in (1,2,3):
+            for source in [(-1,None),(1,None),(0,None),(2,"C:\\"),(1,"D:\\")]:
+                a,s=fixture();s[idx]=source
+                self.assertEqual(classify_sources(a,TRUSTED,s)["status"],"ORIGIN_UNPROVEN")
     def test_explicit_mismatch(self):
         a,s=fixture();s[0]=(1,"C:\\")
         self.assertEqual(classify_sources(a,TRUSTED,s)["status"],"ORIGIN_UNPROVEN")
