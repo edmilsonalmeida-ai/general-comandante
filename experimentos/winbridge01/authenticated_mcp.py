@@ -71,29 +71,34 @@ class ReceiptVerifier:
             raise PermissionError("WORKER_RECEIPT_DENIED") from None
 
 
-def server(gateway, *, receipt_verifiers=None):
-    """Private server factory. Explicit host injection only; no public launch path."""
+def server(gateway, *, queue_instance, host_pins):
+    """V2 only: persisted receipt, host-pinned public key; no caller receipt or fallback."""
     import asyncio
     from mcp import types
     from mcp.server.lowlevel import Server
+    from receipt_context_v2 import verify
 
     if type(gateway) is not StatusGateway:
         raise PermissionError("HOST_REQUIRED")
-    pins = MappingProxyType(dict(receipt_verifiers or {}))
-    if any(type(v) is not ReceiptVerifier for v in pins.values()):
-        raise PermissionError("PIN_REQUIRED")
+    if (type(queue_instance) is not str or not re.fullmatch(r"[0-9a-f]{64}", queue_instance)
+            or queue_instance == "0"*64):
+        raise PermissionError("INSTANCE_PIN_REQUIRED")
+    pins = MappingProxyType(dict(host_pins))
+    if not pins or any(type(k) is not tuple or len(k) != 2
+                       or any(type(s) is not str for s in k)
+                       or type(v) is not bytes or len(v) != 32 for k,v in pins.items()):
+        raise PermissionError("HOST_PINS_REQUIRED")
     app = Server("general-winbridge-authenticated-lab")
     schema = {"type": "object", "additionalProperties": False,
               "required": ["signed", "query_id", "job_id", "case"],
               "properties": {"signed": {"type": "object"},
                              "query_id": {"type": "string", "maxLength": 48},
                              "job_id": {"type": "string", "maxLength": 84},
-                             "case": {"type": "string", "enum": ["d3_canary", "independent_canary"]},
-                             "worker_receipt": {"type": "object"}}}
+                             "case": {"type": "string", "enum": ["d3_canary", "independent_canary"]}}}
 
     @app.list_tools()
     async def tools():
-        return [types.Tool(name=NAME, description="Signed LAB status read; writes broker audit reservation only. No dispatch.",
+        return [types.Tool(name=NAME, description="Signed LAB status read; V2 persisted receipt only. Writes audit reservation. No dispatch.",
                            inputSchema=schema,
                            annotations={"readOnlyHint": False, "destructiveHint": False,
                                         "idempotentHint": False, "openWorldHint": False})]
@@ -101,22 +106,32 @@ def server(gateway, *, receipt_verifiers=None):
     def invoke_private(name, args):
         base = {"operational_go": False, "windows_execution_proven": False, "dispatched": False}
         try:
-            if (name != NAME or type(args) is not dict
-                    or set(args) not in (set(schema["required"]), set(schema["required"]) | {"worker_receipt"})
+            if (name != NAME or type(args) is not dict or set(args) != set(schema["required"])
                     or len(canonical(args)) > 8192):
                 raise ValueError
-            out = gateway.read(args["signed"], args["query_id"], args["job_id"], args["case"])
+            out = gateway.read_v2(args["signed"], args["query_id"], args["job_id"], args["case"])
+            snap, record = out["snapshot"], out["context_record"]
             status = "NOT_VERIFIED"
-            if "worker_receipt" in args:
-                pin = pins.get(args["job_id"])
+            if snap["state"] == "complete":
+                if record is None:
+                    raise PermissionError("V2_REQUIRED")
+                ctx = record["context"]
+                if (ctx.get("queue_instance") != queue_instance
+                        or ctx.get("worker") != snap["worker"]
+                        or ctx.get("fence") != snap["fence"]):
+                    raise PermissionError("LEASE_CONTEXT_DENIED")
+                pin = pins.get((ctx.get("host"), ctx.get("worker")))
                 if pin is None:
-                    raise PermissionError
-                status = pin.verify(request(args["job_id"], args["case"]),
-                                    args["worker_receipt"], out["snapshot"])
-            return dict(base, ok=True, admission_authenticated=True, snapshot=out["snapshot"],
+                    raise PermissionError("HOST_PIN_DENIED")
+                status = verify(request(args["job_id"], args["case"]), ctx, pin,
+                                record["envelope"],
+                                {k: snap[k] for k in ("id", "request_digest", "state", "receipt_digest")}
+                                | {"context": ctx})
+            elif record is not None:
+                raise PermissionError("UNEXPECTED_COMPLETION")
+            return dict(base, ok=True, admission_authenticated=True, snapshot=snap,
                         worker_receipt_status=status)
         except Exception:
-            # All denials are sanitized; no credentials or private DB errors reach the client.
             return dict(base, ok=False, error="DENIED_OR_UNAVAILABLE")
 
     @app.call_tool(validate_input=False)
