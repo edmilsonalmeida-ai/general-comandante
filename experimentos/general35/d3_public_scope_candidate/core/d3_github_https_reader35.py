@@ -81,8 +81,8 @@ def validate_package(job,pkg,now):
     check_environment(raws['environment'])
     return a.hash_obj(['D3-HTTPS-READBACK-V1',job.id,pins])
 
-def collect(job,*,expected_job_sha256):
-    """Read-only public collector (future protected host call only).
+def _collect_package(job,*,expected_job_sha256):
+    """Private in-process reader for the prospective gate. No raw output or public API.
     No caller-supplied raw JSON/observations, proxies, URL, token or redirect.
     Subprocess hard timeout bounds even DNS/TLS/slow drip; no retry.
     Never log raw responses or stderr. No actual native authority is asserted.
@@ -101,11 +101,17 @@ def collect(job,*,expected_job_sha256):
         pkg=a.parse(result.stdout)
         require(result.stdout in (canonical(pkg)+b"\n",canonical(pkg)+b"\r\n"))
         digest=validate_package(job,pkg,int(time.time()))
-        return {'status':'PUBLIC_HTTPS_READBACK_MATCH_NOT_AUTHORIZATION',
-                'evidence_sha256':digest,'readback_match':True,'dispatch_authorized':False,
-                'native_owner_approval_proven':False,'native_actor_sessions_proven':False,
-                'native_host_lease_proven':False,'durable_fence_proven':False,
-                'protected_host_attestation_proven':False,'environment_policy_configuration_match':True,
-                'environment_reviewer_enforcement_proven':False,'branch_pattern_verified':False,
-                'independent_reviewer_proven':False}
+        return pkg,digest
     except Exception:raise PermissionError('D3_HTTPS_COLLECTOR_RECONCILE_ONLY') from None
+
+
+def collect(job,*,expected_job_sha256):
+    """Public sanitized receipt only; no native authorization."""
+    _,digest=_collect_package(job,expected_job_sha256=expected_job_sha256)
+    return {'status':'PUBLIC_HTTPS_READBACK_MATCH_NOT_AUTHORIZATION',
+            'evidence_sha256':digest,'readback_match':True,'dispatch_authorized':False,
+            'native_owner_approval_proven':False,'native_actor_sessions_proven':False,
+            'native_host_lease_proven':False,'durable_fence_proven':False,
+            'protected_host_attestation_proven':False,'environment_policy_configuration_match':True,
+            'environment_reviewer_enforcement_proven':False,'branch_pattern_verified':False,
+            'independent_reviewer_proven':False}
