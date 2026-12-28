@@ -1,5 +1,6 @@
 """Verify inactive workflow syntax/pins without invoking its host code."""
-import hashlib,json,textwrap,unittest
+import hashlib,json,os,textwrap,unittest
+from unittest.mock import patch
 from pathlib import Path
 from types import SimpleNamespace
 from core import d3_github_approval_review35 as a
@@ -32,6 +33,11 @@ class Test(unittest.TestCase):
         self.assertEqual(actual,self.ns['PIN'])
         for f in ('core/d3_possession_review35.py','scripts/general35_g4_possession_actor_cli.py','scripts/general35_g4_possession_windows.py','scripts/general35_g4_native_preflight.py'):
             self.assertTrue(mapping[f].startswith('experimentos/general35/d3_public_scope_candidate/'))
+    def test_tls_ambient_refused_before_context(self):
+        for key in ("SSLKEYLOGFILE","SSL_CERT_FILE","SSL_CERT_DIR","REQUESTS_CA_BUNDLE","CURL_CA_BUNDLE"):
+            with patch.dict(os.environ,{key:'fixture'},clear=True),patch.object(self.ns['ssl'],'create_default_context') as ctx:
+                with self.assertRaises(PermissionError):self.ns['direct_client']()
+                ctx.assert_not_called()
     def test_receipt_no_effect_only(self):
         good=dict(status='G4_NATIVE_NO_EFFECT_PREFLIGHT_ONLY',prospective_bindings_verified=7,
           possession_receipt_sha256='a'*64,review_sha256='b'*64,approval_transport_sha256='c'*64,
