@@ -3,7 +3,7 @@ Inactive until an exact protected Windows launcher is reviewed and approved.
 """
 import hashlib,pathlib,re,signal,sys,types
 ACTOR_PIN='b3ec6c29f2f48ff58a024ebb9e3dda84afd489c0d97ef7ebbc381f22e88767c8'
-POSSESSION_PIN='479b5024633566a130528d61829bede1a1654c47232ba0a97b90247ae9663b75'
+POSSESSION_PIN='d4126fc2033fb68c9ca8503862ef65f978aa37d0e7ea1d1775d1cbe1de9decaa'
 ROLES=('forrageiras','engenharia','ciencias','operacoes','governanca','vigia','conselho')
 def need(ok):
     if not ok:raise PermissionError('G4_POSSESSION_ACTOR_STOP')

@@ -7,8 +7,8 @@ from core import d3_possession_review35 as p,d3_public_scope35 as scope
 from core.ring9_runtime import require,send_frame,recv_frame
 from scripts.general35_ring9_windows import WindowsRing,ACCOUNTS,BOOT,actor_home,policy_inventory,linux_path
 
-ACTOR_PIN='929a44379d7f91e84b731d519433b08f4b61391888cd718dc8f2f29a5cabd18a'
-POSSESSION_PIN='479b5024633566a130528d61829bede1a1654c47232ba0a97b90247ae9663b75'
+ACTOR_PIN='30bb30fb167c62b82134f22154289283ce66f872224b6481c6b3da37ea2f8afb'
+POSSESSION_PIN='d4126fc2033fb68c9ca8503862ef65f978aa37d0e7ea1d1775d1cbe1de9decaa'
 def expected_scope(plan,role,run_id):
     require(type(plan) is scope.Plan and role in scope.ASSIGNMENTS)
     t=plan.task(role)

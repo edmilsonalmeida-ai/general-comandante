@@ -89,4 +89,4 @@ def verify_batch(items,*,now,observed=None):
     for k in ('run_id','attempt','code_sha256','plan_id','seal','manifest_sha256'):
         need(len({x['frame'][k] for x in items})==1)
     need(len({r['frame_sha256'] for r in receipts})==7 and len({r['proof_sha256'] for r in receipts})==7)
-    return {'status':'G4_PROPOSED_BINDINGS_ONLY','verified':7,'receipt_sha256':sha(receipts),'session_opened':False,'dispatch_authorized':False,'writes':0,'provider_calls':0}
+    return {'status':'G4_PROPOSED_BINDINGS_ONLY','verified':7,'receipt_sha256':sha([[r['frame_sha256'],r['proof_sha256'],stamp] for r,stamp in zip(receipts,observed,strict=True)]),'session_opened':False,'dispatch_authorized':False,'writes':0,'provider_calls':0}

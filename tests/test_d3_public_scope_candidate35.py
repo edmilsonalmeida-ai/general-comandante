@@ -24,6 +24,7 @@ SUITES = (
     "test_d3_native_admission_review35.py",
     "test_d3_possession_review35.py",
     "test_g4_native_preflight35.py",
+    "test_g4_workflow_policy35.py",
 )
 BOOT = (
     "import sys,runpy,pathlib;"

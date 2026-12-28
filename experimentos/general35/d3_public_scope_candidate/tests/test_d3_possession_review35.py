@@ -59,7 +59,10 @@ class Test(unittest.TestCase):
             items.append(self.item(f,k))
         stamps=tuple(NOW+i*10+1 for i in range(1,8))
         with self.assertRaises(PermissionError):p.verify_batch(tuple(items),now=stamps[-1])
-        self.assertEqual(p.verify_batch(tuple(items),now=stamps[-1],observed=stamps)['verified'],7)
+        matched=p.verify_batch(tuple(items),now=stamps[-1],observed=stamps)
+        self.assertEqual(matched['verified'],7)
+        later=tuple(t+1 for t in stamps)
+        self.assertNotEqual(p.verify_batch(tuple(items),now=later[-1],observed=later)['receipt_sha256'],matched['receipt_sha256'])
         with self.assertRaises(PermissionError):p.verify_batch(tuple(items),now=stamps[-1],observed=tuple(reversed(stamps)))
     def test_batch_duplicate_and_mixed_run(self):
         fx=[self.fixture(role,i) for i,role in enumerate(p.ASSIGNMENTS,1)]
