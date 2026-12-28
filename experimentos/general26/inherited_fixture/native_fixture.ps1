@@ -45,6 +45,50 @@ function Bytes($sd){$b=New-Object byte[] $sd.BinaryLength;$sd.GetBinaryForm($b,0
 function Raw([byte[]]$b){return [System.Security.AccessControl.RawSecurityDescriptor]::new($b,0)}
 function Current([string]$p){return ,((Get-Acl -LiteralPath $p).GetSecurityDescriptorBinaryForm())}
 function EqualBytes([byte[]]$a,[byte[]]$b){return [Convert]::ToBase64String($a) -ceq [Convert]::ToBase64String($b)}
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class E26Effective {
+ [StructLayout(LayoutKind.Sequential)] struct Luid {public uint Low;public int High;}
+ [StructLayout(LayoutKind.Sequential)] struct Request {public uint Desired;public IntPtr Self,Types;public uint Count;public IntPtr Args;}
+ [StructLayout(LayoutKind.Sequential)] struct Reply {public uint Count;public IntPtr Granted,Sacl,Error;}
+ [DllImport("authz.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern bool AuthzInitializeResourceManager(uint flags,IntPtr access,IntPtr compute,IntPtr free,string name,out IntPtr rm);
+ [DllImport("authz.dll",SetLastError=true)] static extern bool AuthzInitializeContextFromSid(uint flags,byte[] sid,IntPtr rm,IntPtr expiration,Luid id,IntPtr args,out IntPtr ctx);
+ [DllImport("authz.dll",SetLastError=true)] static extern bool AuthzInitializeContextFromToken(uint flags,IntPtr token,IntPtr rm,IntPtr expiration,Luid id,IntPtr args,out IntPtr ctx);
+ [DllImport("authz.dll",SetLastError=true)] static extern bool AuthzAccessCheck(uint flags,IntPtr ctx,ref Request request,IntPtr audit,byte[] descriptor,IntPtr optional,uint count,ref Reply reply,IntPtr results);
+ [DllImport("authz.dll")] static extern bool AuthzFreeContext(IntPtr ctx);
+ [DllImport("authz.dll")] static extern bool AuthzFreeResourceManager(IntPtr rm);
+ public static bool Check(byte[] sd,byte[] sid,IntPtr token,uint desired) {
+  IntPtr rm=IntPtr.Zero,ctx=IntPtr.Zero,g=IntPtr.Zero,e=IntPtr.Zero;
+  try {
+   if(!AuthzInitializeResourceManager(1,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero,"E26 synthetic",out rm))throw new Exception("AUTHZ_RM");
+   bool ok=token==IntPtr.Zero?AuthzInitializeContextFromSid(2,sid,rm,IntPtr.Zero,new Luid(),IntPtr.Zero,out ctx):AuthzInitializeContextFromToken(0,token,rm,IntPtr.Zero,new Luid(),IntPtr.Zero,out ctx);
+   if(!ok)throw new Exception("AUTHZ_CONTEXT");
+   g=Marshal.AllocHGlobal(4);e=Marshal.AllocHGlobal(4);
+   Marshal.WriteInt32(g,0);Marshal.WriteInt32(e,-1);
+   Request request=new Request{Desired=desired};
+   Reply reply=new Reply{Count=1,Granted=g,Error=e};
+   if(!AuthzAccessCheck(0,ctx,ref request,IntPtr.Zero,sd,IntPtr.Zero,0,ref reply,IntPtr.Zero))throw new Exception("AUTHZ_API_FAILURE");
+   int err=Marshal.ReadInt32(e);
+   if(err!=0&&err!=5)throw new Exception("AUTHZ_RESULT_FAILURE");
+   return err==0 && (((uint)Marshal.ReadInt32(g)&desired)==desired);
+  } finally {
+   if(g!=IntPtr.Zero)Marshal.FreeHGlobal(g);if(e!=IntPtr.Zero)Marshal.FreeHGlobal(e);
+   if(ctx!=IntPtr.Zero)AuthzFreeContext(ctx);if(rm!=IntPtr.Zero)AuthzFreeResourceManager(rm);
+  }
+ }
+}
+'@
+function CheckFixtureAccess([byte[]]$sd,[bool]$writeExpected){
+ $sidBytes=New-Object byte[] $sid.BinaryLength
+ $sid.GetBinaryForm($sidBytes,0)
+ $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+ try {
+  Need (([E26Effective]::Check($sd,$sidBytes,[IntPtr]::Zero,2)) -eq $writeExpected) 'SYNTHETIC_WRITE_ACCESS_MISMATCH'
+  Need ([E26Effective]::Check($sd,$sidBytes,[IntPtr]::Zero,1)) 'SYNTHETIC_READ_LOST'
+  Need ([E26Effective]::Check($sd,$null,$identity.Token,0x00060003)) 'OPERATOR_ACCESS_LOST'
+ } finally {$identity.Dispose()}
+}
 $fixture=Join-Path $env:RUNNER_TEMP ('e26-inherited-synthetic-'+[Guid]::NewGuid().ToString('N'))
 Need (!(Test-Path -LiteralPath $fixture)) 'FIXTURE_COLLISION'
 [void](New-Item -ItemType Directory -Path $fixture)
@@ -73,6 +117,7 @@ try {
  $childBefore=Current $child;$nestedBefore=Current $nested;$sampleBefore=Current $sample
  $h=[E26InheritedNative]::Hold($root)
  $before=[E26InheritedNative]::ReadHeld($h)
+ CheckFixtureAccess $before $true
  $raw=Raw $before
  Need (([int]$raw.ControlFlags -in @(0x8004,0x8404)) -and $raw.DiscretionaryAcl.Count -gt 0) 'INHERITED_SHAPE_REQUIRED'
  $count=0
@@ -93,6 +138,8 @@ try {
   [E26InheritedNative]::WriteDacl($h,$planned)
   $observed=[E26InheritedNative]::ReadHeld($h)
   Need (EqualBytes (Bytes (Raw $observed)) $planned) 'INHERITED_DELTA_MISMATCH'
+  CheckFixtureAccess $observed $false
+  Write-Output 'E26_AUTHZ_RESTRICTION_MATCH'
   Need ((EqualBytes (Current $parent) $parentBefore) -and (EqualBytes (Current $child) $childBefore) -and (EqualBytes (Current $nested) $nestedBefore) -and (EqualBytes (Current $sample) $sampleBefore)) 'EXISTING_DESCENDANT_CHANGED'
   $newChild=Join-Path $root 'new-child'
   [void](New-Item -ItemType Directory -Path $newChild)
@@ -103,6 +150,8 @@ try {
   if($attempted){
    [E26InheritedNative]::WriteDacl($h,$before)
    Need (EqualBytes ([E26InheritedNative]::ReadHeld($h)) $before) 'INHERITED_ROLLBACK_BINARY_MISMATCH'
+   CheckFixtureAccess ([E26InheritedNative]::ReadHeld($h)) $true
+   Write-Output 'E26_AUTHZ_RESTORED_MATCH'
    Need ((EqualBytes (Current $parent) $parentBefore) -and (EqualBytes (Current $child) $childBefore) -and (EqualBytes (Current $nested) $nestedBefore) -and (EqualBytes (Current $sample) $sampleBefore)) 'ROLLBACK_DESCENDANT_CHANGED'
    $restoredChild=Join-Path $root 'restored-child'
    [void](New-Item -ItemType Directory -Path $restoredChild)
@@ -110,7 +159,7 @@ try {
    Write-Output 'E26_INHERITED_ROLLBACK_BINARY_MATCH'
   }
  }
- Write-Output 'E26_INHERITED_SYNTHETIC_PASS native_delta=true rollback=true descendants=3 new_child=true host_eligible=false effective_access_proven=false'
+ Write-Output 'E26_INHERITED_SYNTHETIC_PASS native_delta=true rollback=true descendants=3 new_child=true host_eligible=false synthetic_authz_verified=true real_target_token=false'
 } finally {
  if($h -ne [IntPtr]::Zero){[E26InheritedNative]::Release($h)}
  Remove-Item -LiteralPath $fixture -Recurse -Force -ErrorAction SilentlyContinue
