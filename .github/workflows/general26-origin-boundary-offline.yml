@@ -20,5 +20,5 @@ jobs:
       - name: Pure classification and syntax checks
         working-directory: experimentos/general26/cache_acl_shape_diagnostic/core
         run: |
-          python3 -B -m unittest -v test_origin_boundary26.py
+          python3 -B -m unittest -v test_origin_boundary26.py test_origin_boundary_launcher.py
           python3 -B -c "import ast,pathlib;ast.parse(pathlib.Path('e26_origin_boundary_candidate.py').read_text())"
