@@ -7,8 +7,7 @@ on:
       - 'experimentos/general26/cache_acl_shape_diagnostic/core/e26_diag.py'
       - 'experimentos/general26/cache_acl_shape_diagnostic/core/native_fixture.py'
       - '.github/workflows/general26-cache-acl-shape-fixture.yml'
-permissions:
-  contents: read
+permissions: {}
 concurrency:
   group: general26-acl-shape-fixture-${{ github.event.pull_request.number }}
   cancel-in-progress: true
@@ -20,26 +19,57 @@ jobs:
       && github.event.pull_request.head.ref == 'lab/e26-coherent-root-ro-20261228'
       && github.repository == 'edmilsonalmeida-ai/general-comandante'
       && github.repository_id == '1389293938'
+      && github.run_attempt == '1'
     runs-on: windows-2025
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
       - name: Prove coherent held DACL reads on one disposable directory
         shell: python.exe -I -B -S {0}
         run: |
-          import hashlib,os,stat,sys,types
-          from pathlib import Path
+          import hashlib,io,os,re,ssl,stat,sys,types,urllib.request,zipfile
           PINS={"core/p2_windows_acl35.py":"c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f","core/p2_windows_filesystem35.py":"9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25","core/p2_windows_store35.py":"a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4","experimentos/general26/pilot_stage1_candidate/core/pilot8_windows_store.py":"f3d2cafe56063f4ee7989d741a8c6c672eb3ef961fabc465fb1c2814da9eb123","experimentos/general26/cache_acl_shape_diagnostic/core/classify26.py":"6b57072c7d3852b621a1334ba4f0002e98362f2b73c03955a0b0647e883117be","experimentos/general26/cache_acl_shape_diagnostic/core/e26_diag.py":"50e22d7ff950ab3176e00688cefd9b54ad5a4722d55ab5376f0d4868742359dd","experimentos/general26/cache_acl_shape_diagnostic/core/native_fixture.py":"86aa1230261b5b9f3a376eefa10feab4f15b64b5d07823f102f34a4ed984c857"}
           class Halt(Exception):pass
           FIXTURE_STAGES=frozenset(["FIXTURE_ENVIRONMENT","NATIVE_INIT","TEMP_PATH","PARENT_HOLD","PARENT_METADATA","FRESH_DIRECTORY","API_BIND","FRESH_HOLD","FRESH_METADATA","ACL_FIRST","REOPEN_HOLD","ACL_REOPEN","REOPEN_RELEASE","ACL_HELD_FINAL","HELD_RELEASE","PARENT_RELEASE"])
-          BOOT_STAGES=frozenset(("BOOTSTRAP_ENVIRONMENT","CHECKOUT_ROOT","SOURCE_PIN","MODULE_LOAD","FIXTURE_CALL"))
+          BOOT_STAGES=frozenset(("BOOTSTRAP_ENVIRONMENT","TLS_SETUP","ARCHIVE_HTTP","ARCHIVE_STRUCTURE","SOURCE_PIN","MODULE_LOAD","FIXTURE_CALL"))
           def need(ok):
               if not ok:raise Halt("FIXTURE_BOOTSTRAP_REFUSED")
+          class Direct(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):return None
+          def read_pinned_archive(raw,sha):
+              stage="ARCHIVE_STRUCTURE"
+              try:
+                  need(type(raw) is bytes and 0<len(raw)<=33554432 and re.fullmatch("[a-f0-9]{40}",sha))
+                  prefix="general-comandante-"+sha+"/"
+                  with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                      infos=z.infolist()
+                      need(0<len(infos)<10000)
+                      names=[i.filename for i in infos]
+                      need(len(names)==len(set(names)))
+                      for i in infos:
+                          name=i.filename
+                          need(name==i.orig_filename and name.startswith(prefix) and len(name)<=1024
+                               and "\\" not in name and "\x00" not in name)
+                          parts=name[:-1].split("/") if i.is_dir() else name.split("/")
+                          need(all(p not in ("",".","..") for p in parts))
+                          mode=i.external_attr>>16
+                          need(i.create_system==3 and not (i.flag_bits&1)
+                               and i.compress_type in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED))
+                          need((i.is_dir() and stat.S_ISDIR(mode) and i.file_size==0)
+                               or (not i.is_dir() and stat.S_ISREG(mode)))
+                      stage="SOURCE_PIN"
+                      verified={}
+                      for rel,pin in PINS.items():
+                          i=z.getinfo(prefix+rel)
+                          need(not i.is_dir() and 0<i.file_size<=131072)
+                          data=z.read(i)
+                          need(len(data)==i.file_size and hashlib.sha256(data).hexdigest()==pin)
+                          verified[rel]=data
+                  return verified
+              except BaseException:
+                  raise Halt(stage) from None
           def main():
               stage="BOOTSTRAP_ENVIRONMENT"
               try:
@@ -47,24 +77,30 @@ jobs:
                   expected={"GITHUB_ACTIONS":"true","GITHUB_EVENT_NAME":"pull_request",
                             "GITHUB_REPOSITORY":"edmilsonalmeida-ai/general-comandante",
                             "GITHUB_REPOSITORY_ID":"1389293938","RUNNER_ENVIRONMENT":"github-hosted",
+                            "GITHUB_REF":"refs/pull/141/merge","GITHUB_HEAD_REF":"lab/e26-coherent-root-ro-20261228",
+                            "GITHUB_BASE_REF":"main","GITHUB_RUN_ATTEMPT":"1",
                             "RUNNER_OS":"Windows","RUNNER_ARCH":"X64"}
                   need(sys.platform=="win32" and sys.flags.isolated and sys.flags.dont_write_bytecode and sys.flags.no_site)
                   need(all(os.environ.get(k)==v for k,v in expected.items()) and sys.version_info[:2]==(3,12))
                   need(not any(os.environ.get(k) for k in ("GITHUB_TOKEN","GH_TOKEN")) and os.environ.get("RUNNER_DEBUG")!="1")
-                  stage='CHECKOUT_ROOT'
-                  root=Path(os.environ["GITHUB_WORKSPACE"])
-                  need(root.is_absolute() and root.is_dir())
-                  stage='SOURCE_PIN'
-                  verified={}
-                  for rel,pin in PINS.items():
-                      p=root/rel
-                      before=p.lstat()
-                      need(stat.S_ISREG(before.st_mode) and not before.st_file_attributes&0x400
-                           and before.st_nlink==1 and 0<before.st_size<=131072)
-                      data=p.read_bytes();after=p.lstat()
-                      need(all(getattr(before,k)==getattr(after,k) for k in ("st_dev","st_ino","st_mode","st_nlink","st_size","st_mtime_ns","st_ctime_ns","st_file_attributes"))
-                      and len(data)==before.st_size and hashlib.sha256(data).hexdigest()==pin)
-                      verified[rel]=data
+                  stage='TLS_SETUP'
+                  sha=os.environ.get("GITHUB_SHA","")
+                  need(re.fullmatch("[a-f0-9]{40}",sha))
+                  need(not any(os.environ.get(k) for k in ("SSL_CERT_FILE","SSL_CERT_DIR","SSLKEYLOGFILE")))
+                  tls=ssl.create_default_context()
+                  need(tls.check_hostname and tls.verify_mode==ssl.CERT_REQUIRED)
+                  opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),Direct(),urllib.request.HTTPSHandler(context=tls))
+                  url="https://codeload.github.com/edmilsonalmeida-ai/general-comandante/zip/"+sha
+                  stage='ARCHIVE_HTTP'
+                  with opener.open(url,timeout=35) as response:
+                      need(response.status==200 and response.geturl()==url)
+                      raw=response.read(33554433)
+                  stage='ARCHIVE_STRUCTURE'
+                  try:verified=read_pinned_archive(raw,sha)
+                  except Halt as e:
+                      if len(e.args)==1 and e.args[0] in ("ARCHIVE_STRUCTURE","SOURCE_PIN"):
+                          stage=e.args[0]
+                      raise Halt("ARCHIVE_STRUCTURE") from None
                   stage='MODULE_LOAD'
                   modules=[
                       ("core.p2_windows_acl35","core/p2_windows_acl35.py"),

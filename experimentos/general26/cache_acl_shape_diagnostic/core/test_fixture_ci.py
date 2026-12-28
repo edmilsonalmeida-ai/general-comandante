@@ -1,4 +1,4 @@
-import ast,pathlib,types,unittest,sys,os
+import ast,pathlib,types,unittest,sys,os,io,zipfile,hashlib,warnings
 from unittest.mock import patch
 from contextlib import contextmanager
 HERE=pathlib.Path(__file__).resolve().parent
@@ -12,7 +12,11 @@ class Tests(unittest.TestCase):
     def test_policy(self):
         self.assertIn("on:\n  pull_request:\n    branches: [main]\n    paths:",wf)
         self.assertIn("runs-on: windows-2025",wf)
-        self.assertIn("persist-credentials: false",wf)
+        self.assertNotIn("actions/checkout",wf)
+        self.assertIn("permissions: {}",wf)
+        self.assertIn("refs/pull/141/merge",wf)
+        self.assertIn("ProxyHandler({})",src)
+        self.assertIn("ssl.CERT_REQUIRED",src)
         self.assertIn("python.exe -I -B -S {0}",wf)
         self.assertIn("github.event.repository.private == false",wf)
         self.assertIn("head.repo.full_name == github.repository",wf)
@@ -62,4 +66,39 @@ class Tests(unittest.TestCase):
         diag.coherent_acl=failure
         with self.assertRaises(fixture["FixtureStop"]) as ctx:fixture["main"]()
         self.assertEqual(ctx.exception.args,("ACL_FIRST",))
+    def test_archive_pins_and_refusals(self):
+        sha="b"*40;prefix="general-comandante-"+sha+"/";payload=b"public\\n"
+        pin=hashlib.sha256(payload).hexdigest()
+        def archive(rows):
+            out=io.BytesIO()
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore",UserWarning)
+                with zipfile.ZipFile(out,"w") as z:
+                    for name,data,mode in rows:
+                        entry=zipfile.ZipInfo(name);entry.create_system=3
+                        entry.external_attr=mode<<16
+                        z.writestr(entry,data)
+            return out.getvalue()
+        reg=0o100644;good=(prefix+"a.py",payload,reg)
+        fn=ns["read_pinned_archive"]
+        with patch.dict(ns,{"PINS":{"a.py":pin}}):
+            self.assertEqual(fn(archive([good]),sha),{"a.py":payload})
+            self.assertIsNone(ns["Direct"]().redirect_request(None))
+            for rows,stage in [
+                    ([good,good],"ARCHIVE_STRUCTURE"),
+                    ([(prefix+"../a.py",payload,reg)],"ARCHIVE_STRUCTURE"),
+                    ([(prefix+"bad\\\\a.py",payload,reg)],"ARCHIVE_STRUCTURE"),
+                    ([(prefix+"a.py",payload,0o120777)],"ARCHIVE_STRUCTURE"),
+                    ([(prefix+"a.py",payload,0)],"ARCHIVE_STRUCTURE"),
+                    ([(prefix+"x.py",payload,reg)],"SOURCE_PIN"),
+                    ([(prefix+"a.py",payload+b"\\r\\n",reg)],"SOURCE_PIN"),
+                    ([(prefix+"a.py",b"",reg)],"SOURCE_PIN"),
+                    ([(prefix+"a.py",b"x"*131073,reg)],"SOURCE_PIN"),
+                    ([("wrong/a.py",payload,reg)],"ARCHIVE_STRUCTURE")]:
+                with self.subTest(stage=stage,ordinal=len(rows)):
+                    with self.assertRaises(ns["Halt"]) as ctx:fn(archive(rows),sha)
+                    self.assertEqual(ctx.exception.args,(stage,))
+            for raw,pinned in [(b"not a zip",sha),(b"x"*33554433,sha),(archive([good]),"moving")]:
+                with self.assertRaises(ns["Halt"]) as ctx:fn(raw,pinned)
+                self.assertEqual(ctx.exception.args,("ARCHIVE_STRUCTURE",))
 if __name__=="__main__":unittest.main()
