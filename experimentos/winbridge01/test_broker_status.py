@@ -100,7 +100,7 @@ class NativeStatus(native.PostgreSQLTests):
         from receipt_context_v2 import sign_receipt, digest
         from mcp.shared.memory import create_connected_server_and_client_session
         admin.execute(Path(__file__).with_name("receipt_v2_candidate.sql").read_text())
-        admin.execute("GRANT SELECT ON general_lab_queue.receipt_v2 TO general_winbridge_reader")
+        admin.execute("GRANT SELECT ON general_lab_queue.receipt_v2, general_lab_queue.lease_v2 TO general_winbridge_reader")
         worker_key = Ed25519PrivateKey.generate()
         worker, host, instance = "lab-fixture-signer", "host-fixture", token_hex(32)
         jobs = [request("g26-mcp-d3", "d3_canary"),
@@ -108,6 +108,9 @@ class NativeStatus(native.PostgreSQLTests):
         old = request("g26-legacy", "independent_canary")
         grants = {("general", j["id"]): j["case"] for j in jobs+[old]}
         pins = {(host,worker): worker_key.public_key().public_bytes_raw()}
+        from lease_v2_candidate import LeaseAuthority
+        authority = LeaseAuthority(epoch=broker.auth.epoch,seal=broker.seal,instance=instance,
+                                   generation=broker.auth.generation,host_pins=pins)
         signed_receipts = {}
         for j in jobs+[old]:
             admin.execute("SELECT general_lab_queue.submit(%s,%s,%s)",
@@ -115,11 +118,13 @@ class NativeStatus(native.PostgreSQLTests):
             ident, d, op, fence, _ = admin.execute(
                 "SELECT * FROM general_lab_queue.claim(%s,60)", (worker,)).fetchone()
             self.assertEqual((ident,d,op), (j["id"],j["request_digest"],j["operation"]))
+            ctx = authority.reserve(admin,j,host=host,worker=worker,fence=fence)
+            with self.assertRaises(psycopg.errors.UniqueViolation):
+                authority.reserve(admin,j,host=host,worker=worker,fence=fence)
             self.assertTrue(admin.execute("SELECT general_lab_queue.mark_dispatched(%s,%s,%s)",
                                          (ident,worker,fence)).fetchone()[0])
-            ctx = dict(epoch=broker.auth.epoch, seal=broker.seal, queue_instance=instance,
-                       host=host, worker=worker, lease_nonce=token_hex(32),
-                       generation=broker.auth.generation, fence=fence)
+            with self.assertRaises(PermissionError):
+                authority.reserve(admin,j,host=host,worker=worker,fence=fence)
             if j == old:
                 envelope = legacy_sign(worker_key,j,worker,1,fence)
                 self.assertTrue(admin.execute("SELECT general_lab_queue.complete(%s,%s,%s,%s)",
@@ -131,12 +136,13 @@ class NativeStatus(native.PostgreSQLTests):
                 continue
             envelope = sign_receipt(worker_key,j,ctx)
             signed_receipts[ident] = envelope
-            # Trusted fixture owner commits envelope and completion in one transaction.
-            with admin.transaction():
-                admin.execute("INSERT INTO general_lab_queue.receipt_v2 VALUES (%s,%s::jsonb,%s::jsonb)",
-                              (ident,json.dumps(ctx),json.dumps(envelope)))
-                self.assertTrue(admin.execute("SELECT general_lab_queue.complete(%s,%s,%s,%s)",
-                    (ident,worker,fence,digest(envelope))).fetchone()[0])
+            forged = sign_receipt(worker_key,j,dict(ctx,lease_nonce=token_hex(32)))
+            with self.assertRaises(PermissionError):
+                authority.complete(admin,j,forged)
+            self.assertEqual(admin.execute("SELECT state FROM general_lab_queue.job WHERE id=%s",(ident,)).fetchone(),("dispatched",))
+            self.assertEqual(authority.complete(admin,j,envelope),"V2_FIXTURE_COMMITTED")
+            with self.assertRaises(PermissionError):
+                authority.complete(admin,j,envelope)
 
         def make_args(j, label, actor="general"):
             signed = sign(keys[actor],broker.seal,actor,sessions[actor],"put_memory",
@@ -182,6 +188,7 @@ class NativeStatus(native.PostgreSQLTests):
                                       "WHERE id IN ('g26-mcp-d3','g26-mcp-independent') "
                                       "AND state='complete' AND fence=1").fetchone()[0],2)
         print("WINBRIDGE_AUTH_MCP_V2_PASS cases=2 reconnect=1 negatives=12 no_v1_fallback=true windows=false")
+        print("WINBRIDGE_LEASE_V2_FIXTURE_PASS pre_effect=2 atomic_completion=2 host_authenticated=false")
 
 
 if __name__ == "__main__":
