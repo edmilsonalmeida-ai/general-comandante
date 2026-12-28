@@ -106,8 +106,8 @@ try {
  Need ($me -notin @($group,$target,$observer)) 'IDENTITY_COLLISION'
  $allowed=[uint32]0x001200a9;$old=[uint32]0x001201bf
  function Current([string]$p){return ,((Get-Acl -LiteralPath $p).GetSecurityDescriptorBinaryForm())}
- function Dir([string]$p){[void](New-Item -ItemType Directory -Path $p)}
- function File([string]$p){[IO.File]::WriteAllText($p,'synthetic')}
+ function NewFixtureDirectory([string]$p){[void](New-Item -ItemType Directory -Path $p)}
+ function NewFixtureFile([string]$p){[IO.File]::WriteAllText($p,'synthetic')}
  function Rights([byte[]]$sd,[byte[]]$sid,[IntPtr]$token,[byte[]]$member){
   [uint32]$r=0
   for($i=0;$i -le 20;$i++){[uint32]$bit=1 -shl $i;if([E26CombinedAuthz]::Check($sd,$sid,$token,$member,$bit)){$r=$r -bor $bit}}
@@ -126,8 +126,8 @@ try {
   return ,(Bytes $sd)
  }
  $parent=Join-Path $fixture 'origin';$outside=Join-Path $fixture 'outside'
- Dir $parent;Dir $outside
- $outsideFile=Join-Path $outside 'untouched.txt';File $outsideFile
+ NewFixtureDirectory $parent;NewFixtureDirectory $outside
+ $outsideFile=Join-Path $outside 'untouched.txt';NewFixtureFile $outsideFile
  # Protected origin is synthetic only; downstream roots remain unprotected.
  $sd=Raw (Current $parent)
  $sddl='O:'+$sd.Owner.Value+'G:'+$sd.Group.Value+'D:P(A;OICI;FA;;;'+$me+')(A;OICI;FA;;;SY)(A;OICI;0x001200a9;;;'+$observer+')(A;OICINP;0x001201bf;;;'+$group+')(A;OIIO;0x001201bf;;;'+$group+')'
@@ -135,14 +135,14 @@ try {
  $sec.SetSecurityDescriptorBinaryForm((Bytes ([Security.AccessControl.RawSecurityDescriptor]::new($sddl))),[Security.AccessControl.AccessControlSections]::Access)
  Set-Acl -LiteralPath $parent -AclObject $sec
  $root=Join-Path $parent 'root';$sibling=Join-Path $parent 'sibling'
- Dir $root;Dir $sibling
+ NewFixtureDirectory $root;NewFixtureDirectory $sibling
  $rootAcl=Get-Acl -LiteralPath $root
  $rule=[Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($target),[Security.AccessControl.FileSystemRights]$old,[Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit',[Security.AccessControl.PropagationFlags]::None,[Security.AccessControl.AccessControlType]::Allow)
  $rootAcl.AddAccessRule($rule);Set-Acl -LiteralPath $root -AclObject $rootAcl
- $child=Join-Path $root 'child';Dir $child
- $nested=Join-Path $child 'nested';Dir $nested
- $sample=Join-Path $child 'file.txt';File $sample
- $siblingFile=Join-Path $sibling 'file.txt';File $siblingFile
+ $child=Join-Path $root 'child';NewFixtureDirectory $child
+ $nested=Join-Path $child 'nested';NewFixtureDirectory $nested
+ $sample=Join-Path $child 'file.txt';NewFixtureFile $sample
+ $siblingFile=Join-Path $sibling 'file.txt';NewFixtureFile $siblingFile
  $nodes=@($parent,$root,$child,$nested,$sample,$sibling,$siblingFile)
  $outsideNodes=@($fixture,$outside,$outsideFile)
  $before=@{};$outsideBefore=@{};$effective=@{}
@@ -205,8 +205,8 @@ try {
    Need ($op -eq $effective[$p].operator -and $ob -eq $effective[$p].observer) 'OPERATOR_OR_OBSERVER_CHANGED'
   }
   foreach($p in $outsideNodes){Need (EqualBytes (Current $p) $outsideBefore[$p]) 'OUTSIDE_SCOPE_CHANGED'}
-  $newChild=Join-Path $root 'new-child';Dir $newChild
-  $newFile=Join-Path $newChild 'new.txt';File $newFile
+  $newChild=Join-Path $root 'new-child';NewFixtureDirectory $newChild
+  $newFile=Join-Path $newChild 'new.txt';NewFixtureFile $newFile
   Need ([IO.File]::ReadAllText($newFile) -ceq 'synthetic') 'OPERATOR_IO'
   Need (EqualBytes (Current $newChild) (Current $child)) 'NEW_DIR_INHERITANCE'
   Need (EqualBytes (Current $newFile) (Current $sample)) 'NEW_FILE_INHERITANCE'
@@ -222,8 +222,8 @@ try {
    Need (EqualBytes ([E26CombinedNative]::ReadHeld($rh)) $rb) 'ROOT_ROLLBACK'
    foreach($p in $nodes){Need (EqualBytes (Current $p) $before[$p]) 'DESCENDANT_ROLLBACK'}
    foreach($p in $outsideNodes){Need (EqualBytes (Current $p) $outsideBefore[$p]) 'OUTSIDE_ROLLBACK'}
-   $restored=Join-Path $root 'restored-child';Dir $restored
-   $restoredFile=Join-Path $restored 'file.txt';File $restoredFile
+   $restored=Join-Path $root 'restored-child';NewFixtureDirectory $restored
+   $restoredFile=Join-Path $restored 'file.txt';NewFixtureFile $restoredFile
    Need (EqualBytes (Current $restored) $before[$child]) 'RESTORED_DIR_INHERITANCE'
    Need (EqualBytes (Current $restoredFile) $before[$sample]) 'RESTORED_FILE_INHERITANCE'
    Write-Output 'E26_COMBINED_NATIVE_ROLLBACK_MATCH'
