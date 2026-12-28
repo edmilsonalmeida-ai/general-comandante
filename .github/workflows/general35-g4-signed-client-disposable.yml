@@ -1,0 +1,40 @@
+name: GENERAL G4 signed client disposable Windows fixture
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experimentos/general35/g4_signed_client_fixture/**'
+      - '.github/workflows/general35-g4-signed-client-disposable.yml'
+permissions:
+  contents: read
+concurrency:
+  group: general35-g4-signed-client-disposable
+  cancel-in-progress: false
+jobs:
+  signed_client_fixture:
+    if: >-
+      github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.event.repository.private == false
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.head.ref == 'lab/g4-signed-libpq-disposable-20261228'
+      && github.run_attempt == '1'
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.11'
+          architecture: 'x64'
+      - name: Verify signed client in a disposable runner only
+        shell: python.exe -I -B -S {0}
+        run: |
+          import subprocess,hashlib
+          path="experimentos/general35/g4_signed_client_fixture/fixture.py"
+          source=subprocess.check_output(["git","show","HEAD:"+path])
+          if hashlib.sha256(source).hexdigest()!="f536c7abbe0bfbe19af4dd8dae49b4286abab00d673bde5ed341e1d90ecc5179":
+              raise SystemExit("SOURCE_PIN_STOP")
+          exec(compile(source,path,"exec"),{"__name__":"__main__"})
