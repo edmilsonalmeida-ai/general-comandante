@@ -12,7 +12,8 @@ from core.ring9_runtime import require
 from core.ring9_host_readback import LOCK_QUERY
 from scripts.general35_retention_lab import SESSION_IDENTITY,lease_callback
 from scripts.general35_ring9_windows import binding,APP,WindowsRing
-from scripts.general35_session_lab import connect_host,exclusive
+from scripts.general35_session_lab import exclusive
+from scripts.general35_g4_signed_connect import connect_host
 from scripts.general35_g4_possession_windows import prove_batch
 
 STAGE='ENVIRONMENT'
