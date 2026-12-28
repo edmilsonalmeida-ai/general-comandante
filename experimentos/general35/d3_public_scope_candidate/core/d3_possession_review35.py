@@ -70,14 +70,20 @@ def verify(frame,proof,*,role,pin,public,now,expected_scope,ready):
     except Exception:raise PermissionError('G4_POSSESSION_REFUSED') from None
     return {'status':'G4_PROPOSED_SESSION_KEY_POSSESSION_ONLY','frame_sha256':pin,'proof_sha256':sha(proof),'session_opened':False,'dispatch_authorized':False,'writes':0,'provider_calls':0}
 
-def verify_batch(items,*,now):
+def verify_batch(items,*,now,observed=None):
     """Coordinator-side pure check; items must be built by a trusted host.
     Does not derive native authority from any caller-supplied fixture object.
     """
     need(type(items) is tuple and len(items)==7)
     need(all(type(x) is dict and set(x)=={'frame','proof','role','pin','public','expected_scope','ready'} for x in items))
     need(tuple(x['role'] for x in items)==tuple(ASSIGNMENTS))
-    receipts=[verify(**x,now=now) for x in items]
+    # Pure verifier: only the protected coordinator may supply its observed times.
+    # Each proof is rechecked at its own observed timestamp, not with an enlarged TTL.
+    if observed is None:observed=(now,)*7
+    need(type(now) is int and type(observed) is tuple and len(observed)==7
+         and all(type(t) is int and 0<=now-t<=900 for t in observed)
+         and tuple(sorted(observed))==observed)
+    receipts=[verify(**x,now=t) for x,t in zip(items,observed,strict=True)]
     for k in ('actor','public','session','nonce','uid','gid','pid','challenge_nonce'):
         need(len({x['frame'][k] for x in items})==7)
     for k in ('run_id','attempt','code_sha256','plan_id','seal','manifest_sha256'):

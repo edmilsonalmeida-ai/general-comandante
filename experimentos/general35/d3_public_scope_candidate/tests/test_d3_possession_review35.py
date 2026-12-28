@@ -52,6 +52,15 @@ class Test(unittest.TestCase):
         wrong=('0' if sig[0]!='0' else '1')+sig[1:]
         with self.assertRaises(PermissionError):
             p.verify(**dict(good,proof=dict(good['proof'],signature=wrong)),now=NOW)
+    def test_per_proof_observation_does_not_widen_ttl(self):
+        items=[]
+        for i,role in enumerate(p.ASSIGNMENTS,1):
+            f,k=self.fixture(role,i);f['issued']=NOW+i*10;f['expires']=NOW+i*10+30
+            items.append(self.item(f,k))
+        stamps=tuple(NOW+i*10+1 for i in range(1,8))
+        with self.assertRaises(PermissionError):p.verify_batch(tuple(items),now=stamps[-1])
+        self.assertEqual(p.verify_batch(tuple(items),now=stamps[-1],observed=stamps)['verified'],7)
+        with self.assertRaises(PermissionError):p.verify_batch(tuple(items),now=stamps[-1],observed=tuple(reversed(stamps)))
     def test_batch_duplicate_and_mixed_run(self):
         fx=[self.fixture(role,i) for i,role in enumerate(p.ASSIGNMENTS,1)]
         items=[self.item(f,k) for f,k in fx]

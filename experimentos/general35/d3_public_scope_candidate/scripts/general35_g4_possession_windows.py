@@ -7,8 +7,8 @@ from core import d3_possession_review35 as p,d3_public_scope35 as scope
 from core.ring9_runtime import require,send_frame,recv_frame
 from scripts.general35_ring9_windows import WindowsRing,ACCOUNTS,BOOT,actor_home,policy_inventory,linux_path
 
-ACTOR_PIN='c07f5d1568044f4ef0ad681c77a4b2c102eec08b9c194c789d70836608379a7d'
-POSSESSION_PIN='902d9f005e211e62876801ffd64e170a92e3f76a738c90917a94c3f3618c608c'
+ACTOR_PIN='929a44379d7f91e84b731d519433b08f4b61391888cd718dc8f2f29a5cabd18a'
+POSSESSION_PIN='479b5024633566a130528d61829bede1a1654c47232ba0a97b90247ae9663b75'
 def expected_scope(plan,role,run_id):
     require(type(plan) is scope.Plan and role in scope.ASSIGNMENTS)
     t=plan.task(role)
@@ -37,7 +37,7 @@ def prove_batch(app,channels,broker,ring,plan,run_id,*,lease,expected_plan_id):
     require(p.pack(plan.body)==p.pack(wanted.body))
     for name,pin in (('scripts/general35_g4_possession_actor_cli.py',ACTOR_PIN),('core/d3_possession_review35.py',POSSESSION_PIN)):
         require(hashlib.sha256((app/name).read_bytes()).hexdigest()==pin)
-    items=[]
+    items=[];observed=[]
     for role in scope.ASSIGNMENTS:
         require(lease() is True and int(time.time())<plan.expires)
         expected=expected_scope(plan,role,run_id);registered=channels.ready[role]
@@ -62,11 +62,12 @@ def prove_batch(app,channels,broker,ring,plan,run_id,*,lease,expected_plan_id):
                 require(proc.wait(12)==0 and not proc.stdout.read(1) and lease() is True)
                 item={'frame':frame,'proof':proof,'role':role,'pin':pin,'public':bytes.fromhex(expected['public']),
                       'expected_scope':expected,'ready':ready}
-                p.verify(**item,now=int(time.time()));items.append(item)
+                stamp=int(time.time());p.verify(**item,now=stamp);items.append(item);observed.append(stamp)
             finally:
                 timer.cancel()
                 if proc.poll() is None:proc.kill();proc.wait(6)
     require(lease() is True)
-    receipt=p.verify_batch(tuple(items),now=int(time.time()))
+    now=int(time.time());require(now<plan.expires)
+    receipt=p.verify_batch(tuple(items),now=now,observed=tuple(observed))
     require(lease() is True)
     return receipt
