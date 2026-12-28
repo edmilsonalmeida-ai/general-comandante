@@ -1,0 +1,47 @@
+name: GENERAL G4 signed TLS candidate offline
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experimentos/general35/g4_signed_tls_candidate/**'
+      - '.github/workflows/general35-g4-signed-tls-*.yml'
+permissions:
+  contents: read
+jobs:
+  fixture:
+    if: >-
+      github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.head.ref == 'lab/g4-signed-tls-neon-20261228'
+      && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.11'
+      - name: Payload exact and no-effect offline counterproofs
+        run: |
+          python -B - <<'PY'
+          import ast,base64,hashlib,json,sys,pathlib,zlib,unittest
+          root=pathlib.Path.cwd()
+          package=root/'experimentos/general35/g4_signed_tls_candidate'
+          sys.path.insert(0,str(package))
+          suite=unittest.defaultTestLoader.discover(str(package),pattern='test_tls.py')
+          assert unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful()
+          workflow=(root/'.github/workflows/general35-g4-signed-tls-lab.yml').read_text()
+          def literal(name):
+              line=next(x.strip() for x in workflow.splitlines() if x.strip().startswith(name+'='))
+              return ast.literal_eval(line.split('=',1)[1])
+          src=zlib.decompress(base64.b64decode(literal('PACKED'),validate=True))
+          assert hashlib.sha256(src).hexdigest()==literal('PIN')
+          data=json.loads(src)
+          assert data['__main__']==(package/'tls_probe.py').read_text()
+          for k,v in data.items():
+              if k.startswith('core.'):assert v==(root/(k.replace('.','/')+'.py')).read_text()
+          print('G4_SIGNED_TLS_CANDIDATE_OFFLINE_MATCH_ONLY')
+          PY
