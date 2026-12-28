@@ -90,85 +90,98 @@ class NativeStatus(native.PostgreSQLTests):
         self.assertFalse(out["windows_execution_proven"])
         print("WINBRIDGE_BROKER_STATUS_NATIVE_PASS scope=disposable_postgres worker_authenticated=false")
 
-        # Real MCP SDK protocol session, same native broker and disposable queue.
+        # Native SDK integration, persisted V2 only. All authority below is disposable.
         import asyncio
-        from authenticated_mcp import (NAME, ReceiptVerifier, receipt_digest,
-                                       sign_receipt, server)
+        import json
+        from secrets import token_hex
+        from pathlib import Path
+        from authenticated_mcp import NAME, server
+        from authenticated_mcp import sign_receipt as legacy_sign, receipt_digest as legacy_digest
+        from receipt_context_v2 import sign_receipt, digest
         from mcp.shared.memory import create_connected_server_and_client_session
+        admin.execute(Path(__file__).with_name("receipt_v2_candidate.sql").read_text())
+        admin.execute("GRANT SELECT ON general_lab_queue.receipt_v2 TO general_winbridge_reader")
         worker_key = Ed25519PrivateKey.generate()
-        worker = "lab-fixture-signer"
+        worker, host, instance = "lab-fixture-signer", "host-fixture", token_hex(32)
         jobs = [request("g26-mcp-d3", "d3_canary"),
                 request("g26-mcp-independent", "independent_canary")]
-        grants = {("general", j["id"]): j["case"] for j in jobs}
-        pins = {j["id"]: ReceiptVerifier(worker=worker,
-                  public_key=worker_key.public_key().public_bytes_raw(), generation=1)
-                for j in jobs}
+        old = request("g26-legacy", "independent_canary")
+        grants = {("general", j["id"]): j["case"] for j in jobs+[old]}
+        pins = {(host,worker): worker_key.public_key().public_bytes_raw()}
         signed_receipts = {}
-        for j in jobs:
+        for j in jobs+[old]:
             admin.execute("SELECT general_lab_queue.submit(%s,%s,%s)",
                           (j["id"], j["request_digest"], j["operation"]))
-            ident, digest, op, fence, _ = admin.execute(
+            ident, d, op, fence, _ = admin.execute(
                 "SELECT * FROM general_lab_queue.claim(%s,60)", (worker,)).fetchone()
-            self.assertEqual((ident, digest, op), (j["id"], j["request_digest"], j["operation"]))
+            self.assertEqual((ident,d,op), (j["id"],j["request_digest"],j["operation"]))
             self.assertTrue(admin.execute("SELECT general_lab_queue.mark_dispatched(%s,%s,%s)",
-                                         (ident, worker, fence)).fetchone()[0])
-            envelope = sign_receipt(worker_key, j, worker, 1, fence)
+                                         (ident,worker,fence)).fetchone()[0])
+            ctx = dict(epoch=broker.auth.epoch, seal=broker.seal, queue_instance=instance,
+                       host=host, worker=worker, lease_nonce=token_hex(32),
+                       generation=broker.auth.generation, fence=fence)
+            if j == old:
+                envelope = legacy_sign(worker_key,j,worker,1,fence)
+                self.assertTrue(admin.execute("SELECT general_lab_queue.complete(%s,%s,%s,%s)",
+                    (ident,worker,fence,legacy_digest(envelope))).fetchone()[0])
+                # Even the trusted-owner fixture cannot insert V1 into the V2 schema.
+                with self.assertRaises(psycopg.errors.CheckViolation):
+                    admin.execute("INSERT INTO general_lab_queue.receipt_v2 VALUES (%s,%s::jsonb,%s::jsonb)",
+                                  (ident,json.dumps(ctx),json.dumps(envelope)))
+                continue
+            envelope = sign_receipt(worker_key,j,ctx)
             signed_receipts[ident] = envelope
-            self.assertTrue(admin.execute("SELECT general_lab_queue.complete(%s,%s,%s,%s)",
-                                         (ident, worker, fence, receipt_digest(envelope))).fetchone()[0])
+            # Trusted fixture owner commits envelope and completion in one transaction.
+            with admin.transaction():
+                admin.execute("INSERT INTO general_lab_queue.receipt_v2 VALUES (%s,%s::jsonb,%s::jsonb)",
+                              (ident,json.dumps(ctx),json.dumps(envelope)))
+                self.assertTrue(admin.execute("SELECT general_lab_queue.complete(%s,%s,%s,%s)",
+                    (ident,worker,fence,digest(envelope))).fetchone()[0])
 
         def make_args(j, label, actor="general"):
-            signed = sign(keys[actor], broker.seal, actor, sessions[actor], "put_memory",
-                          reservation(label, j["id"], j["case"]))
-            return dict(signed=signed, query_id=label, job_id=j["id"], case=j["case"],
-                        worker_receipt=signed_receipts[j["id"]])
+            signed = sign(keys[actor],broker.seal,actor,sessions[actor],"put_memory",
+                          reservation(label,j["id"],j["case"]))
+            return dict(signed=signed,query_id=label,job_id=j["id"],case=j["case"])
 
-        async def roundtrip(label, *, negatives=False):
-            private = StatusGateway(broker, read_connect, authorized_jobs=grants)
+        async def roundtrip(label, *, negatives=False, selected_instance=instance, selected_pins=pins):
+            private = StatusGateway(broker,read_connect,authorized_jobs=grants)
             async with create_connected_server_and_client_session(
-                    server(private, receipt_verifiers=pins)) as client:
-                tools = (await client.list_tools()).tools
-                self.assertEqual({t.name for t in tools}, {NAME})
+                    server(private,queue_instance=selected_instance,host_pins=selected_pins)) as client:
+                self.assertEqual({t.name for t in (await client.list_tools()).tools},{NAME})
                 for i,j in enumerate(jobs):
-                    args = make_args(j, label+str(i))
-                    result = await client.call_tool(NAME, args)
-                    self.assertFalse(result.isError, str(result))
+                    args = make_args(j,label+str(i))
+                    result = await client.call_tool(NAME,args)
+                    if selected_instance != instance or selected_pins != pins:
+                        self.assertTrue(result.isError)
+                        continue
+                    self.assertFalse(result.isError,str(result))
                     data = result.structuredContent
                     self.assertTrue(data["admission_authenticated"])
-                    self.assertEqual(data["worker_receipt_status"],
-                                     "PINNED_SIGNATURE_AND_QUEUE_DIGEST_MATCH")
-                    self.assertEqual(data["snapshot"]["receipt_digest"],
-                                     receipt_digest(signed_receipts[j["id"]]))
-                    self.assertEqual(data["snapshot"]["worker"], worker)
+                    self.assertEqual(data["worker_receipt_status"],"V2_CONTEXT_SIGNATURE_MATCH_ONLY")
+                    self.assertEqual(data["snapshot"]["receipt_digest"],digest(signed_receipts[j["id"]]))
+                    self.assertEqual(data["snapshot"]["worker"],worker)
                     self.assertFalse(data["windows_execution_proven"])
                     self.assertFalse(data["dispatched"])
                     if negatives:
-                        # A valid signature and correct digest are insufficient if the persisted worker differs.
-                        with self.assertRaises(PermissionError):
-                            pins[j["id"]].verify(j, signed_receipts[j["id"]],
-                                dict(data["snapshot"], worker="lab-other"))
-                        replay = await client.call_tool(NAME, args)
-                        self.assertTrue(replay.isError)
-                        other = await client.call_tool(NAME, make_args(j, "other"+str(i), "micelio"))
-                        self.assertTrue(other.isError)
-                        forged = make_args(j, "forged"+str(i))
-                        forged["worker_receipt"] = dict(forged["worker_receipt"], signature="0"*128)
-                        self.assertTrue((await client.call_tool(NAME, forged)).isError)
-                        crossed = make_args(j, "crossed"+str(i))
-                        crossed["worker_receipt"] = signed_receipts[jobs[1-i]["id"]]
-                        self.assertTrue((await client.call_tool(NAME, crossed)).isError)
+                        self.assertTrue((await client.call_tool(NAME,args)).isError)
+                        self.assertTrue((await client.call_tool(NAME,make_args(j,"other"+str(i),"micelio"))).isError)
+                        injected = dict(make_args(j,"inject"+str(i)),worker_receipt=signed_receipts[j["id"]])
+                        self.assertTrue((await client.call_tool(NAME,injected)).isError)
+                if negatives:
+                    self.assertTrue((await client.call_tool(NAME,make_args(old,"legacy-denied"))).isError)
 
-        asyncio.run(roundtrip("initial", negatives=True))
-        # Recreate the MCP server and open a fresh authenticated broker session.
-        # This is a logical reconnect; not a process/OS or database restart.
-        broker.execute(sign(keys["general"], broker.seal, "general", sessions["general"], "close"))
+        asyncio.run(roundtrip("initial",negatives=True))
+        asyncio.run(roundtrip("wrong-instance",selected_instance=token_hex(32)))
+        asyncio.run(roundtrip("wrong-pin",selected_pins={(host,worker):Ed25519PrivateKey.generate().public_key().public_bytes_raw()}))
+        broker.execute(sign(keys["general"],broker.seal,"general",sessions["general"],"close"))
         sessions["general"] = uuid4()
-        broker.execute(sign(keys["general"], broker.seal, "general", sessions["general"], "open"))
+        broker.execute(sign(keys["general"],broker.seal,"general",sessions["general"],"open"))
         asyncio.run(roundtrip("reopened"))
+        self.assertEqual(admin.execute("SELECT count(*) FROM general_lab_queue.receipt_v2").fetchone()[0],2)
         self.assertEqual(admin.execute("SELECT count(*) FROM general_lab_queue.job "
                                       "WHERE id IN ('g26-mcp-d3','g26-mcp-independent') "
-                                      "AND state='complete' AND fence=1").fetchone()[0], 2)
-        print("WINBRIDGE_AUTH_MCP_RECEIPT_PASS cases=2 reconnect=1 negatives=10 windows=false")
+                                      "AND state='complete' AND fence=1").fetchone()[0],2)
+        print("WINBRIDGE_AUTH_MCP_V2_PASS cases=2 reconnect=1 negatives=12 no_v1_fallback=true windows=false")
 
 
 if __name__ == "__main__":
