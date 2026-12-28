@@ -1,5 +1,6 @@
-"""Inactive candidate: fixed root native RO snapshot plus structural comparison. No repair authority."""
-from eligibility26 import observe
+"""RASTRO-01 observer: fixed root native RO snapshot plus structural comparison. No repair authority."""
+from eligibility26 import observe, ALLOWED
+from runner_evidence26 import token_rights, task_scope
 from contextlib import ExitStack
 from hashlib import sha256
 import json,ntpath,os,sys
@@ -54,8 +55,9 @@ def coherent_acl(api,h,binds):
             and bool(ctrl.value&4)==bool(present.value)
             and bool(ctrl.value&8)==bool(defaulted.value))
         # Full private semantic snapshot; never serialized or hashed for public output.
-        return (rev.value,ctrl.value,bool(defaulted.value),
-                api.sid(owner),api.sid(group),api.parse_aces(dacl))
+        aces=api.parse_aces(dacl)
+        return ((rev.value,ctrl.value,bool(defaulted.value),
+                 api.sid(owner),api.sid(group),aces), token_rights(api,sd,aces))
     finally:
         if sd:api.free(sd)
 def native(scope,binds=None):
@@ -63,7 +65,7 @@ def native(scope,binds=None):
     binds=binder(api) if binds is None else binds
     def snapshot(h):
         ident=fs.metadata(api.metadata(h),directory=True,volume=scope.volume)
-        return (ident,coherent_acl(api,h,binds))
+        return (ident,*coherent_acl(api,h,binds))
     with ExitStack() as stack:
         scope.check()
         dh=stack.enter_context(api.hold(drive,'PATH'))
@@ -74,19 +76,24 @@ def native(scope,binds=None):
         initial=fs.metadata(api.metadata(h),directory=True,volume=scope.volume)
         fid=sha256(json.dumps(initial,separators=(',',':')).encode('ascii')).hexdigest()
         req(initial!=dmeta and fid==ROOT_ID)
+        req(ALLOWED == fs.acl.ANCESTOR_READ)
         first=snapshot(h);req(first[0]==initial)
         rev,ctrl,defaulted,owner,group,aces=first[1]
         trusted={scope.sid,fs.acl.SYSTEM,fs.acl.ADMIN}
         trial=classify(rev,ctrl,True,True,defaulted,owner in trusted,
                        [{'kind':a['kind'],'flags':a['flags']} for a in aces])
         req(trial['status']=='DACL_SHAPE_OBSERVED_ONLY')
+        task=task_scope(api,scope.sid)
         scope.check()
         with api.hold(root,'PATH') as again:req(snapshot(again)==first)
         with api.hold(drive,'PATH') as again:
             req(fs.metadata(api.metadata(again),directory=True,volume=scope.volume)==dmeta
                 and api.read_acl(again)==dacl)
         req(snapshot(h)==first);scope.check()
+        req(task_scope(api,scope.sid)==task)
+        scope.check()
         return dict(unproven(),**trial,root_native_verified=True,
+                    runner_access=first[2][2],task_observation=task,
                     runner_token_verified=True,root_fileid_digest=fid,
                     eligibility=observe(first[1],trusted))
 def run():
