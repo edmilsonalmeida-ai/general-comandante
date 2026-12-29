@@ -79,7 +79,7 @@ def validate_package(job,pkg,now):
     a.check_approval(raws['approval']);a.check_pending(raws['pending'])
     require(a.parse(raws['approval'])[0]['environments'][0]['can_admins_bypass'] is False)
     check_environment(raws['environment'])
-    return a.hash_obj(['P3-REVIEW-HTTPS-READBACK-V1',job.id,pins])
+    return a.hash_obj(['P3-REVIEW-HTTPS-READBACK-V2',job.id,pins])
 
 def _collect_package(job,*,expected_job_sha256):
     """Private in-process reader for the prospective gate. No raw output or public API.

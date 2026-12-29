@@ -12,7 +12,7 @@ import json,re,threading,time
 from core.colony_postgres_broker import canonical
 from core.d3_public_scope35 import ASSIGNMENTS,hash_obj
 
-DOMAIN='general35-p3-review-owner-v1'
+DOMAIN='general35-p3-review-owner-v2'
 REPO='edmilsonalmeida-ai/general-comandante'
 REPO_ID=1389293938
 OWNER='edmilsonalmeida-ai'
@@ -34,7 +34,7 @@ def hexpin(value,n=64):
 
 def scope_pin():
     # Public task policy only; no private actor IDs/session/nonces in a workflow.
-    return hash_obj(["general35-p3-review-scope-v1","GENERAL_LAB_ONLY",0,2,["vigia","conselho"],["engenharia","ciencias","operacoes","governanca"],[52436555886,162208970704],["open","put_memory","close"],["plan_max_s",1500,"frame_max_s",120]])
+    return hash_obj(["general35-p3-review-scope-v2","GENERAL_LAB_ONLY",0,2,["vigia","conselho"],["engenharia","ciencias","operacoes","governanca"],[52436555886,162208970704],["sanitized_receipt_metadata",16],["open","put_memory","close"],["plan_max_s",1500,"frame_max_s",120]])
 
 @dataclass(frozen=True)
 class ExpectedJob:

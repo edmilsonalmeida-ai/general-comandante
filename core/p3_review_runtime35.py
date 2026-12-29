@@ -6,7 +6,7 @@ from datetime import datetime
 from hashlib import sha256
 from uuid import UUID
 import re,time
-from core import p3_public_review35 as review
+from core import p3_public_review35 as review,p3_receipt_review35 as evidence
 from core import p3_review_journal35 as journals
 from core.colony_postgres_broker import Broker,canonical,sign,MAX_TTL,SETUP,DISPATCH
 from core.ring9_host_readback import HostReadback
@@ -16,15 +16,15 @@ from core.d3_native_admission_review35 import _historical_parameter
 from core.d3_public_actor35 import check_receipt
 
 from core.p3_review_actor35 import ROLES,MAX_PLAN,FINAL_295,FIELDS,pin,validate,Binding,serve
-def build_plan(broker,ring,role,session,nonce,code,issued,expires):
+def build_plan(broker,ring,role,session,nonce,code,issued,expires,bundle):
     require(type(broker) is Broker and type(ring) is Ring and role in ROLES)
-    check_binding(broker,ring)
+    check_binding(broker,ring);evidence.assess(bundle)
     aid=ring.member(role);entry=broker.registry.get(aid)
     require(entry.role==role and broker.bindings[aid].role=="general35_"+role)
     p=dict(role=role,actor=aid,public=broker.auth.public[aid],runtime=entry.runtime_binding,
         seal=broker.seal,manifest=broker.registry.digest,epoch=broker.auth.epoch,
         session=session,nonce=nonce,code=code,issued=issued,expires=expires,
-        evidence=review.digest(review.public_manifest()))
+        evidence=review.digest(bundle))
     validate(p);return p
 
 def exact_request(broker,plan,packet,op,args):
@@ -57,8 +57,8 @@ def committed(broker,plan,op,signed,prepared,raw,before,after,now):
     require(canonical(stable_snapshot(want))==canonical(stable_snapshot(after)))
     return checked
 
-def execute_review(connection,broker,ring,plan,journal,*,expected_meta,expected_before,lease,verify_files,receive,send):
-    pid=validate(plan);expected=build_plan(broker,ring,plan["role"],plan["session"],plan["nonce"],plan["code"],plan["issued"],plan["expires"])
+def execute_review(connection,broker,ring,plan,journal,*,bundle,expected_meta,expected_before,lease,verify_files,receive,send):
+    pid=validate(plan);expected=build_plan(broker,ring,plan["role"],plan["session"],plan["nonce"],plan["code"],plan["issued"],plan["expires"],bundle)
     require(canonical(expected)==canonical(plan) and type(journal) is journals.PilotJournal and journal.role==plan["role"] and journal.seq==0
         and journal.lease is lease and journal.verify_files is verify_files and canonical(journal.input)==canonical(expected_meta)
         and expected_meta["plan"]==pid and expected_meta["before"]==expected_before and expected_meta["code"]==plan["code"]
@@ -79,12 +79,14 @@ def execute_review(connection,broker,ring,plan,journal,*,expected_meta,expected_
         packet=recv_frame(receive);require(type(packet) is dict and set(packet)==({"request","verdict"} if phase=="review" else {"request"}))
         if phase=="review":
             verdict=packet["verdict"]
-            require(canonical(verdict)==canonical(review.review(review.public_manifest(),plan["role"],plan["nonce"],plan["session"])))
-            args=review.own_memory(verdict)
+            require(canonical(verdict)==canonical(evidence.review(bundle,plan["role"],plan["nonce"],plan["session"])))
+            args=evidence.memory(bundle,verdict)
         else:args={}
         q=exact_request(broker,plan,packet["request"],op,args)
         require(not any(r["request_sha256"]==q["request_sha256"] for r in before["receipts"]))
-        record(phase,"PENDING",{"plan":pid,"before":before_pin,"packet":packet,"request_sha256":q["request_sha256"]})
+        pending={"plan":pid,"before":before_pin,"packet":packet,"request_sha256":q["request_sha256"]}
+        if phase=="open":pending["receipt_bundle"]=bundle
+        record(phase,"PENDING",pending)
         guard();same();q2=exact_request(broker,plan,packet["request"],op,args)
         require(canonical(q)==canonical(q2) and q["expires"]-int(time.time())>=30)
         prepared=canonical(q2)
@@ -103,4 +105,4 @@ def execute_review(connection,broker,ring,plan,journal,*,expected_meta,expected_
     guard();same();require(journal.seq==6)
     return {"role":plan["role"],"verdict_sha256":review.digest(verdict),"journal_chain_sha256":journal.summary(),
         "final_snapshot_sha256":before_pin,"new_sessions":1,"new_receipts":3,"new_memory_refs":1,
-        "provider_calls":0,"actual_get_calls":0,"semantic_learning_proven":False,"operational_go":False}
+        "audited_receipt_count":verdict["technical"]["receipt_count"],"provider_calls":0,"actual_get_calls":0,"semantic_learning_proven":False,"operational_go":False}

@@ -7,15 +7,16 @@ from core import p3_public_review35 as review,p3_review_actor35 as actor
 from core.ring9_runtime import require,send_frame,digest
 from scripts.general35_ring9_windows import APP,ACCOUNTS,actor_home,BOOT,policy_inventory
 ROLES=review.REVIEWERS
-ACTOR_PIN='bb86970cd858cf5b95c661d5181582e0d985ca0d8fcbaa073d441e4bf5e90ca6'
+ACTOR_PIN='a924bf21333cde804337519bf336fb20da536b2f7464fe9fff967107b7832b44'
 @contextmanager
-def channel(channels,plan,lease,role):
+def channel(channels,plan,lease,role,bundle):
     require(role in ROLES)
     require(channels.ready is not None and lease() is True)
     path=APP/'scripts/general35_p3_review_actor_cli.py'
     require(hashlib.sha256(path.read_bytes()).hexdigest()==ACTOR_PIN)
     require(plan['role']==role and channels.ready[role]['actor']==plan['actor'] and channels.ready[role]['public']==plan['public'])
-    pkt={'plan':plan,'manifest':review.public_manifest(),'plan_id':actor.validate(plan),'code_pin':plan['code']}
+    require(review.digest(bundle)==plan['evidence'])
+    pkt={'plan':plan,'bundle':bundle,'plan_id':actor.validate(plan),'code_pin':plan['code']}
     cmd=[channels.exe,'--distribution','Ubuntu-24.04','--user',ACCOUNTS[role],'--cd',actor_home(role),
         '--exec','/usr/bin/env','-i','LANG=C.UTF-8','PATH=/usr/bin:/bin','/usr/bin/python3','-I','-B','-c',
         BOOT,channels.app+'/scripts/general35_p3_review_actor_cli.py',ACTOR_PIN,channels.app,digest(pkt),role]

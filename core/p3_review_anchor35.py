@@ -47,3 +47,42 @@ def project_ring6(value):
         "memories":[x for x in value["memories"] if (x["agent_id"],x["key"]) not in memory_keys]})
     require({k:len(old[k]) for k in PRIOR}==PRIOR and digest(old)==PILOT2)
     return old
+
+def review_bundle(value,broker,ring):
+    """Only exact pre-review 295 snapshot, held lease supplied by caller.
+    No actor IDs, session IDs, subjects, nonces or payloads leave this function.
+    """
+    from core import p3_public_review35 as marker,p3_receipt_review35 as evidence
+    from core.colony_postgres_broker import Broker
+    from core.ring9_runtime import Ring,check_binding
+    require(type(broker) is Broker and type(ring) is Ring)
+    check_binding(broker,ring)
+    value=stable_snapshot(value);project_ring6(value)
+    rows=[r for r in value["receipts"] if START<=datetime.fromisoformat(r["recorded_at"])<=END]
+    groups=[];seen=set();sessions=set();requests=set()
+    for role in evidence.ROLES:
+        aid=ring.member(role);require(broker.registry.get(aid).role==role and broker.bindings[aid].role=="general35_"+role)
+        pattern=re.compile(r"d3scope\.([a-f0-9]{64})\."+role)
+        found=[r for r in rows if r["agent_id"]==aid and r["action"]=="put_memory" and pattern.fullmatch(r["subject"])]
+        require(len(found)==1)
+        sid=found[0]["session_id"];plan=pattern.fullmatch(found[0]["subject"]).group(1)
+        require(sid not in sessions);sessions.add(sid)
+        selected=[r for r in rows if r["agent_id"]==aid and r["session_id"]==sid]
+        require(len(selected)==4 and [x for x in value["sessions"] if x["session_id"]==sid]==[{"session_id":sid,"agent_id":aid,"closed":True}])
+        subjects=(sid,"d3scope."+plan+"."+role,"d3result."+plan+"."+role,sid)
+        projected=[];last=None
+        for (kind,action),subject in zip(evidence.STEPS,subjects):
+            match=[r for r in selected if r["action"]==action and r["subject"]==subject]
+            require(len(match)==1);r=match[0];stamp=datetime.fromisoformat(r["recorded_at"])
+            require(stamp.utcoffset() is not None and (last is None or last<=stamp)
+                and r["receipt_id"] not in seen and r["request_sha256"] not in requests
+                and type(r["generation"]) is int and r["generation"]==2 and r["repeated"] is False)
+            seen.add(r["receipt_id"]);requests.add(r["request_sha256"]);last=stamp
+            req,res=r["request_sha256"],r["result_sha256"]
+            projected.append(dict(kind=kind,action=action,generation=2,repeated=False,request_sha256=req,result_sha256=res,
+                commitment_sha256=evidence.commitment(role,kind,action,req,res)))
+        groups.append({"role":role,"receipts":projected})
+    require(len(seen)==len(requests)==16 and len(sessions)==4)
+    bundle={"public":marker.public_manifest(),"snapshot_sha256":FINAL,"roles":groups}
+    evidence.assess(bundle)
+    return bundle

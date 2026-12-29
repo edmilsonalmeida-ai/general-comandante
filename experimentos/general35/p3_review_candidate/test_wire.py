@@ -17,7 +17,7 @@ def load(name,path):
 load("core.d3_public_scope35",V2/"scope.py")
 load("core.d3_native_admission_review35",V2/"admission.py")
 load("core.d3_public_actor35",V2/"actor.py")
-from core import p3_review_runtime35 as m,p3_review_journal35 as j,p3_public_review35 as r
+from core import p3_review_runtime35 as m,p3_review_journal35 as j,p3_public_review35 as r,p3_receipt_review35 as ev,p3_review_anchor35 as anchor
 from core.ring9_host_readback import OLD_RECEIPT_PIN
 import test_ring9_runtime as f
 
@@ -61,8 +61,19 @@ class Conn:
 from core.colony_postgres_broker import canonical,Authenticator,Binding,Broker
 from core.colony_registry import ColonyRegistry
 from core.ring9_runtime import Ring
+def fixture_bundle():
+    groups=[]
+    for role in ev.ROLES:
+        records=[]
+        for kind,action in ev.STEPS:
+            req=hashlib.sha256((role+kind+"request").encode()).hexdigest()
+            result=hashlib.sha256((role+kind+"result").encode()).hexdigest()
+            records.append(dict(kind=kind,action=action,generation=2,repeated=False,request_sha256=req,result_sha256=result,
+                commitment_sha256=ev.commitment(role,kind,action,req,result)))
+        groups.append({"role":role,"receipts":records})
+    return {"public":r.public_manifest(),"snapshot_sha256":ev.FINAL,"roles":groups}
 class Wire(unittest.TestCase):
-    def one(self,role,mode):
+    def roster(self):
         fixture=f.RingTests();fixture.setUp();manifest=fixture.broker.registry.export_manifest()
         actors={role:"new35-"+uuid4().hex for role in fixture.actors}
         for entry in manifest["agents"]:
@@ -71,8 +82,11 @@ class Wire(unittest.TestCase):
         auth=Authenticator({actors[role]:fixture.keys[role].public_key().public_bytes_raw() for role in actors},audience="fixture",
             epoch="e"*64,generation=2,manifest_digest=registry.digest)
         broker=Broker(fixture.db.connect,auth,registry,{v.agent_id:Binding(v.agent_id,"general35_"+v.role,v.runtime_binding) for v in registry.list_agents()})
-        ring=Ring(broker.seal,actors);now=int(time.time())
-        plan=m.build_plan(broker,ring,role,str(uuid4()),"b"*64,"a"*64,now-1,now+479)
+        ring=Ring(broker.seal,actors);return fixture,broker,ring
+    def one(self,role,mode):
+        fixture,broker,ring=self.roster();now=int(time.time())
+        bundle=fixture_bundle()
+        plan=m.build_plan(broker,ring,role,str(uuid4()),"b"*64,"a"*64,now-1,now+479,bundle)
         base={"seal":plan["seal"],"old_receipt_count":77,"old_receipt_digest":OLD_RECEIPT_PIN,"sessions":[],
               "receipts":[],"messages":[],"acks":[],"memories":[]}
         before=r.digest(base);meta={k:"c"*64 for k in j.KEYS};meta.update(plan=m.validate(plan),before=before,code=plan["code"],role=j.digest([j.DOMAIN,role]))
@@ -87,22 +101,71 @@ class Wire(unittest.TestCase):
                 value["verdict"]["verdict"]="forged";raw=canonical(value)+b"\n"
             outgoing.put(raw)
         def peer():
-            try:m.serve(plan,r.public_manifest(),b,fixture.keys[role],lambda n:incoming.get(timeout=1),emit)
+            try:m.serve(plan,bundle,b,fixture.keys[role],lambda n:incoming.get(timeout=1),emit)
             except BaseException as e:errors.append(type(e).__name__)
         thread=threading.Thread(target=peer,daemon=True);thread.start()
         try:
             with patch.object(j,"PilotJournal",Journal),patch.object(m,"HostReadback",lambda *a:lambda:copy.deepcopy(conn.state)):
-                kwargs=dict(expected_meta=meta,expected_before=before,lease=lease,verify_files=files,
+                kwargs=dict(bundle=bundle,expected_meta=meta,expected_before=before,lease=lease,verify_files=files,
                     receive=lambda n:outgoing.get(timeout=1),send=incoming.put)
                 if mode=="ok":
                     result=m.execute_review(conn,broker,ring,plan,journal,**kwargs)
-                    self.assertEqual(result["new_receipts"],3)
+                    self.assertEqual(result["new_receipts"],3);self.assertEqual(result["audited_receipt_count"],16)
+                    raw=journal.db.execute("SELECT raw FROM evidence WHERE id=1").fetchone()[0]
+                    self.assertEqual(canonical(json.loads(raw)["receipt_bundle"]),canonical(bundle))
+                    self.assertLessEqual(len(raw),16384)
                 else:
                     with self.assertRaises(PermissionError):m.execute_review(conn,broker,ring,plan,journal,**kwargs)
             self.assertEqual((journal.seq,conn.transactions,conn.calls),{"ok":(6,3,3),"lost":(1,0,0),"tamper":(2,1,1)}[mode])
             self.assertEqual(len(j.audit(journal.db,journal.meta)[0]),journal.seq)
         finally:thread.join(2);journal.db.close()
         if mode=="ok":self.assertEqual(errors,[])
+    def test_project_actual_shapes_and_role_binding(self):
+        _,broker,ring=self.roster()
+        old={"seal":broker.seal,"old_receipt_count":77,"old_receipt_digest":"f"*64,
+            "sessions":[{"session_id":str(i),"agent_id":"old","closed":True} for i in range(46)],
+            "receipts":[{"receipt_id":str(i),"recorded_at":"2026-12-28T00:00:00+00:00"} for i in range(271)],
+            "messages":[{"message_id":str(i)} for i in range(26)],"acks":[{"message_id":str(i)} for i in range(26)],
+            "memories":[{"agent_id":"old","key":str(i),"version":1,"ref":"fixture"} for i in range(47)]}
+        old=m.stable_snapshot(old);current=copy.deepcopy(old)
+        for role in anchor.ROLES:
+            sid="private-session-"+role;aid=ring.member(role);pid=hashlib.sha256(role.encode()).hexdigest()
+            keys=["d3scope."+pid+"."+role,"d3result."+pid+"."+role]
+            current["sessions"].append({"session_id":sid,"agent_id":aid,"closed":True})
+            for n,(action,subject) in enumerate(zip(("open","put_memory","put_memory","close"),(sid,*keys,sid))):
+                request=hashlib.sha256((role+str(n)+"rq").encode()).hexdigest();result=hashlib.sha256((role+str(n)+"rs").encode()).hexdigest()
+                current["receipts"].append({"receipt_id":"private-receipt-"+role+str(n),"recorded_at":"2026-12-29T03:00:00+00:00","generation":2,
+                    "repeated":False,"request_sha256":request,"result_sha256":result,"session_id":sid,"agent_id":aid,"action":action,"subject":subject})
+            for key in keys:current["memories"].append({"agent_id":aid,"key":key,"version":1,"ref":"sha256:"+"b"*64})
+        current=m.stable_snapshot(current)
+        with patch.object(anchor,"FINAL",r.digest(current)),patch.object(anchor,"PILOT2",r.digest(old)),patch.object(ev,"FINAL",r.digest(current)):
+            bundle=anchor.review_bundle(current,broker,ring);self.assertEqual(ev.assess(bundle)["receipt_count"],16)
+            raw=canonical(bundle);self.assertNotIn(b"private-session",raw);self.assertNotIn(b"private-receipt",raw)
+            for role in ev.ROLES:self.assertNotIn(ring.member(role).encode(),raw)
+            for group in bundle["roles"]:
+                self.assertEqual(len(group["receipts"]),4)
+                for item in group["receipts"]:self.assertEqual(set(item),ev.KEYS)
+            bad=copy.deepcopy(current);a=ring.member("engenharia");b=ring.member("ciencias")
+            for table in ("receipts","sessions","memories"):
+                for row in bad[table]:
+                    if row.get("agent_id")==a:row["agent_id"]=b
+                    elif row.get("agent_id")==b:row["agent_id"]=a
+            bad=m.stable_snapshot(bad)
+            with patch.object(anchor,"FINAL",r.digest(bad)), patch.object(ev,"FINAL",r.digest(bad)),self.assertRaises(PermissionError):
+                anchor.review_bundle(bad,broker,ring)
+    def test_receipt_metadata_contraproofs(self):
+        clean=fixture_bundle()
+        self.assertEqual(ev.assess(clean)["receipt_count"],16)
+        self.assertEqual([x["role"] for x in ev.assess(clean)["findings"]],list(ev.ROLES))
+        for k,val in (("action","close"),("generation",True),("repeated",True),("request_sha256","f"*64),("result_sha256","f"*64),("commitment_sha256","f"*64),("actor","private")):
+            bad=copy.deepcopy(clean);bad["roles"][0]["receipts"][0][k]=val
+            with self.subTest(k=k),self.assertRaises(PermissionError):ev.assess(bad)
+        bad=copy.deepcopy(clean);rec=bad["roles"][1]["receipts"][0]
+        rec["request_sha256"]=bad["roles"][0]["receipts"][0]["request_sha256"]
+        rec["commitment_sha256"]=ev.commitment(ev.ROLES[1],rec["kind"],rec["action"],rec["request_sha256"],rec["result_sha256"])
+        with self.assertRaises(PermissionError):ev.assess(bad)
+        bad=copy.deepcopy(clean);bad["roles"][0]["receipts"].reverse()
+        with self.assertRaises(PermissionError):ev.assess(bad)
     def test_both_roles(self):
         for role in m.ROLES:
             with self.subTest(role=role):self.one(role,"ok")

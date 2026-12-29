@@ -35,7 +35,7 @@ class Candidate(unittest.TestCase):
         import ast
         tree=ast.parse((B/"actor_cli.py").read_text())
         const=next(n for n in tree.body if isinstance(n,ast.Assign) and isinstance(n.targets[0],ast.Name) and n.targets[0].id=="MODULES")
-        pins=ast.literal_eval(const.value);self.assertEqual(len(pins),12)
+        pins=ast.literal_eval(const.value);self.assertEqual(len(pins),13)
         mapped={"core/d3_public_scope35.py":ROOT/"experimentos/general35/g4_pilot_v2_candidate/scope.py",
                 "core/d3_public_actor35.py":ROOT/"experimentos/general35/g4_pilot_v2_candidate/actor.py"}
         for _,path,sha in pins:self.assertEqual(hashlib.sha256(mapped.get(path,ROOT/path).read_bytes()).hexdigest(),sha)
@@ -47,5 +47,5 @@ class Candidate(unittest.TestCase):
         boot="import sys,runpy,pathlib;root=pathlib.Path(sys.argv[1]);sys.path[:0]=[str(root),str(root/'tests')];target=str(root/'experimentos/general35/p3_review_candidate/test_wire.py');sys.argv=[target,'-v'];runpy.run_path(target,run_name='__main__')"
         p=subprocess.run([sys.executable,"-I","-B","-c",boot,str(ROOT)],cwd=ROOT,env={"PATH":os.environ.get("PATH",""),"LANG":"C.UTF-8"},stdin=subprocess.DEVNULL,capture_output=True,timeout=45,check=False)
         report=(p.stdout+p.stderr).decode("utf-8",errors="replace")
-        self.assertEqual(p.returncode,0,report[-9000:]);self.assertIn("Ran 3 tests",report);self.assertIn("OK",report)
+        self.assertEqual(p.returncode,0,report[-9000:]);self.assertIn("Ran 5 tests",report);self.assertIn("OK",report)
 if __name__=="__main__":unittest.main()
