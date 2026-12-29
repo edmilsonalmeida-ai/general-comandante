@@ -23,8 +23,8 @@ jobs:
         run: |
           import hashlib,io,json,os,pathlib,re,socket,ssl,stat,subprocess,sys,tempfile,urllib.request,zipfile
           FILES=["core/p2_windows_acl35.py","core/p2_windows_filesystem35.py","core/p2_windows_store35.py","experimentos/general26/prospective_hold_candidate/policy.py","experimentos/general26/prospective_hold_candidate/custody_probe.py"]
-          FILE_PINS=["c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f","9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25","a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4","70ebee4b01dd0bbb1e5b7cbf5fb47a69224c08e5dc042eaff64f7d191ae8265d","673a32c6fe67907883d898cc3e2cc7150f2ebb19d3be0cf485cfe4b1a3b06a76"]
-          PACKAGE_PIN='60144d829752ab2aa3726c48eb62f6ae934bc26979202eed570920bf965d682d'
+          FILE_PINS=["c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f","9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25","a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4","70ebee4b01dd0bbb1e5b7cbf5fb47a69224c08e5dc042eaff64f7d191ae8265d","f8946822106d9a6398e1d42f21c3b19a252029da2063c5e63323e760ce8e4ef5"]
+          PACKAGE_PIN='c0fa5853fff4477588caa930b1d7a553a71649f7d7cb26cf7714a3145ea61d5d'
           SAFE_ENV={"SYSTEMROOT","WINDIR","SYSTEMDRIVE","LOCALAPPDATA","USERPROFILE","TEMP","TMP","USERNAME","COMPUTERNAME","PATH"}
           EXPECTED={"GITHUB_ACTIONS":"true","GITHUB_EVENT_NAME":"workflow_dispatch","GITHUB_REPOSITORY":"edmilsonalmeida-ai/general-comandante",
                     "GITHUB_REPOSITORY_ID":"1389293938","GITHUB_ACTOR":"edmilsonalmeida-ai","GITHUB_ACTOR_ID":"334182461",
@@ -72,7 +72,7 @@ jobs:
           class Direct(urllib.request.HTTPRedirectHandler):
               def redirect_request(self,*a):raise PermissionError("PROSPECTIVE_POLICY_PROBE_REDIRECT")
           def run():
-              need(sys.platform=="win32" and sys.flags.isolated==1 and sys.flags.dont_write_bytecode==1 and sys.flags.no_site==1)
+              need(sys.platform=="win32" and sys.flags.isolated==1 and sys.flags.dont_write_bytecode==1 and sys.flags.no_site==1 and sys.flags.optimize==0 and sys.version_info[:2]==(3,11))
               need(socket.gethostname()=="DESKTOP-17H2JDJ" and all(os.environ.get(k)==v for k,v in EXPECTED.items()))
               need(os.environ.get("RUNNER_DEBUG")!="1")
               sha=os.environ["GITHUB_SHA"];run_id=os.environ["GITHUB_RUN_ID"]
@@ -88,8 +88,9 @@ jobs:
                   need(rsp.status==200 and rsp.geturl()==url)
                   raw=rsp.read(8388609)
               sources=checked_sources(raw,sha)
-              exe=pathlib.Path(sys.executable);runner_temp=pathlib.Path(os.environ["RUNNER_TEMP"])
-              need(exe.is_absolute() and exe.resolve(strict=True)==exe and exe.is_file())
+              exe=pathlib.Path(os.environ["LOCALAPPDATA"])/"Programs"/"Python"/"Python311"/"python.exe"
+              runner_temp=pathlib.Path(os.environ["RUNNER_TEMP"])
+              need(pathlib.Path(sys.executable)==exe and exe.is_absolute() and exe.resolve(strict=True)==exe and exe.is_file())
               need(runner_temp.is_absolute() and runner_temp.resolve(strict=True)==runner_temp and runner_temp.is_dir())
               env=clean_environment(os.environ)
               # Staging only the five reviewed public sources, no checkout/legacy traversal.
