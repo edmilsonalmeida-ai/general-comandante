@@ -24,6 +24,13 @@ import subprocess
 import sys
 import time
 
+if sys.platform == "win32" and sys.flags.no_site:
+    # Fixed operator venv, without running startup hooks or processing .pth files.
+    venv = Path(os.environ["LOCALAPPDATA"]) / "GENERAL" / "operador-venv"
+    if not sys.flags.isolated or Path(sys.executable) != venv / "Scripts" / "python.exe":
+        raise PermissionError("ISOLATED_OPERATOR_REQUIRED")
+    sys.path.append(str(venv / "Lib" / "site-packages"))
+
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
@@ -42,10 +49,9 @@ from handoff_binding_v2 import (
 from lease_v2_candidate import LeaseAuthority, readback_handoff_v2
 from receipt_context_v2 import digest as receipt_digest, sign_receipt
 
-PROD_HOST = "win-desktop-17h2jdj"
-PROD_WORKER = "lab-win-producer"
-REC_HOST = "cloud-gh-runner"
-REC_WORKER = "lab-cloud-recovery"
+import producer_lease_v2 as first
+from producer_lease_v2 import PROD_HOST, PROD_WORKER, REC_HOST, REC_WORKER
+
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -79,9 +85,24 @@ def emit_with_key(folder: Path, stem: str, obj: dict, key: Ed25519PrivateKey) ->
 def run_worker_pinned(folder: Path, key_file: Path, *, ctx: dict | None = None, boot: str | None = None) -> None:
     ctx = ctx or h.context(os.environ)
     boot = boot or h.host("producer", os.environ)
-    key = load_private_key_file(key_file)
-    emit_with_key(folder, "checkpoint", h.checkpoint(ctx, boot), key)
-    h.put(folder.parent / (folder.name + ".ready"), b"READY")
+    if sys.platform == "win32":
+        from scripts.general26_p2_producer_key import private_target
+        h.check(ctx == h.context(os.environ) and boot == h.host("producer", os.environ))
+        h.check(key_file.is_file())
+        with private_target() as (target, exists, hold_key):
+            h.check(exists and target == key_file)
+            hold_key()
+            key = load_private_key_file(target)
+    else:
+        key = load_private_key_file(key_file)
+    _, stamp, public = emit_with_key(folder, "checkpoint", h.checkpoint(ctx, boot), key)
+    job = checkpoint_job(folder, ctx, stamp, public)
+    digest = first.reserve(job, key, public)
+    # The parent can only observe readiness after the reservation COMMIT and disconnect.
+    ready = folder.parent / (folder.name + ".ready")
+    pending = ready.with_suffix(".pending")
+    h.put(pending, digest.encode("ascii"))
+    pending.rename(ready)
     while True:
         time.sleep(1)
 
@@ -95,14 +116,22 @@ def produce_pinned(
 ) -> dict:
     ctx = ctx or h.context(os.environ)
     boot = boot or h.host("producer", os.environ)
-    key = load_private_key_file(key_file)
-    expected_pub = key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    expected_pub = bytes.fromhex(os.environ["P2_PRODUCER_PUBLIC"])
+    h.check(len(expected_pub) == 32 and expected_pub != bytes(32))
     folder.mkdir(parents=True, exist_ok=False)
 
-    env = dict(os.environ)
+    allowed = {"SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "USERPROFILE", "LOCALAPPDATA", "TEMP",
+               "TMP", "USERNAME", "COMPUTERNAME", "RUNNER_NAME", "RUNNER_ENVIRONMENT",
+               "GITHUB_REPOSITORY", "GITHUB_REF", "GITHUB_EVENT_NAME", "GITHUB_RUN_ATTEMPT",
+               "GITHUB_ACTOR", "GITHUB_RUN_ID", "GITHUB_SHA", "GENERAL_LAB_PGHOST",
+               "GENERAL_LAB_P2_ONCE_PASSWORD", "P2_PRODUCER_PUBLIC", "P2_EPOCH", "P2_SEAL",
+               "P2_QUEUE_INSTANCE", "P2_GENERATION"}
+    env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
+    if sys.platform == "win32":
+        env["PATH"] = str(Path(env["SYSTEMROOT"]) / "System32")
     cmd = [
-        sys.executable,
-        "-B",
+        sys.executable, "-I", "-B",
+        *(["-S"] if sys.platform == "win32" else []),
         str(Path(__file__).resolve()),
         "worker",
         "--folder",
@@ -115,29 +144,33 @@ def produce_pinned(
     if boot is not None:
         cmd += ["--boot", boot]
 
+    ready_file = folder.parent / (folder.name + ".ready")
+    h.check(not ready_file.exists() and not ready_file.is_symlink())
     proc = subprocess.Popen(
         cmd,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         env=env,
     )
-    ready_file = folder.parent / (folder.name + ".ready")
     try:
         deadline = time.monotonic() + 30
-        while not (ready_file.exists() and h.get(ready_file, 5) == b"READY"):
+        while not ready_file.exists():
             h.check(proc.poll() is None and time.monotonic() < deadline)
             time.sleep(0.1)
+        lease_digest = h.get(ready_file, 64).decode("ascii")
+        h.check(HEX64_RE.fullmatch(lease_digest))
         obj, stamp = h.verify(folder, "checkpoint")
         h.validate_checkpoint(obj, ctx, boot)
         h.check(obj["key"] == h.sha(expected_pub))
         h.check(proc.poll() is None)
         proc.kill()
         h.check(proc.wait(timeout=5) != 0)
-        h.check(h.get(ready_file, 5) == b"READY")
+        h.check(h.get(ready_file, 64).decode("ascii") == lease_digest)
         ready_file.unlink()
         return {
             "status": "PRODUCER_INTERRUPTED",
             "checkpoint_sha256": stamp,
+            "producer_lease_sha256": lease_digest,
             "producer_key_sha256": h.sha(expected_pub),
             "producer_public_hex": expected_pub.hex(),
             "effects": 0,
@@ -157,6 +190,7 @@ def recover_commit_and_readback(
     out: Path,
     handoff_ctx: dict,
     expected_checkpoint_sha256: str,
+    expected_lease_sha256: str,
     recovery_boot: str,
     producer_public: bytes,
     recovery_key: Ed25519PrivateKey,
@@ -168,8 +202,6 @@ def recover_commit_and_readback(
     producer_worker: str = PROD_WORKER,
     recovery_host: str = REC_HOST,
     recovery_worker: str = REC_WORKER,
-    producer_lease_ttl_s: int = 3,
-    recovery_lease_ttl_s: int = 60,
     run_meta: dict | None = None,
 ) -> dict:
     started_at = _utc_now()
@@ -179,36 +211,12 @@ def recover_commit_and_readback(
 
     job = checkpoint_job(folder, handoff_ctx, expected_checkpoint_sha256, producer_public)
 
-    # 1. Submete e simula a posse interrompida do produtor (fence 1), aguardando expiracao real do lease.
-    sub = owner_conn.execute(
-        "SELECT general_lab_queue.submit(%s,%s,%s)",
-        (job["id"], job["request_digest"], job["operation"]),
-    ).fetchone()
-    if sub != ("queued",):
-        raise PermissionError(f"SUBMIT_DENIED:{sub}")
-
-    prod_claim = owner_conn.execute(
-        "SELECT * FROM general_lab_queue.claim(%s,%s)",
-        (producer_worker, producer_lease_ttl_s),
-    ).fetchone()
-    if prod_claim is None or prod_claim[:4] != (job["id"], job["request_digest"], job["operation"], 1):
-        raise PermissionError("PRODUCER_CLAIM_DENIED")
-
-    # Aguarda expiracao real do lease (sem alterar relogio) e assume no recuperador (fence 2).
-    deadline = time.monotonic() + producer_lease_ttl_s + 12
-    rec_claim = None
-    while time.monotonic() < deadline:
-        rec_claim = owner_conn.execute(
-            "SELECT * FROM general_lab_queue.claim(%s,%s)",
-            (recovery_worker, recovery_lease_ttl_s),
-        ).fetchone()
-        if rec_claim is not None:
-            break
-        time.sleep(0.2)
-    if rec_claim is None or rec_claim[:4] != (job["id"], job["request_digest"], job["operation"], 2):
-        raise PermissionError("RECOVERY_CLAIM_DENIED")
-
-    # 2. Autoridade V2: prova de posse pre-efeito e marcacao dispatched (fence 2).
+    # 1. Never create the first lease in the cloud.
+    if (producer_host, producer_worker, recovery_host, recovery_worker) != (
+            PROD_HOST, PROD_WORKER, REC_HOST, REC_WORKER):
+        raise PermissionError("HOST_SCOPE_DENIED")
+    if recovery_boot == h.sha(b"GENERAL-LAB-WINDOWS/DESKTOP-17H2JDJ"):
+        raise PermissionError("DISTINCT_BOOT_REQUIRED")
     auth = LeaseAuthority(
         epoch=epoch,
         seal=seal,
@@ -219,6 +227,9 @@ def recover_commit_and_readback(
             (recovery_host, recovery_worker): recovery_public,
         },
     )
+    first.take_over(owner_conn, job, auth, expected_lease_sha256)
+
+    # 2. Prove possession of the recovery key before the synthetic effect.
     v2_ctx = auth.reserve_and_mark(
         owner_conn,
         job,
@@ -231,8 +242,6 @@ def recover_commit_and_readback(
     # 3. Emite ACK assinado pela chave pinada do recuperador e constroi evidencia V2.
     out.mkdir(parents=True, exist_ok=False)
     producer_boot = h.sha(b"GENERAL-LAB-WINDOWS/DESKTOP-17H2JDJ")
-    if recovery_boot == producer_boot:
-        raise PermissionError("DISTINCT_BOOT_REQUIRED")
     result_sha = h.sha(h.canon(h.PAYLOAD))
     ack_obj = dict(
         handoff_ctx,
@@ -274,15 +283,17 @@ def recover_commit_and_readback(
         raise PermissionError(f"UNEXPECTED_COMMIT_STATUS:{commit_status}")
 
     # 5. Readback independente READ ONLY como general_lab_v2_reader.
-    readback = readback_handoff_v2(
-        reader_conn,
-        job,
-        producer_host=producer_host,
-        producer_worker=producer_worker,
-        producer_public=producer_public,
-        recovery_public=recovery_public,
-        expected_context=v2_ctx,
-    )
+    with reader_conn.transaction():
+        readback = readback_handoff_v2(
+            reader_conn,
+            job,
+            producer_host=producer_host,
+            producer_worker=producer_worker,
+            producer_public=producer_public,
+            recovery_public=recovery_public,
+            expected_context=v2_ctx,
+        )
+        first.verify_first(reader_conn, job, auth, expected_lease_sha256)
     readback_sha = hashlib.sha256(
         json.dumps(readback, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
     ).hexdigest()
@@ -346,6 +357,7 @@ def recover_commit_and_readback(
         },
         "evidence_digests": {
             "checkpoint_sha256": expected_checkpoint_sha256,
+            "producer_lease_sha256": expected_lease_sha256,
             "ack_sha256": ack_sha,
             "result_sha256": result_sha,
             "envelope_sha256": env_sha,
@@ -399,6 +411,7 @@ def main(argv: list[str] | None = None) -> int:
     p_r.add_argument("--folder", type=Path, required=True)
     p_r.add_argument("--out", type=Path, required=True)
     p_r.add_argument("--expected", required=True)
+    p_r.add_argument("--lease-sha", required=True)
     p_r.add_argument("--epoch", required=True)
     p_r.add_argument("--seal", required=True)
     p_r.add_argument("--queue-instance", required=True)
@@ -412,7 +425,8 @@ def main(argv: list[str] | None = None) -> int:
         run_worker_pinned(args.folder, args.key_file, ctx=ctx, boot=args.boot)
         return 0
     if args.cmd == "produce":
-        res = produce_pinned(args.folder, args.key_file)
+        with first.signed_client():
+            res = produce_pinned(args.folder, args.key_file)
         print(json.dumps(res, sort_keys=True, ensure_ascii=True))
         return 0
     if args.cmd == "recover-and-commit":
@@ -438,12 +452,16 @@ def main(argv: list[str] | None = None) -> int:
             "runner": "GENERAL-LAB-WINDOWS->ubuntu-24.04",
         }
 
+        if (not re.fullmatch(r"[a-z0-9.-]+\.neon\.tech", pghost)
+                or h.sha(pghost.encode("ascii")) != "4ab4a64906db1c640582e0beb77d6f1f2d8681c6992fb746d9a1b6af36bf8e69"):
+            raise PermissionError("LAB_HOST_DENIED")
         owner_conn = psycopg.connect(
             host=pghost,
             dbname="general_lab",
             user="general_lab_owner",
             password=owner_pw,
-            sslmode="require",
+            sslmode="verify-full", sslrootcert="/etc/ssl/certs/ca-certificates.crt",
+            channel_binding="require", connect_timeout=15,
             autocommit=True,
         )
         reader_conn = psycopg.connect(
@@ -451,7 +469,8 @@ def main(argv: list[str] | None = None) -> int:
             dbname="general_lab",
             user="general_lab_v2_reader",
             password=reader_pw,
-            sslmode="require",
+            sslmode="verify-full", sslrootcert="/etc/ssl/certs/ca-certificates.crt",
+            channel_binding="require", connect_timeout=15,
             autocommit=True,
         )
         try:
@@ -462,6 +481,7 @@ def main(argv: list[str] | None = None) -> int:
                 out=args.out,
                 handoff_ctx=handoff_ctx,
                 expected_checkpoint_sha256=args.expected,
+                expected_lease_sha256=args.lease_sha,
                 recovery_boot=recovery_boot,
                 producer_public=producer_public,
                 recovery_key=recovery_key,
@@ -483,4 +503,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except Exception as exc:
+        # Never log server text, DSNs, paths, or a credential-bearing exception.
+        code = str(exc) if type(exc) is PermissionError else ""
+        print("P2_LAB_STOP", code if re.fullmatch("[A-Z0-9_]{3,64}", code) else type(exc).__name__)
+        raise SystemExit(1) from None
