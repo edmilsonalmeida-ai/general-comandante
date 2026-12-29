@@ -87,6 +87,36 @@ class DirectAuthTests(unittest.TestCase):
                 self.assertEqual(env,{})
         self.assertEqual(m.secret_shape(""),"SECRET_INVALID")
 
+    def test_driver_map_diagnostic_stages_and_no_connection(self):
+        self.assertTrue(m.supported_libpq(190000))
+        self.assertFalse(m.supported_libpq(190001))
+        self.assertFalse(m.supported_libpq(200000))
+        self.assertFalse(m.supported_libpq(True))
+        self.assertFalse(m.supported_libpq(159999))
+        seen=[]
+        def observe(stage,value=None):
+            seen.append((stage,value))
+        with patch.object(Path,"read_text",return_value=""):
+            with self.assertRaises(m.Refusal):
+                m.actual_libpq(observe)
+        self.assertEqual(seen,[("MAP_SHAPE",None)])
+        seen.clear()
+        with patch.object(Path,"read_text",return_value="000-001 r--p 0 00:00 1 /tmp/libpq.so.5\n"):
+            with self.assertRaises(m.Refusal):
+                m.actual_libpq(observe)
+        self.assertEqual(seen,[("MAP_SHAPE",None),("MAP_PATH",None)])
+        fixture=(BASE/"driver_preflight.py").read_text()
+        tree=ast.parse(fixture)
+        calls={x.func.attr for x in ast.walk(tree) if isinstance(x,ast.Call) and isinstance(x.func,ast.Attribute)}
+        self.assertTrue({"connect","connect_and_close","credentials","execute","reserve"}.isdisjoint(calls))
+        self.assertIn(hashlib.sha256((BASE/"direct_auth.py").read_bytes()).hexdigest(),fixture)
+        ci=(ROOT/".github/workflows/general26-p2-driver-preflight-ci.yml").read_text()
+        self.assertIn(hashlib.sha256((BASE/"driver_preflight.py").read_bytes()).hexdigest(),ci)
+        self.assertIn("runs-on: ubuntu-24.04",ci)
+        self.assertIn("pull_request:",ci)
+        self.assertNotIn("secrets.",ci)
+        self.assertNotIn("environment: lab",ci)
+
     def test_closed_error_shapes(self):
         a=m.load_auth(ROOT)
         class PgError(Exception):

@@ -73,36 +73,50 @@ def load_auth(root):
     need(module.ROLE=="general_lab_p2_once" and module.SECRETS==SECRETS)
     return module
 
-def actual_libpq():
+def actual_libpq(observe=lambda stage,value=None:None):
     # Verify the actual mapped system library, not a claimed filename or a
     # Windows signature. Never emit paths or map contents.
+    observe("MAP_SHAPE")
     found=set()
     for line in Path("/proc/self/maps").read_text(encoding="ascii").splitlines():
         parts=line.split(None,5)
         if len(parts)==6 and "/libpq.so." in parts[5]:
             found.add(parts[5])
     need(len(found)==1)
+    observe("MAP_PATH")
     path=Path(found.pop())
     need(re.fullmatch(r"/usr/lib/x86_64-linux-gnu/libpq\.so\.5(?:\.\d+)*",str(path)) is not None
          and path.resolve(strict=True)==path)
+    observe("OWNERSHIP")
     for part in [path,*path.parents]:
         info=part.stat()
         need(info.st_uid==0 and info.st_mode&0o022==0)
     need(stat.S_ISREG(path.stat().st_mode))
 
-def verified_driver(site,mark):
+def supported_libpq(version):
+    # Exact hosted 19.0 observed in credentialless CI 52539966663.
+    # PostgreSQL 19 documents require channel binding and verify-full/system CA.
+    return type(version) is int and (160000<=version<190000 or version==190000)
+
+def verified_driver(site,mark,observe=lambda stage,value=None:None):
+    observe("IMPORT")
     need("psycopg" not in sys.modules)
     sys.path.insert(0,str(site))
     os.environ["PSYCOPG_IMPL"]="python"
     import certifi,psycopg
     import importlib.metadata
+    observe("METADATA")
     need(psycopg.pq.__impl__=="python" and importlib.metadata.version("psycopg")=="3.3.11"
          and importlib.metadata.version("certifi")=="2026.10.23")
+    observe("ORIGIN")
     need(site in Path(psycopg.__file__).resolve(strict=True).parents
          and site in Path(certifi.__file__).resolve(strict=True).parents)
+    observe("VERSION")
     version=psycopg.pq.version()
-    need(type(version) is int and 160000<=version<190000)
-    actual_libpq()
+    observe("VERSION",version)
+    need(supported_libpq(version))
+    actual_libpq(observe)
+    observe("CA")
     mark("CA")
     ca=Path(certifi.where()).resolve(strict=True)
     need(ca==site/"certifi"/"cacert.pem")

@@ -1,0 +1,64 @@
+"""Public disposable credentialless driver/CA observation; no connections."""
+import hashlib
+import os
+from pathlib import Path
+import re
+import sys
+import types
+
+STAGES=frozenset(("CONTEXT","SOURCE","IMPORT","METADATA","ORIGIN","VERSION",
+                  "MAP_SHAPE","MAP_PATH","OWNERSHIP","CA"))
+BRANCH="lab/p2-direct-driver-preflight-20261229"
+SOURCE_SHA256="74f9a213f19417cb604ab20cb59b9df4f120486aa8b1f3c1859036b929c010c8"
+
+def run(env):
+    stage="CONTEXT";version=None
+    def observe(name,value=None):
+        nonlocal stage,version
+        if name not in STAGES: raise RuntimeError()
+        stage=name
+        if type(value) is int and 100000<=value<=999999:
+            version=value
+    try:
+        if not (sys.platform=="linux" and sys.version_info[:2]==(3,11)
+                and sys.flags.isolated==1 and sys.flags.no_site==1 and sys.flags.dont_write_bytecode==1):
+            raise RuntimeError()
+        expected={"GITHUB_ACTIONS":"true","GITHUB_EVENT_NAME":"pull_request",
+                  "GITHUB_REPOSITORY":"edmilsonalmeida-ai/general-comandante",
+                  "GITHUB_REPOSITORY_ID":"1389293938","GITHUB_HEAD_REF":BRANCH,
+                  "GITHUB_BASE_REF":"main","RUNNER_OS":"Linux","RUNNER_ARCH":"X64",
+                  "RUNNER_ENVIRONMENT":"github-hosted","GITHUB_RUN_ATTEMPT":"1"}
+        if not all(env.get(k)==v for k,v in expected.items()): raise RuntimeError()
+        if not re.fullmatch(r"refs/pull/[0-9]+/merge",env.get("GITHUB_REF","")): raise RuntimeError()
+        if any(k.upper().startswith(("GENERAL_LAB_","PG","SSL_CERT_","OPENSSL_","PSYCOPG_"))
+               or k.upper()=="SSLKEYLOGFILE" for k in env): raise RuntimeError()
+        if env.get("RUNNER_DEBUG")=="1": raise RuntimeError()
+        root=Path(env["GITHUB_WORKSPACE"]);temp=Path(env["RUNNER_TEMP"])
+        base=Path(sys.base_prefix)
+        if not (root.resolve(strict=True)==root and temp.resolve(strict=True)==temp
+                and base.resolve(strict=True)==base and base.parent.parent==Path(env["RUNNER_TOOL_CACHE"])/"Python"
+                and base.name=="x64" and re.fullmatch(r"3\.11\.\d+",base.parent.name)
+                and env.get("pythonLocation")==str(base)):
+            raise RuntimeError()
+        stage="SOURCE"
+        path=root/"experimentos/winbridge01/p2_direct_auth_candidate/direct_auth.py"
+        if path.resolve(strict=True)!=path or not path.is_file(): raise RuntimeError()
+        raw=path.read_bytes()
+        if len(raw)>65536 or hashlib.sha256(raw).hexdigest()!=SOURCE_SHA256: raise RuntimeError()
+        module=types.ModuleType("p2_direct_driver_fixture")
+        module.__file__=str(path)
+        exec(compile(raw,str(path),"exec"),module.__dict__)
+        if not module.loader_env_ok(env,base): raise RuntimeError()
+        site=temp/module.SITE_NAME
+        if not (site.is_dir() and not site.is_symlink() and site.resolve(strict=True)==site
+                and site.stat().st_uid==os.getuid() and site.stat().st_mode&0o077==0): raise RuntimeError()
+        pg,actual=module.verified_driver(site,lambda name:None,observe)
+        if stage!="CA" or actual!=version: raise RuntimeError()
+        return 0,"P2_DIRECT_DRIVER_MATCH libpq_version="+str(version)+" ca_verified=true connection_calls=0"
+    except BaseException:
+        return 1,"P2_DIRECT_DRIVER_STOP stage="+stage+" libpq_version="+(str(version) if version is not None else "UNKNOWN")+" connection_calls=0"
+
+if __name__=="__main__":
+    code,line=run(os.environ)
+    print(line,flush=True)
+    sys.exit(code)

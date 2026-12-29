@@ -1,0 +1,54 @@
+name: GENERAL P2 credentialless hosted driver preflight
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experimentos/winbridge01/p2_direct_auth_candidate/**'
+      - '.github/workflows/general26-p2-driver-preflight-ci.yml'
+permissions:
+  contents: read
+jobs:
+  driver:
+    if: >-
+      github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.head_ref == 'lab/p2-direct-driver-preflight-20261229'
+      && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.11'
+      - name: Prepare exact public dependencies (no credentials)
+        run: |
+          set -eu
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "${RUNNER_DEBUG:-0}" != 1
+          umask 077
+          req="experimentos/winbridge01/p2_direct_auth_candidate/requirements.txt"
+          printf '%s  %s\n' 'a5a003fa351e0c782fb7c5d37afe47875449851de573a5e1eaf5941628457d25' "$req" | sha256sum --check --status
+          mkdir -m 700 "$RUNNER_TEMP/general26-p2-direct-auth-site"
+          python -m pip --isolated --disable-pip-version-check install --no-index --no-deps --require-hashes --only-binary=:all: --target "$RUNNER_TEMP/general26-p2-direct-auth-site" -r "$req"
+      - name: Observe real driver and CA without connecting
+        shell: python -I -B -S {0}
+        run: |
+          import hashlib,os,pathlib
+          try:
+              root=pathlib.Path(os.environ["GITHUB_WORKSPACE"])
+              source=root/"experimentos/winbridge01/p2_direct_auth_candidate/driver_preflight.py"
+              if source.resolve(strict=True)!=source or not source.is_file():
+                  raise RuntimeError()
+              raw=source.read_bytes()
+              if hashlib.sha256(raw).hexdigest()!="e37ff546c6554df0bff5b161144c24f99ecd3682ea81a0462af1c2cc3586f1d2":
+                  raise RuntimeError()
+              exec(compile(raw,str(source),"exec"),{"__name__":"__main__","__file__":str(source)})
+          except Exception:
+              print("P2_DIRECT_DRIVER_LAUNCH_STOP",flush=True)
+              raise SystemExit(1) from None
