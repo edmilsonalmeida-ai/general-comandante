@@ -79,12 +79,14 @@ class Inventory(unittest.TestCase):
         calls=[]
         def locking(fd,op,n):calls.append((op,n))
         def busy(fd,op,n):raise OSError("fixture busy")
-        module=types.SimpleNamespace(LK_NBLCK=1,LK_UNLCK=2,locking=locking)
+        module=types.SimpleNamespace(LK_NBLCK=1,LK_UNLCK=2,locking=locking,get_osfhandle=lambda fd:fd)
         with tempfile.TemporaryDirectory() as d:
             path=pathlib.Path(d)/"fixture.lock";path.write_bytes(b"0")
             with patch.dict(sys.modules,{"msvcrt":module}):
                 with p.held_lock(path,(1,"1"*32),API(),1):pass
                 self.assertEqual(calls,[(1,1),(2,1)]);self.assertEqual(path.read_bytes(),b"0")
+                with self.assertRaises(PermissionError):
+                    with p.held_lock(path,(1,"2"*32),API(),1):pass
                 missing=path.with_name("absent")
                 with self.assertRaises(FileNotFoundError):
                     with p.held_lock(missing,(1,"1"*32),API(),1):pass
