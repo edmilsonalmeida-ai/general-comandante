@@ -132,4 +132,55 @@ class Ring6SignedFixtures(unittest.TestCase):
         self.assertIn("Ran 14 tests",report)
         self.assertIn("OK",report)
 
+
+class Ring6SequentialStop(unittest.TestCase):
+    def test_role2_stop_preserves_role1_and_never_visits_role3(self):
+        from contextlib import contextmanager
+        from types import SimpleNamespace as NS
+        import hashlib,time
+        s=ast.parse((B/"windows.py").read_text(encoding="utf-8"))
+        run=next(x for x in s.body if isinstance(x,ast.FunctionDef) and x.name=="run")
+        roles=("engenharia","ciencias","operacoes","governanca","vigia","conselho")
+        def snapshot(n):
+            return {"receipts":[None]*(271+4*n),"sessions":[{"closed":True}]*(46+n),"memories":[None]*(47+2*n),
+                    "messages":[None]*26,"acks":[None]*26,"old_receipt_count":77}
+        def hp(value):return hashlib.sha256(json.dumps(value,sort_keys=True).encode()).hexdigest()
+        state=[snapshot(0)];visited=[];journal_roles=[];published=[];unlocks=[]
+        guard=lambda:True
+        @contextmanager
+        def file_scope(*args,**kwargs):yield guard,object()
+        @contextmanager
+        def journal_scope(origin,files,lease,meta,role):
+            journal_roles.append(role)
+            yield NS(seq=10,verify=lambda _:True,ident=("fixture",role),summary=lambda:hp(role))
+        @contextmanager
+        def channel(channels,plan,lease,role):
+            visited.append(role);yield None,None
+        def execute(*args,**kwargs):
+            role=kwargs["role"]
+            if role=="ciencias":raise PermissionError("fixture stop")
+            self.assertEqual(kwargs["expected_before"],hp(state[0]))
+            state[0]=snapshot(1)
+            return {"final_snapshot_sha256":hp(state[0])}
+        def query(sql):
+            if "unlock" in sql:unlocks.append(sql)
+            return NS(fetchone=lambda:(123,True))
+        conn=NS(execute=query)
+        scope=NS(ASSIGNMENTS={r:("fixture",n) for n,r in enumerate(roles)},hash_obj=hp,
+            build_plan=lambda *a,**kw:NS(id="p"*64,expires=kw["expires"],code_pin=kw["code_pin"]))
+        ns=dict(ROLES=roles,require=lambda ok:self.assertTrue(ok),exclusive=lambda c:None,SESSION_IDENTITY="identity",
+          lease_callback=lambda *a:guard,binding=lambda *a:(object(),object()),HostReadback=lambda *a:lambda:state[0],
+          stable_snapshot=lambda a:a,project_pilot2=lambda a:True,PILOT2_PIN=hp(state[0]),scope=scope,
+          files=NS(pilot_file_scope=file_scope),time=time,context=lambda j:j.id,https=NS(_collect_package=lambda *a,**kw:({"fixture":{"observed":int(time.time())}},"t"*64)),
+          uuid4=lambda:"fixture",token_hex=lambda n:"fixture",POSSESSION="b"*64,
+          journal=NS(new_pilot=journal_scope,digest=hp,DOMAIN="fixture"),channel=channel,effect=NS(execute_pilot=execute),
+          print=lambda line,**kw:published.append(json.loads(line)),json=json,LOCK_QUERY="lock")
+        exec(compile(ast.Module(body=[run],type_ignores=[]),"<orchestration-fixture>","exec"),ns)
+        with self.assertRaisesRegex(PermissionError,"fixture stop"):
+            ns["run"](conn,NS(validate_after=lambda:None),None,NS(id="j"*64),"c"*64)
+        self.assertEqual(visited,list(roles[:2]));self.assertEqual(journal_roles,list(roles[:2]))
+        self.assertEqual(len(published),1);self.assertEqual(published[0]["before_snapshot_sha256"],hp(snapshot(0)))
+        self.assertEqual(len(state[0]["receipts"]),275);self.assertEqual(len(state[0]["sessions"]),47)
+        self.assertEqual(unlocks,[])
+
 if __name__=="__main__":unittest.main()
