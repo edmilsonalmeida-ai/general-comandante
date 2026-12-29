@@ -1,6 +1,6 @@
 name: GENERAL LAB P3 revisao cruzada offline v1
 # P3 / GEN-23. Revisão técnica offline dos marcadores públicos G4 em general.recibo.v1.
-# Sem rede além do checkout, sem segredos, sem Neon, sem chamadas pagas.
+# Sem rede além do checkout e da instalação de cryptography, sem segredos, sem Neon, sem chamadas pagas.
 # Não é a rodada autenticada: não assina parecer em nome de vigia/conselho.
 on:
   workflow_dispatch:
@@ -25,6 +25,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+      - name: Instalar cryptography fixada
+        run: |
+          python -m pip install --only-binary=:all: cryptography==44.0.2
       - name: Testes offline do candidato PR 171, da revisão cruzada v1 e do contrato
         run: |
           python -m unittest tests.test_p3_public_review35 tests.test_p3_revisao_cruzada_v1 tests.test_contrato_missao_recibo_v1 -v
