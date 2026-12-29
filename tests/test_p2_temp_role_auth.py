@@ -37,6 +37,11 @@ class ComparatorTests(unittest.TestCase):
         self.assertEqual(m.classify_message("A"*2049,HOST,SECRET),"UNKNOWN")
         self.assertEqual(m.classify_message(SECRET,HOST,SECRET),"UNKNOWN")
         self.assertEqual(m.classify_message('FATAL:  password authentication failed for user "general_lab_p2_once"',HOST,SECRET),"PASSWORD_AUTH_REFUSED")
+        proxy="ERROR:  password authentication failed for user 'general_lab_p2_once'"
+        self.assertEqual(m.classify_message(proxy,HOST,SECRET),"PROXY_PASSWORD_AUTH_REFUSED")
+        self.assertEqual(m.classify_message(proxy.replace("general_lab_p2_once","general35_host"),HOST,SECRET),"UNKNOWN")
+        self.assertEqual(m.classify_message(proxy+" "+SECRET,HOST,SECRET),"UNKNOWN")
+        self.assertEqual(m.classify_message(proxy+"\n"+proxy,HOST,SECRET),"UNKNOWN")
         self.assertEqual(m.classify_message('FATAL:  role "general_lab_p2_once" is not permitted to log in',HOST,SECRET),"ROLE_LOGIN_REFUSED")
         self.assertEqual(m.classify_message('FATAL:  password authentication failed for user "wrong"',HOST,SECRET),"UNKNOWN")
         self.assertEqual(m.classify_message('FATAL:  password authentication failed for user "general35_host"',HOST,SECRET),"UNKNOWN")

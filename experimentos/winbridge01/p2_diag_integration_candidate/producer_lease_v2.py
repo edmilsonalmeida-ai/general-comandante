@@ -113,7 +113,7 @@ def connect_once(stage=lambda _: None):
         stage(Stage.TLS_CONNECT)
         conn=psycopg.connect(host=host, port=5432, dbname="general_lab", user=ROLE,
                                password=secret, sslmode="verify-full", sslrootcert="system",
-                               channel_binding="prefer", gssencmode="disable", prepare_threshold=None,
+                               channel_binding="require", gssencmode="disable", prepare_threshold=None,
                                connect_timeout=15, autocommit=True, application_name="GENERAL26-P2-once")
         return connected_or_close(conn,host,stage)
 

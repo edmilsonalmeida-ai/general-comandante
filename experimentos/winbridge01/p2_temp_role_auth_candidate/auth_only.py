@@ -43,6 +43,9 @@ REASONS={
     "channel binding required, but server authenticated client without channel binding":"CHANNEL_BINDING",
     "server offered SCRAM-SHA-256-PLUS authentication over a non-SSL connection":"CHANNEL_BINDING",
     'FATAL:  password authentication failed for user "general_lab_p2_once"':"PASSWORD_AUTH_REFUSED",
+    # Neon proxy exact documented ERROR spelling, distinct from Pg FATAL.
+    # https://neon.com/docs/connect/connection-errors
+    "ERROR:  password authentication failed for user 'general_lab_p2_once'":"PROXY_PASSWORD_AUTH_REFUSED",
     'FATAL:  role "general_lab_p2_once" is not permitted to log in':"ROLE_LOGIN_REFUSED",
     "timeout expired":"TIMEOUT_MESSAGE",
     "connection timeout expired":"TIMEOUT_MESSAGE",

@@ -1,4 +1,5 @@
 """Pure diagnostic integration controls; no Windows, actual DB or credentials."""
+import ast
 import hashlib
 import json
 from pathlib import Path
@@ -172,3 +173,35 @@ class TestDiagnosticIntegration(unittest.TestCase):
             self.assertEqual(process.returncode,1,process.stderr.decode("utf-8","replace"))
             self.assertEqual(process.stdout.strip(),b"P2_LAB_STOP PARENT_CONTEXT")
             self.assertFalse((root/"unused").exists())
+
+    def test_all_p2_maps_preserve_strict_channel_binding(self):
+        # Single consolidated security/pin fence. Reverting policy or pinning
+        # an unreviewed weakened producer must fail independently of CI scope.
+        producer="experimentos/winbridge01/p2_diag_integration_candidate/producer_lease_v2.py"
+        exact="f213658896d54e976a376989e82e05c34283f29ec8daa9bf792650206a79c671"
+        raw=(ROOT/producer).read_bytes()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),exact)
+        tree=ast.parse(raw)
+        connect=[node for node in ast.walk(tree) if isinstance(node,ast.Call)
+                 and isinstance(node.func,ast.Attribute) and node.func.attr=="connect"
+                 and isinstance(node.func.value,ast.Name) and node.func.value.id=="psycopg"]
+        self.assertEqual(len(connect),1)
+        options={kw.arg:ast.literal_eval(kw.value) for kw in connect[0].keywords
+                 if kw.arg in {"channel_binding","sslmode"}}
+        self.assertEqual(options,{"channel_binding":"require","sslmode":"verify-full"})
+        specs=(
+            ("p2_diag_integration_candidate","general26-p2-handoff-diagnostic-v2-lab.yml",22,False),
+            ("p2_connection_comparator_candidate","general26-p2-connection-comparator-lab.yml",23,True),
+            ("p2_temp_role_auth_candidate","general26-p2-temp-role-auth-lab.yml",24,True),
+        )
+        for directory,name,count,manifest in specs:
+            base=ROOT/"experimentos/winbridge01"/directory
+            active=(ROOT/".github/workflows"/name).read_bytes()
+            self.assertEqual(active,(base/(name+".example")).read_bytes(),name)
+            pins=json.loads(active.decode("utf-8").split("PINS = ",1)[1].splitlines()[0])
+            self.assertEqual(len(pins),count)
+            self.assertEqual(pins[producer],exact)
+            if manifest:
+                self.assertEqual(pins,json.loads((base/"source_pins.json").read_text()))
+            for path,stamp in pins.items():
+                self.assertEqual(hashlib.sha256((ROOT/path).read_bytes()).hexdigest(),stamp,path)
