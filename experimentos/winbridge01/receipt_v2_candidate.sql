@@ -38,6 +38,7 @@ CREATE TABLE general_lab_queue.receipt_v2 (
     id text PRIMARY KEY REFERENCES general_lab_queue.job(id),
     context jsonb NOT NULL CHECK (jsonb_typeof(context) = 'object'),
     envelope jsonb NOT NULL CHECK (jsonb_typeof(envelope) = 'object'),
+    UNIQUE (id, context),
     FOREIGN KEY (id, context) REFERENCES general_lab_queue.lease_v2(id, context),
     CHECK ((context->>'lease_nonce' ~ '^[0-9a-f]{64}$') IS TRUE),
     CHECK ((context->>'queue_instance' ~ '^[0-9a-f]{64}$') IS TRUE),
@@ -47,4 +48,36 @@ CREATE TABLE general_lab_queue.receipt_v2 (
 CREATE UNIQUE INDEX receipt_v2_nonce
     ON general_lab_queue.receipt_v2 ((context->>'queue_instance'), (context->>'lease_nonce'));
 REVOKE ALL ON general_lab_queue.receipt_v2 FROM PUBLIC;
+-- Per-job handoff evidence bound by context FK to both lease_v2 and receipt_v2.
+-- Additive only: no alteration to existing V1 job rows or procedures.
+CREATE TABLE general_lab_queue.handoff_evidence_v2 (
+    id text PRIMARY KEY REFERENCES general_lab_queue.job(id)
+        CHECK (id ~ '^g26-handoff-[0-9a-f]{64}$'),
+    context jsonb NOT NULL CHECK (jsonb_typeof(context) = 'object'),
+    checkpoint_sha256 text NOT NULL CHECK (checkpoint_sha256 ~ '^[0-9a-f]{64}$'),
+    ack_sha256 text NOT NULL UNIQUE CHECK (ack_sha256 ~ '^[0-9a-f]{64}$'),
+    result_sha256 text NOT NULL CHECK (result_sha256 ~ '^[0-9a-f]{64}$'),
+    envelope_sha256 text NOT NULL CHECK (envelope_sha256 ~ '^[0-9a-f]{64}$'),
+    producer_key_sha256 text NOT NULL CHECK (producer_key_sha256 ~ '^[0-9a-f]{64}$'),
+    recovery_key_sha256 text NOT NULL CHECK (recovery_key_sha256 ~ '^[0-9a-f]{64}$'),
+    evidence jsonb NOT NULL CHECK (jsonb_typeof(evidence) = 'object'),
+    signature bytea NOT NULL CHECK (octet_length(signature) = 64),
+    FOREIGN KEY (id, context) REFERENCES general_lab_queue.lease_v2(id, context),
+    FOREIGN KEY (id, context) REFERENCES general_lab_queue.receipt_v2(id, context),
+    CHECK (id = 'g26-handoff-' || checkpoint_sha256),
+    CHECK (producer_key_sha256 <> recovery_key_sha256),
+    CHECK ((context->>'lease_nonce' ~ '^[0-9a-f]{64}$') IS TRUE),
+    CHECK ((context->>'queue_instance' ~ '^[0-9a-f]{64}$') IS TRUE),
+    CHECK ((evidence->>'domain' = 'general-winbridge-handoff-evidence-v2') IS TRUE),
+    CHECK ((evidence->'context' = context) IS TRUE),
+    CHECK ((evidence->>'checkpoint_sha256' = checkpoint_sha256) IS TRUE),
+    CHECK ((evidence->>'ack_sha256' = ack_sha256) IS TRUE),
+    CHECK ((evidence->>'result_sha256' = result_sha256) IS TRUE),
+    CHECK ((evidence->>'envelope_sha256' = envelope_sha256) IS TRUE),
+    CHECK ((evidence->>'producer_key_sha256' = producer_key_sha256) IS TRUE),
+    CHECK ((evidence->>'recovery_key_sha256' = recovery_key_sha256) IS TRUE)
+);
+CREATE UNIQUE INDEX handoff_evidence_v2_nonce
+    ON general_lab_queue.handoff_evidence_v2 ((context->>'queue_instance'), (context->>'lease_nonce'));
+REVOKE ALL ON general_lab_queue.handoff_evidence_v2 FROM PUBLIC;
 COMMIT;
