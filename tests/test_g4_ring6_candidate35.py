@@ -152,7 +152,7 @@ class Ring6SequentialStop(unittest.TestCase):
         @contextmanager
         def journal_scope(origin,files,lease,meta,role):
             journal_roles.append(role)
-            yield NS(seq=10,verify=lambda _:True,ident=("fixture",role),summary=lambda:hp(role))
+            yield NS(seq=0,verify=lambda _:True,ident=("fixture",role),summary=lambda:hp(role))
         @contextmanager
         def channel(channels,plan,lease,role):
             visited.append(role);yield None,None
@@ -160,7 +160,7 @@ class Ring6SequentialStop(unittest.TestCase):
             role=kwargs["role"]
             if role=="ciencias":raise PermissionError("fixture stop")
             self.assertEqual(kwargs["expected_before"],hp(state[0]))
-            state[0]=snapshot(1)
+            state[0]=snapshot(1);args[4].seq=10
             return {"final_snapshot_sha256":hp(state[0])}
         def query(sql):
             if "unlock" in sql:unlocks.append(sql)
