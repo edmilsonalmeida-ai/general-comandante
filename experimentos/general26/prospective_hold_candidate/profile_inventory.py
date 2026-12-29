@@ -134,12 +134,16 @@ def held_lock(path,ident,api,volume):
     with path.open("r+b") as f:
         opened=os.fstat(f.fileno())
         need((opened.st_dev,opened.st_ino,opened.st_size)==(before.st_dev,before.st_ino,before.st_size) and opened.st_size>=1)
+        actual=msvcrt.get_osfhandle(f.fileno());meta=api.metadata(actual)
+        need(fs.metadata(meta,directory=False,volume=volume)==ident and meta["size"]==opened.st_size)
         with api.hold(path,"PATH") as h:
-            need(fs.metadata(api.metadata(h),directory=False,volume=volume)==ident)
+            need(api.metadata(h)==meta)
         f.seek(0);msvcrt.locking(f.fileno(),msvcrt.LK_NBLCK,1)
         try:
+            need(api.metadata(actual)==meta)
             yield
             after=os.fstat(f.fileno());need((after.st_dev,after.st_ino,after.st_size)==(opened.st_dev,opened.st_ino,opened.st_size))
+            need(api.metadata(actual)==meta)
         finally:
             f.seek(0);msvcrt.locking(f.fileno(),msvcrt.LK_UNLCK,1)
 
