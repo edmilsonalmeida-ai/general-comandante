@@ -132,7 +132,8 @@ class TestDiagnosticIntegration(unittest.TestCase):
         self.assertIn('msg = parse_report(result.stdout)',text)
         self.assertIn('record = parse_success(result.stdout,env["P2_PRODUCER_PUBLIC"])',text)
         self.assertNotIn('re.fullmatch(rb"P2_LAB_STOP',text)
-        self.assertFalse((ROOT/".github/workflows/general26-p2-handoff-diagnostic-v2-lab.yml").exists())
+        self.assertEqual((ROOT/".github/workflows/general26-p2-handoff-diagnostic-v2-lab.yml").read_bytes(),
+                         EXAMPLE.read_bytes())
         pins=json.loads(text.split("PINS = ",1)[1].splitlines()[0])
         self.assertEqual(len(pins),22)
         for name,digest in pins.items():
