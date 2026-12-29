@@ -74,6 +74,15 @@ class PrivatePipe:
             return 'WORKER_PIPE_UNCERTAIN','UNKNOWN','UNKNOWN'
         return parse_details(self.raw)
 
+# Worker failures before its first BOOT marker (module import or module-level
+# error) carry only the exception CLASS from this closed allowlist, never text.
+PRE_BOOT_CLASSES = ("ImportError","ModuleNotFoundError","OSError","FileNotFoundError",
+                    "PermissionError","ValueError","BinasciiError","UnicodeDecodeError",
+                    "KeyError","OTHER")
+PRE_BOOT = frozenset("WORKER_PRE_BOOT=" + name for name in PRE_BOOT_CLASSES)
+# Worker-side context refusal (PARENT_CONTEXT evaluated inside the worker).
+WORKER_CONTEXT = "WORKER_CONTEXT"
+
 # Only these literal codes can cross the parent process boundary. Arbitrary
 # exception text (even uppercase text matching an old regex) is discarded.
 EARLY = frozenset(("CANDIDATE_INACTIVE", "PARENT_CONTEXT", "PARENT_POLICY",
@@ -82,8 +91,8 @@ EARLY = frozenset(("CANDIDATE_INACTIVE", "PARENT_CONTEXT", "PARENT_POLICY",
 RECONCILE = frozenset(("PARENT_WORKER", "PARENT_SPAWN", "PARENT_WAIT",
     "PARENT_READY_CHECK", "PARENT_KILL", "PARENT_READBACK", "PARENT_POST_FENCE",
     "WORKER_PIPE_INVALID", "WORKER_PIPE_UNCERTAIN", "WORKER_BOOT_UNOBSERVED",
-    "WORKER_STAGE_INVALID", "WORKER_READY_UNPROVEN")) | frozenset(
-    "WORKER_" + stage.value for stage in ORDER)
+    "WORKER_STAGE_INVALID", "WORKER_READY_UNPROVEN", WORKER_CONTEXT)) | frozenset(
+    "WORKER_" + stage.value for stage in ORDER) | PRE_BOOT
 
 def safe_stop(exc):
     if type(exc) in (StageStop, PermissionError) and len(exc.args) == 1 \
@@ -124,9 +133,22 @@ def emit_failure(exc,stream):
     stream.write(("DB:"+state+":"+once+"\n").encode("ascii"))
     stream.flush()
 
+def pre_boot_token(raw):
+    # Exact single fixed line only; anything else is left to the stage parser.
+    if type(raw) is not bytes:
+        return None
+    for code in PRE_BOOT | {WORKER_CONTEXT}:
+        line=code.encode("ascii")
+        if raw == line + b"\n" or raw == line + b"\r\n":
+            return code
+    return None
+
 def parse_details(raw):
     if type(raw) is not bytes or len(raw)>LIMIT:
         return "WORKER_PIPE_INVALID","UNKNOWN","UNKNOWN"
+    early=pre_boot_token(raw)
+    if early is not None:
+        return early,"UNKNOWN","UNKNOWN"
     if b"DB:" not in raw:
         return stage_prefix(raw),"UNKNOWN","UNKNOWN"
     for state in SQLSTATES:

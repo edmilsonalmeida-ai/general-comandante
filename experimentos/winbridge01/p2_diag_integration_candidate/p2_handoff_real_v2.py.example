@@ -24,35 +24,78 @@ import subprocess
 import sys
 import time
 
-if sys.platform == "win32" and sys.flags.no_site:
-    # Fixed operator venv, without running startup hooks or processing .pth files.
-    venv = Path(os.environ["LOCALAPPDATA"]) / "GENERAL" / "operador-venv"
-    if not sys.flags.isolated or Path(sys.executable) != venv / "Scripts" / "python.exe":
-        raise PermissionError("ISOLATED_OPERATOR_REQUIRED")
-    sys.path.append(str(venv / "Lib" / "site-packages"))
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+def _worker_invocation() -> bool:
+    # Only the private child pipe may receive worker pre-BOOT markers.
+    return len(sys.argv) > 1 and sys.argv[1] == "worker"
 
-CANDIDATE = Path(__file__).resolve().parent
-WINBRIDGE = CANDIDATE.parent if CANDIDATE.name == 'p2_diag_integration_candidate' else CANDIDATE
-ROOT = WINBRIDGE.parents[1]
-for p in (str(ROOT), str(WINBRIDGE), str(CANDIDATE)):
-    if p not in sys.path:
-        sys.path.insert(0, p)
 
-from scripts import general26_handoff_lab as h
-from handoff_binding_v2 import (
-    build_handoff_evidence,
-    checkpoint_job,
-    verify_ack,
-)
-from lease_v2_candidate import LeaseAuthority, readback_handoff_v2
-from receipt_context_v2 import digest as receipt_digest, sign_receipt
+def _pre_boot_class(exc: BaseException) -> str:
+    # Closed allowlist of exact exception classes; the message is never used.
+    import binascii
+    kind = type(exc)
+    for cls, name in (
+        (ModuleNotFoundError, "ModuleNotFoundError"),
+        (ImportError, "ImportError"),
+        (FileNotFoundError, "FileNotFoundError"),
+        (PermissionError, "PermissionError"),
+        (OSError, "OSError"),
+        (UnicodeDecodeError, "UnicodeDecodeError"),
+        (ValueError, "ValueError"),
+        (binascii.Error, "BinasciiError"),
+        (KeyError, "KeyError"),
+    ):
+        if kind is cls:
+            return name
+    return "OTHER"
 
-from diagnostic import Stage, StageStop, WorkerStop, PrivatePipe, emit, emit_failure, safe_report
-import producer_lease_v2 as first
-from producer_lease_v2 import PROD_HOST, PROD_WORKER, REC_HOST, REC_WORKER
+
+def _emit_worker_marker(marker: str) -> None:
+    try:
+        sys.stdout.buffer.write((marker + "\n").encode("ascii"))
+        sys.stdout.buffer.flush()
+    except BaseException:
+        pass
+
+
+try:
+    if sys.platform == "win32" and sys.flags.no_site:
+        # Fixed operator venv, without running startup hooks or processing .pth files.
+        venv = Path(os.environ["LOCALAPPDATA"]) / "GENERAL" / "operador-venv"
+        if not sys.flags.isolated or Path(sys.executable) != venv / "Scripts" / "python.exe":
+            raise PermissionError("ISOLATED_OPERATOR_REQUIRED")
+        sys.path.append(str(venv / "Lib" / "site-packages"))
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    CANDIDATE = Path(__file__).resolve().parent
+    WINBRIDGE = CANDIDATE.parent if CANDIDATE.name == 'p2_diag_integration_candidate' else CANDIDATE
+    ROOT = WINBRIDGE.parents[1]
+    for p in (str(ROOT), str(WINBRIDGE), str(CANDIDATE)):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+
+    from scripts import general26_handoff_lab as h
+    from handoff_binding_v2 import (
+        build_handoff_evidence,
+        checkpoint_job,
+        verify_ack,
+    )
+    from lease_v2_candidate import LeaseAuthority, readback_handoff_v2
+    from receipt_context_v2 import digest as receipt_digest, sign_receipt
+
+    from diagnostic import Stage, StageStop, WorkerStop, PrivatePipe, emit, emit_failure, safe_report
+    import producer_lease_v2 as first
+    from producer_lease_v2 import PROD_HOST, PROD_WORKER, REC_HOST, REC_WORKER
+
+except BaseException as _boot_exc:
+    # Import or module-level failure: the worker never reached Stage.BOOT.
+    # Report only the exception class through the bounded private pipe.
+    if not _worker_invocation():
+        raise
+    _emit_worker_marker("WORKER_PRE_BOOT=" + _pre_boot_class(_boot_exc))
+    raise SystemExit(1) from None
 
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -605,5 +648,13 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except Exception as exc:
         # Never log server text, DSNs, paths, or a credential-bearing exception.
+        if _worker_invocation():
+            # The worker stdout is the parent's private pipe: never write a
+            # P2_LAB_STOP line there. Emit one fixed worker-side marker instead.
+            if (type(exc) is StageStop and len(exc.args) == 1 and exc.args[0] == "PARENT_CONTEXT"):
+                _emit_worker_marker("WORKER_CONTEXT")
+            else:
+                _emit_worker_marker("WORKER_PRE_BOOT=" + _pre_boot_class(exc))
+            raise SystemExit(1) from None
         print("P2_LAB_STOP", safe_report(exc))
         raise SystemExit(1) from None

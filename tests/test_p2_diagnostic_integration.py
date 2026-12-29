@@ -57,7 +57,15 @@ for raw in (wire(good)[:-1],b" "+wire(good),wire(good)+b"extra",
     assert d.parse_success(raw,public) is None
 assert d.parse_success(wire(good),"0"*64) is None
 # Mock connection object only. Actual dedicated idle check, no SQL.
-from psycopg.pq import TransactionStatus
+try:
+    from psycopg.pq import TransactionStatus
+except ImportError:
+    # No driver installed: stub only the idle/in-transaction enum used by the mock.
+    from types import SimpleNamespace, ModuleType
+    TransactionStatus = SimpleNamespace(IDLE=0, INTRANS=2)
+    _pg = ModuleType("psycopg"); _pq = ModuleType("psycopg.pq")
+    _pq.TransactionStatus = TransactionStatus; _pg.pq = _pq
+    sys.modules.setdefault("psycopg", _pg); sys.modules.setdefault("psycopg.pq", _pq)
 host="fixture.invalid"
 def conn_fixture():
     con=MagicMock()
