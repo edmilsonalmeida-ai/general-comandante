@@ -6,7 +6,8 @@ de #179 continua intacta e o inventário financeiro continua **desconhecido**.
 O digest UNKNOWN_INVENTORY é um compromisso explícito de ausência de inventário,
 nunca um pin de um inventário completo. O limite residual projetado é zero.
 
-Apenas código candidato e fixtures SQLite offline, nenhum workflow/entry point.
+Código candidato, fixtures SQLite offline e workflow.yml.example inativo, fora de
+.github/workflows; nenhum workflow ativo ou execução.
 Para uma futura prova local, titular e revisor devem autorizar separadamente
 um único workflow protegido, commit/pacote fixado, usuário Windows LAB, ambiente
 sem segredos e sem outros jobs. O launcher futuro deve construir o conjunto exato
@@ -53,5 +54,12 @@ recusa marcador nativo em FakeStore mesmo se o predicado de plataforma for mocka
 Não executa Win32, não comprova DACL real, integridade do host nem recuperação
 pós-commit. A cadeia NTFS real usa as primitivas previamente existentes
 `core/p2_windows_store35.py` sem chamar seus métodos de storage legado.
+
+O template fixa exatamente cinco arquivos do codeload público, sem checkout,
+credenciais, providers ou DB remota; ambiente lab protegido e run manual único
+por titular/runner/host/main/attempt1. Confere hash de pacote e de cada arquivo,
+cria temporário só para código e entrega ambiente filho exato sem segredos.
+Valida exclusivamente marcador sanitizado; falha/timeout gera STOP sem retry.
+A releitura independente posterior é separadamente autorizada, não outro run automático.
 
 LAB_ONLY, OPERATIONAL_GO=false, WRITE_ESCOLAR=NO_GO, paid_usd=0.
