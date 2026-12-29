@@ -150,6 +150,16 @@ def stop_marker(phase,state,category,shape,state_shape,auth):
     need(len(out)<=256 and out.isascii() and "\n" not in out and "\r" not in out)
     return out
 
+def secret_shape(secret):
+    # Reject only; never trim, normalize, hash, measure or emit the secret.
+    if type(secret) is not str or not secret:
+        return "SECRET_INVALID"
+    if "\r" in secret or "\n" in secret:
+        return "SECRET_LINEBREAK"
+    if secret[0].isspace() or secret[-1].isspace():
+        return "SECRET_EDGE_WS"
+    return "OK"
+
 def run(env):
     phase="CONTEXT";host=secret="";auth=None
     def mark(value):
@@ -163,6 +173,11 @@ def run(env):
         host,secret=auth.credentials(env)
         # The existing auth function pops both secrets before any driver import.
         need(not any(k in os.environ for k in SECRETS))
+        credential_shape=secret_shape(secret)
+        if credential_shape!="OK":
+            # A closed pre-driver refusal; no connection or other effects.
+            need(credential_shape in {"SECRET_INVALID","SECRET_LINEBREAK","SECRET_EDGE_WS"})
+            return 1,"P2_DIRECT_AUTH_STOP DESTINATION SECRET_SHAPE="+credential_shape
         mark("DRIVER")
         pg,version=verified_driver(site,mark)
         auth.connect_and_close(pg,host,secret,mark)

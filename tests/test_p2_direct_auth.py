@@ -54,6 +54,39 @@ class DirectAuthTests(unittest.TestCase):
             call.assert_called_once()
         self.assertEqual(env,{})
 
+    def test_secret_shape_refuses_before_driver_without_leak(self):
+        a=m.load_auth(ROOT)
+        for secret,expected in (
+            ("SYNTHETIC_SECRET","OK"),("SYNTHETIC SECRET","OK"),
+            (" SYNTHETIC_SECRET","SECRET_EDGE_WS"),("SYNTHETIC_SECRET ","SECRET_EDGE_WS"),
+            ("\tSYNTHETIC_SECRET","SECRET_EDGE_WS"),("SYNTHETIC_SECRET\t","SECRET_EDGE_WS"),
+            ("SYNTHETIC_SECRET\r","SECRET_LINEBREAK"),("SYNTHETIC\nSECRET","SECRET_LINEBREAK"),
+            ("\r\nSYNTHETIC_SECRET","SECRET_LINEBREAK"),
+        ):
+            with self.subTest(expected=expected):
+                self.assertEqual(m.secret_shape(secret),expected)
+                env={"GENERAL_LAB_PGHOST":"fixture.invalid","GENERAL_LAB_P2_ONCE_PASSWORD":secret}
+                def credentials(values):
+                    return values.pop("GENERAL_LAB_PGHOST"),values.pop("GENERAL_LAB_P2_ONCE_PASSWORD")
+                def connection(pg,host,value,mark):
+                    self.assertEqual(value,secret)
+                    for phase in ("CONNECT_BEGIN","CONNECT_RETURNED","CONTEXT_VERIFIED","CLOSED"):
+                        mark(phase)
+                with patch.object(m,"context",return_value=(ROOT,BASE)),patch.object(m,"load_auth",return_value=a),patch.object(a,"credentials",side_effect=credentials),patch.object(m,"verified_driver",return_value=(object(),160011)) as driver,patch.object(a,"connect_and_close",side_effect=connection) as call:
+                    code,out=m.run(env)
+                    if expected=="OK":
+                        self.assertEqual(code,0)
+                        call.assert_called_once()
+                        driver.assert_called_once()
+                    else:
+                        self.assertEqual(code,1)
+                        self.assertEqual(out,"P2_DIRECT_AUTH_STOP DESTINATION SECRET_SHAPE="+expected)
+                        call.assert_not_called()
+                        driver.assert_not_called()
+                    self.assertNotIn("SYNTHETIC",out)
+                self.assertEqual(env,{})
+        self.assertEqual(m.secret_shape(""),"SECRET_INVALID")
+
     def test_closed_error_shapes(self):
         a=m.load_auth(ROOT)
         class PgError(Exception):
