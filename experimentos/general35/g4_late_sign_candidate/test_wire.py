@@ -34,9 +34,10 @@ class Row:
     def fetchone(self):return (self.x,)
 class Conn:
     autocommit=True
-    def __init__(self,base):self.state=copy.deepcopy(base);self.calls=0;self.fail_after=False
+    def __init__(self,base):self.state=copy.deepcopy(base);self.calls=0;self.transactions=0;self.fail_after=False
     @contextmanager
     def transaction(self):
+        self.transactions+=1
         yield
         if self.fail_after:raise RuntimeError('synthetic uncertain commit')
     def execute(self,sql,params=None):
@@ -130,6 +131,8 @@ class Wire(unittest.TestCase):
                     self.assertEqual(signed[0]['frame']['expires']-signed[0]['frame']['issued'],120)
                 if mode in ('plan_expired','lost_pre_ready'):self.assertEqual((ready,signed),([],[]))
             self.assertEqual((journal.seq,conn.calls,gets),{'ok':(10,4,[5]),'get_failure':(5,2,[5]),'lease_loss':(5,2,[]),'commit_uncertain':(1,1,[]),'late_ready':(10,4,[5]),'expired_pending':(1,0,[]),'lost_pre_ready':(0,0,[]),'lost_pending':(1,0,[]),'plan_expired':(0,0,[])}[mode])
+            self.assertEqual(conn.transactions,conn.calls)
+            if mode in ('expired_pending','lost_pre_ready','lost_pending','plan_expired'):self.assertEqual(conn.transactions,0)
             self.assertEqual(len(j.audit(journal.db,journal.meta)[0]),journal.seq)
         finally:thread.join(2);journal.db.close()
         if mode in ('ok','late_ready'):self.assertEqual(errors,[])
