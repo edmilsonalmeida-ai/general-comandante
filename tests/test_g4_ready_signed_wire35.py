@@ -27,6 +27,8 @@ class ProspectiveG4Wire(unittest.TestCase):
         report=(child.stdout+child.stderr).decode("utf-8",errors="replace")
         self.assertEqual(child.returncode,0,report[-6000:])
         self.assertIn("Ran 9 tests",report)
+        self.assertIn("test_expired_after_pending_no_transaction",report)
+        self.assertIn("test_lease_lost_after_pending",report)
         self.assertIn("OK",report)
 
 if __name__=="__main__":unittest.main()
