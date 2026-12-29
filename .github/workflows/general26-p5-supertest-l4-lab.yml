@@ -1,0 +1,83 @@
+name: GENERAL P5 SUPERTEST L4 LAB (GPT x DeepSeek)
+on:
+  workflow_dispatch:
+    inputs:
+      owner_gate_sha256:
+        description: "Owner SHA-256 gate commitment binding inventory acceptance and ratification #8190600513 + correction #8190901683"
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: general26-p5-supertest-l4-lab
+  cancel-in-progress: false
+jobs:
+  p5_supertest_l4:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner && github.triggering_actor == github.actor
+      && github.run_attempt == '1'
+    environment: lab
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Execute single ratified P5 SUPERTEST L4 run (GPT x DeepSeek)
+        shell: python -I -B -S {0}
+        env:
+          GENERAL_LAB_P5_OPENAI_API_KEY: ${{ secrets.GENERAL_LAB_P5_OPENAI_API_KEY }}
+          GENERAL_LAB_P5_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_LAB_P5_DEEPSEEK_API_KEY }}
+          P5_OWNER_GATE_SHA256: ${{ inputs.owner_gate_sha256 }}
+        run: |
+          import hashlib,os,pathlib,re,sys,types
+          PINS=(
+            ("p5_authority","experimentos/general26/p5_supertest_l4_candidate/p5_authority.py","b98ebe208cea9384445823f4b5b672af6c173ee427d6b5f1e4ae35ae8c9a275e"),
+            ("p5_runner","experimentos/general26/p5_supertest_l4_candidate/p5_runner.py","bfe1a37959d7c1020ec0e4275616a14ab5ddf9d7ceb51c0c3db757d594a5440e"),
+          )
+          try:
+              root=pathlib.Path(os.environ["GITHUB_WORKSPACE"])
+              if not root.is_absolute() or root.resolve(strict=True)!=root:
+                  raise RuntimeError("LAUNCH_REFUSED")
+              for mod_name,rel,expected_sha in PINS:
+                  if mod_name in sys.modules:
+                      raise RuntimeError("LAUNCH_REFUSED")
+                  source=root/rel
+                  if source.resolve(strict=True)!=source or not source.is_file() or source.is_symlink():
+                      raise RuntimeError("LAUNCH_REFUSED")
+                  raw=source.read_bytes()
+                  if not (0<len(raw)<=131072) or hashlib.sha256(raw).hexdigest()!=expected_sha:
+                      raise RuntimeError("PIN_MISMATCH")
+                  mod=types.ModuleType(mod_name)
+                  mod.__file__=str(source)
+                  sys.modules[mod_name]=mod
+                  exec(compile(raw,str(source),"exec"),mod.__dict__)
+              sys.modules["p5_runner"].main()
+          except Exception as exc:
+              auth=sys.modules.get("p5_authority")
+              stop_cls=getattr(auth,"Stop",None)
+              code=(
+                  exc.args[0]
+                  if stop_cls is not None and isinstance(exc,stop_cls) and len(exc.args)==1
+                  and type(exc.args[0]) is str and re.fullmatch(r"[A-Z0-9_]{3,60}",exc.args[0])
+                  else "LAUNCH_STOP"
+              )
+              print("P5_L4_STOP "+code,flush=True)
+              raise SystemExit(2) from None
+          finally:
+              for key in ("GENERAL_LAB_P5_OPENAI_API_KEY","GENERAL_LAB_P5_DEEPSEEK_API_KEY"):
+                  os.environ.pop(key,None)
+      - name: Upload closed-vocabulary P5 SUPERTEST L4 receipt for independent audit
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: p5-supertest-l4-receipt-${{ github.run_id }}
+          path: ${{ runner.temp }}/p5_supertest_l4_receipt.json
+          if-no-files-found: ignore
+          retention-days: 30
