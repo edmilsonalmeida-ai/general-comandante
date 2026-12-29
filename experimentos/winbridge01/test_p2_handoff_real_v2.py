@@ -13,6 +13,7 @@ from secrets import token_hex
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 WINBRIDGE = Path(__file__).resolve().parent
@@ -22,6 +23,8 @@ for p in (str(ROOT), str(WINBRIDGE), str(ROOT / "tests")):
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts import general26_handoff_lab as h
+from contract import request
+import producer_lease_v2 as first
 import provision_keys_v2 as prov
 import p2_handoff_real_v2 as real_v2
 from fixture_pins_v2 import fixture_pin
@@ -72,6 +75,7 @@ class RealHandoffV2OfflineIntegration(native.PostgreSQLTests):
         admin.execute((WINBRIDGE / "receipt_v2_candidate.sql").read_text())
         admin.execute((WINBRIDGE / "grant_v2_runtime_candidate.sql").read_text())
 
+        admin.execute((WINBRIDGE / "producer_once_v2.sql").read_text())
         with tempfile.TemporaryDirectory(prefix="p2-real-v2-test-") as tmp:
             tpath = Path(tmp)
             p_file = tpath / "producer.ed25519.key"
@@ -91,7 +95,55 @@ class RealHandoffV2OfflineIntegration(native.PostgreSQLTests):
 
             cp_dir = tpath / "checkpoint"
             ack_dir = tpath / "ack"
-            prod_res = real_v2.produce_pinned(cp_dir, p_file, ctx=CTX, boot=WIN_BOOT)
+            stamp = h.sha(h.canon(dict(h.checkpoint(CTX, WIN_BOOT), key=h.sha(p_pub))))
+            job = request("g26-handoff-" + stamp, "independent_canary")
+            auth = real_v2.LeaseAuthority(epoch=epoch, seal=seal, instance=qi, generation=generation,
+                host_pins={(first.PROD_HOST, first.PROD_WORKER): p_pub,
+                           (first.REC_HOST, first.REC_WORKER): r_pub})
+            # A missing producer cannot be supplied by the recovery host.
+            with self.assertRaisesRegex(PermissionError, "NO_WINDOWS_RESERVATION"):
+                first.take_over(admin, job, auth, "0"*64)
+            admin.execute("SELECT general_lab_queue.submit(%s,%s,%s)",
+                          ("g26-other-canary", "a"*64, "synthetic_readback"))
+            admin.execute("INSERT INTO general_p2_once.permit(id,request_digest,expires_at) "
+                          "VALUES (%s,%s,clock_timestamp()+interval '5 minutes')",
+                          (job["id"], job["request_digest"]))
+            admin.execute("ALTER ROLE general_lab_p2_once LOGIN")
+            with psycopg.connect(host=admin.info.host, user=first.ROLE, dbname="general_lab",
+                                 autocommit=True) as limited:
+                for query in ("SELECT * FROM general_lab_queue.job",
+                              "SELECT * FROM general_p2_once.permit",
+                              "SELECT * FROM general_lab_queue.claim('lab-test',15)"):
+                    with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                        limited.execute(query)
+                ctx = dict(host=first.PROD_HOST, worker=first.PROD_WORKER, epoch=epoch, seal=seal,
+                           queue_instance=qi, generation=1, fence=1, lease_nonce=token_hex(32))
+                for bad_id, context in ((job["id"], dict(ctx, fence=2)), ("g26-other-canary", ctx)):
+                    with self.assertRaises(psycopg.errors.RaiseException):
+                        limited.execute("SELECT general_p2_once.reserve(%s,%s,%s::jsonb,%s)",
+                                        (bad_id, job["request_digest"], json.dumps(context), bytes(64)))
+            # The test subprocess supplies only a newly-created private Unix socket.
+            env = {"P2_EPOCH":epoch, "P2_SEAL":seal, "P2_QUEUE_INSTANCE":qi, "P2_GENERATION":"1",
+                   "P2_PRODUCER_PUBLIC":p_pub.hex(), "GENERAL_LAB_PGHOST":admin.info.host}
+            with patch.dict(os.environ, env, clear=True), patch.object(real_v2, "__file__", __file__):
+                prod_res = real_v2.produce_pinned(cp_dir, p_file, ctx=CTX, boot=WIN_BOOT)
+            self.assertEqual(prod_res["checkpoint_sha256"], stamp)
+            digest = prod_res["producer_lease_sha256"]
+            self.assertEqual(admin.execute("SELECT rolcanlogin FROM pg_roles WHERE rolname=%s",
+                                           (first.ROLE,)).fetchone(), (False,))
+            with self.assertRaises(psycopg.OperationalError):
+                psycopg.connect(host=admin.info.host, user=first.ROLE, dbname="general_lab")
+            self.assertEqual(admin.execute("SELECT fence,worker,state FROM general_lab_queue.job "
+                "WHERE id=%s", (job["id"],)).fetchone(), (1, first.PROD_WORKER, "leased"))
+            with self.assertRaisesRegex(PermissionError, "WINDOWS_PROOF_MISMATCH"):
+                first.take_over(admin, job, auth, "0"*64)
+            original = admin.execute("SELECT proof FROM general_lab_queue.lease_v2 WHERE id=%s AND fence=1",
+                                     (job["id"],)).fetchone()[0]
+            update = "UPDATE general_lab_queue.lease_v2 SET proof=%s WHERE id=%s AND fence=1"
+            admin.execute(update, (bytes(64), job["id"]))
+            with self.assertRaisesRegex(PermissionError, "PROOF_DENIED"):
+                first.take_over(admin, job, auth, h.sha(bytes(64)))
+            admin.execute(update, (original, job["id"]))
             self.assertEqual(prod_res["status"], "PRODUCER_INTERRUPTED")
             self.assertEqual(prod_res["producer_public_hex"], p_info["public_key_hex"])
 
@@ -109,6 +161,7 @@ class RealHandoffV2OfflineIntegration(native.PostgreSQLTests):
                     out=ack_dir,
                     handoff_ctx=CTX,
                     expected_checkpoint_sha256=prod_res["checkpoint_sha256"],
+                    expected_lease_sha256=digest,
                     recovery_boot=CLOUD_BOOT,
                     producer_public=p_pub,
                     recovery_key=r_key,
@@ -116,7 +169,6 @@ class RealHandoffV2OfflineIntegration(native.PostgreSQLTests):
                     seal=seal,
                     queue_instance=qi,
                     generation=generation,
-                    producer_lease_ttl_s=2,
                     run_meta={"run_id": 999999, "commit_sha": "b" * 40, "runner": "fixture-test"},
                 )
             finally:
@@ -131,6 +183,14 @@ class RealHandoffV2OfflineIntegration(native.PostgreSQLTests):
             self.assertEqual(recibo["budget"]["provider_calls"], 0)
             self.assertEqual(recibo["evidence_digests"]["checkpoint_sha256"], prod_res["checkpoint_sha256"])
 
+            self.assertEqual(recibo["evidence_digests"]["producer_lease_sha256"], digest)
+            self.assertEqual(admin.execute("SELECT state,fence FROM general_lab_queue.job "
+                "WHERE id='g26-other-canary'").fetchone(), ("queued", 0))
+            self.assertEqual(admin.execute("SELECT fence FROM general_lab_queue.lease_v2 "
+                "WHERE id=%s ORDER BY fence", (job["id"],)).fetchall(), [(1,), (2,)])
+            with self.assertRaisesRegex(PermissionError, "NO_WINDOWS_RESERVATION"):
+                first.take_over(admin, job, auth, digest)
+
             # Contraprova: mesma chave produtor/recuperador falha fechado
             with self.assertRaisesRegex(PermissionError, "DISTINCT_KEYS_REQUIRED"):
                 real_v2.recover_commit_and_readback(
@@ -140,6 +200,7 @@ class RealHandoffV2OfflineIntegration(native.PostgreSQLTests):
                     out=tpath / "ack2",
                     handoff_ctx=CTX,
                     expected_checkpoint_sha256=prod_res["checkpoint_sha256"],
+                    expected_lease_sha256=digest,
                     recovery_boot=CLOUD_BOOT,
                     producer_public=r_pub,
                     recovery_key=r_key,
@@ -151,4 +212,13 @@ class RealHandoffV2OfflineIntegration(native.PostgreSQLTests):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["worker"]:
+        import psycopg
+        sock = Path(os.environ["GENERAL_LAB_PGHOST"])
+        if (os.name != "posix" or not sock.is_absolute() or not sock.name.startswith("general35-")
+                or not (sock / ".s.PGSQL.5432").is_socket()):
+            raise SystemExit("private fixture required")
+        with patch.object(first, "connect_once", lambda: psycopg.connect(
+                host=str(sock), port=5432, dbname="general_lab", user=first.ROLE, autocommit=True)):
+            raise SystemExit(real_v2.main())
     unittest.main()
