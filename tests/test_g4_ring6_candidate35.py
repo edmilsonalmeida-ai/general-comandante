@@ -113,4 +113,23 @@ class Ring6HostEnvelope(unittest.TestCase):
         self.assertEqual(self.ns["parse"](self.proc(self.records[:2],b"unexpected",1)),([],None,"CHILD_STOP"))
         with self.assertRaises(PermissionError):self.ns["parse"](self.proc(self.records,self.batch,stderr=b"unexpected"))
 
+
+class Ring6SignedFixtures(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux"),"isolated signed fixture")
+    def test_signed_wire_all_roles(self):
+        import os,subprocess
+        old=B.parent/"d3_public_scope_candidate"
+        boot=("import sys,runpy,pathlib;"
+              "root=pathlib.Path(sys.argv[1]);old=pathlib.Path(sys.argv[2]);new=pathlib.Path(sys.argv[3]);"
+              "sys.path[:0]=[str(root),str(root/'tests'),str(old/'tests')];"
+              "import core,scripts;"
+              "core.__path__=[str(old/'core')]+list(core.__path__);"
+              "scripts.__path__=[str(old/'scripts')]+list(scripts.__path__);"
+              "target=str(new/'test_wire.py');sys.argv=[target,'-v'];runpy.run_path(target,run_name='__main__')")
+        p=subprocess.run([sys.executable,"-I","-B","-c",boot,str(ROOT),str(old),str(B)],cwd=ROOT,env={"PATH":os.environ.get("PATH",""),"LANG":"C.UTF-8"},stdin=subprocess.DEVNULL,capture_output=True,timeout=85,check=False)
+        report=(p.stdout+p.stderr).decode("utf-8",errors="replace")
+        self.assertEqual(p.returncode,0,report[-12000:])
+        self.assertIn("Ran 14 tests",report)
+        self.assertIn("OK",report)
+
 if __name__=="__main__":unittest.main()
