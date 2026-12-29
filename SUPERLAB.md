@@ -39,5 +39,9 @@ Ele permite testar novos modos, protocolos, integrações e automações sem com
 
 Veja `aprendizados-abstratos.md` para práticas que podem ser transferidas ao CoordIA sem dados.
 
+## Área dedicada ao HÓRUS
+
+O [SUPERLAB HÓRUS](superlab/horus/README.md) é a área exclusiva do HÓRUS ANUBS dentro do SUPERLAB, com regras, ambiente e registros próprios. Os experimentos dessa área estão no [índice de experimentos do HÓRUS](superlab/horus/INDICE_EXPERIMENTOS.md). LAB_ONLY · OPERATIONAL_GO=false · WRITE_ESCOLAR=NO_GO.
+
 ---
 *O SUPERLAB do GENERAL é o lugar para ousar no pessoal sem risco institucional.*
