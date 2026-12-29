@@ -1,0 +1,346 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/edmilsonalmeida-ai/general-comandante/contracts/missao-recibo-v1/recibo.schema.json",
+  "title": "GENERAL — Contrato Único de Recibo v1",
+  "description": "Formato canônico de recibo de execução para todos os integrantes do GENERAL (LAB_ONLY). Proíbe segredos, SQLite, extratos financeiros brutos e dados pessoais ou escolares reais.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "receipt_id",
+    "mission_id",
+    "member",
+    "scope",
+    "gates",
+    "verdict",
+    "stop_reason",
+    "inputs_sha256",
+    "budget",
+    "timestamps",
+    "run",
+    "evidence_digests",
+    "reviewer",
+    "source_format",
+    "summary"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "general.recibo.v1"
+    },
+    "receipt_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:/-]{1,159}$"
+    },
+    "mission_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:/-]{1,159}$"
+    },
+    "member": {
+      "type": "string",
+      "enum": [
+        "general",
+        "micelio",
+        "forrageiras",
+        "engenharia",
+        "ciencias",
+        "operacoes",
+        "governanca",
+        "vigia",
+        "conselho",
+        "horus_anubs",
+        "colonia_batch"
+      ]
+    },
+    "members_completed": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string",
+        "enum": [
+          "general",
+          "micelio",
+          "forrageiras",
+          "engenharia",
+          "ciencias",
+          "operacoes",
+          "governanca",
+          "vigia",
+          "conselho",
+          "horus_anubs"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "scope": {
+      "const": "LAB_ONLY"
+    },
+    "gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "OPERATIONAL_GO",
+        "WRITE_ESCOLAR",
+        "actor_plugin_grant",
+        "semantic_learning_proven"
+      ],
+      "properties": {
+        "OPERATIONAL_GO": {
+          "const": false
+        },
+        "WRITE_ESCOLAR": {
+          "const": "NO_GO"
+        },
+        "actor_plugin_grant": {
+          "type": "boolean"
+        },
+        "semantic_learning_proven": {
+          "type": "boolean"
+        }
+      }
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "PASS",
+        "STOP",
+        "UNCERTAIN",
+        "BLOCKED",
+        "OBSERVATION_ONLY"
+      ]
+    },
+    "stop_reason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[A-Z0-9][A-Z0-9_.:-]{1,119}$",
+      "description": "Código sanitizado obrigatório quando verdict for STOP, UNCERTAIN ou BLOCKED; null nos demais casos."
+    },
+    "inputs_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "currency",
+        "paid_usd",
+        "provider_calls"
+      ],
+      "properties": {
+        "currency": {
+          "const": "USD"
+        },
+        "paid_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "provider_calls": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cost_micro_usd": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    },
+    "timestamps": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "started_at_utc",
+        "finished_at_utc",
+        "recorded_at_utc"
+      ],
+      "properties": {
+        "started_at_utc": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|\\+00:00)$"
+        },
+        "finished_at_utc": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|\\+00:00)$"
+        },
+        "recorded_at_utc": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|\\+00:00)$"
+        }
+      }
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run_url",
+        "run_id",
+        "job_id",
+        "attempt",
+        "commit_sha",
+        "runner"
+      ],
+      "properties": {
+        "run_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^https://github\\.com/edmilsonalmeida-ai/general-comandante/(actions/runs/[0-9]+(/job/[0-9]+)?|issues/[0-9]+(#issuecomment-[0-9]+)?)$"
+        },
+        "run_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "job_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "attempt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "commit_sha": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-f0-9]{40}$"
+        },
+        "runner": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100
+        }
+      }
+    },
+    "evidence_digests": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z][a-z0-9_]{1,63}_sha256$": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
+    "reviewer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reviewed",
+        "independent",
+        "reviewer_id",
+        "review_ref",
+        "review_sha256"
+      ],
+      "properties": {
+        "reviewed": {
+          "type": "boolean"
+        },
+        "independent": {
+          "type": "boolean"
+        },
+        "reviewer_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 120
+        },
+        "review_ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 240
+        },
+        "review_sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
+    "source_format": {
+      "type": "string",
+      "enum": [
+        "native_v1",
+        "g4_pilot2",
+        "g4_ring6_role",
+        "g4_ring6_batch",
+        "micelio_fontes_observation_v1",
+        "fontes44_local_v1",
+        "legacy_receipts26_manual",
+        "legacy_receipts26_l4",
+        "colony_postgres_broker_v1",
+        "e26_pilot_credit_v1"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "verdict": {
+            "enum": [
+              "STOP",
+              "UNCERTAIN",
+              "BLOCKED"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "stop_reason": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verdict": {
+            "enum": [
+              "PASS",
+              "OBSERVATION_ONLY"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "stop_reason": {
+            "type": "null"
+          }
+        }
+      }
+    }
+  ]
+}
