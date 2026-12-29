@@ -1,5 +1,7 @@
 """Offline SQLite fixture; no native Windows call or actual LAB directory."""
 import copy,sqlite3,tempfile,unittest
+from contextlib import closing
+from unittest.mock import patch
 from pathlib import Path
 from experimentos.general26.prospective_hold_candidate import custody_probe as m
 
@@ -28,7 +30,7 @@ class FakeStore:
         return ident
 
 def actual_runtime():
-    with sqlite3.connect(":memory:") as db:return m.old._runtime(db)[:3]
+    with closing(sqlite3.connect(":memory:")) as db:return m.old._runtime(db)[:3]
 
 class CustodyProbe(unittest.TestCase):
     def test_record_and_readback_unknown_never_authority(self):
@@ -65,7 +67,7 @@ class CustodyProbe(unittest.TestCase):
                 with self.assertRaises(PermissionError):m._record_once(store,runtime_prefix=actual_runtime())
                 self.assertTrue((Path(d)/m.NAME).exists())
                 with self.assertRaises(PermissionError):m._record_once(store,runtime_prefix=actual_runtime())
-                with sqlite3.connect(Path(d)/m.NAME) as db:
+                with closing(sqlite3.connect(Path(d)/m.NAME)) as db:
                     self.assertEqual(db.execute("SELECT name FROM sqlite_schema").fetchall(),[])
     def test_readback_tamper_and_fileid(self):
         for mode in ("changed_policy","extra_schema","fileid"):
@@ -74,13 +76,54 @@ class CustodyProbe(unittest.TestCase):
                 if mode=="fileid":
                     other=Path(d)/"other";other.write_bytes(p.read_bytes());other.replace(p)
                 else:
-                    with sqlite3.connect(p) as db:
+                    with closing(sqlite3.connect(p)) as db:
                         if mode=="extra_schema":db.execute("CREATE TABLE extra(a)")
                         else:
                             bad=copy.deepcopy(want);bad["live_authorized"]=True
                             db.execute("UPDATE policy SET raw=?",(m.policy.canonical(bad),))
+                        db.commit()
                 with self.assertRaises(PermissionError):m._read(store,store.identity,
                     expected_identity=want["store_identity_sha256"],expected_policy=m.policy.digest(want),runtime_prefix=actual_runtime())
+    def test_commit_return_lost_preserves_one_record_and_no_retry(self):
+        with tempfile.TemporaryDirectory() as d:
+            store=FakeStore(d);runtime=actual_runtime();connect=sqlite3.connect
+            class LostCommit:
+                def __init__(self,db):self.db=db
+                def __getattr__(self,key):return getattr(self.db,key)
+                def commit(self):
+                    self.db.commit()
+                    raise RuntimeError("COMMIT_RETURN_LOST")
+            def open_db(uri,*a,**kw):
+                db=connect(uri,*a,**kw)
+                return LostCommit(db) if uri.endswith("?mode=rw") else db
+            with patch.object(m.sqlite3,"connect",side_effect=open_db):
+                with self.assertRaisesRegex(RuntimeError,"COMMIT_RETURN_LOST"):
+                    m._record_once(store,runtime_prefix=runtime)
+            with closing(connect(Path(d)/m.NAME)) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM policy").fetchone(),(1,))
+            with self.assertRaises(PermissionError):m._record_once(store,runtime_prefix=runtime)
+    def test_postcommit_readback_lost_preserves_and_no_retry(self):
+        with tempfile.TemporaryDirectory() as d:
+            store=FakeStore(d);runtime=actual_runtime()
+            with patch.object(m,"_read",side_effect=RuntimeError("READBACK_LOST")):
+                with self.assertRaisesRegex(RuntimeError,"READBACK_LOST"):
+                    m._record_once(store,runtime_prefix=runtime)
+            with closing(sqlite3.connect(Path(d)/m.NAME)) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM policy").fetchone(),(1,))
+            with self.assertRaises(PermissionError):m._record_once(store,runtime_prefix=runtime)
+    def test_exact_environment_names_no_secrets(self):
+        m._environment_names(m.SAFE_ENV)
+        for k in ("GENERAL_LAB_OWNER_PASSWORD","GENERAL_LAB_PGHOST","NEON_API_KEY",
+                  "DEEPSEEK_API_KEY","OPENAI_API_KEY","GITHUB_TOKEN","PGPASSWORD","EXTRA"):
+            with self.subTest(k=k),self.assertRaises(PermissionError):
+                m._environment_names(set(m.SAFE_ENV)|{k})
+        with self.assertRaises(PermissionError):m._environment_names(m.SAFE_ENV-{"PATH"})
+        with self.assertRaises(PermissionError):m._environment_names(list(m.SAFE_ENV)+["Path"])
+    def test_fixture_cannot_emit_native_marker(self):
+        with tempfile.TemporaryDirectory() as d:
+            store=FakeStore(d);want=m._record_once(store,runtime_prefix=actual_runtime())
+            with patch.object(m,"_native_context"),self.assertRaises(PermissionError):
+                m._receipt(store,store.identity,want)
     def test_native_guard_refuses_offline(self):
         if m.sys.platform!="win32":
             with self.assertRaises(PermissionError):m._native_context()
