@@ -59,6 +59,21 @@ def signed_client(stage=lambda _: None):
         require(tls.enforced_policy(safe) == policy, "POLICY_CHANGED")
 
 
+def connected_or_close(conn, host, stage):
+    """Emit CONNECTED only after actual authenticated TLS and idle context checks."""
+    try:
+        require(conn.pgconn.ssl_in_use is True
+                and conn.info.host==host and type(conn.info.port) is int and conn.info.port==5432
+                and conn.info.dbname=="general_lab" and conn.info.user==ROLE,
+                "CONNECTED_CONTEXT_DENIED")
+        _dedicated(conn)
+        stage(Stage.CONNECTED)
+    except BaseException:
+        conn.close()
+        raise
+    return conn
+
+
 def connect_once(stage=lambda _: None):
     """The sole live Windows connection. Neither owner nor reader is accepted."""
     import ctypes
@@ -100,12 +115,7 @@ def connect_once(stage=lambda _: None):
                                password=secret, sslmode="verify-full", sslrootcert="system",
                                channel_binding="require", gssencmode="disable", prepare_threshold=None,
                                connect_timeout=15, autocommit=True, application_name="GENERAL26-P2-once")
-        try:
-            stage(Stage.CONNECTED)
-        except BaseException:
-            conn.close()
-            raise
-        return conn
+        return connected_or_close(conn,host,stage)
 
 
 def reserve(job, key, public, stage=lambda _: None):

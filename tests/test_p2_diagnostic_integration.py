@@ -13,7 +13,7 @@ BASE=ROOT/"experimentos/winbridge01/p2_diag_integration_candidate"
 EXAMPLE=BASE/"general26-p2-handoff-diagnostic-v2-lab.yml.example"
 
 PROBE=r'''
-import sys,io,types,os
+import sys,io,types,os,json,hashlib
 from pathlib import Path
 from unittest.mock import patch,MagicMock
 sys.path[:0]=[sys.argv[1],str(Path(sys.argv[1]).parent),sys.argv[2]]
@@ -36,6 +36,53 @@ for bad in (b"P2_LAB_STOP PRIVATE_SECRET\n",b"P2_LAB_STOP WORKER_READY_RECONCILE
             b"P2_LAB_STOP WORKER_READY_RECONCILE EXIT=0xFFFFFFFF EXIT_KIND=EXITED SQLSTATE=08006 ONCE=ONCE_PERMIT_DENIED WORKER_LAST=WORKER_READY\n",
             b"P2_LAB_STOP WORKER_READY_RECONCILE EXIT=0xFFFFFFFF EXIT_KIND=EXITED SQLSTATE=P0001 ONCE=UNKNOWN WORKER_LAST=SECRET\n"):
     assert d.parse_report(bad) is None
+# Strict canonical success envelope; mutation cannot release a checkpoint.
+public="a"*64
+good={"status":"PRODUCER_INTERRUPTED","checkpoint_sha256":"b"*64,
+      "producer_lease_sha256":"c"*64,"producer_key_sha256":hashlib.sha256(bytes.fromhex(public)).hexdigest(),
+      "producer_public_hex":public,"effects":0,"provider_calls":0}
+def wire(obj):
+    return (json.dumps(obj,sort_keys=True,ensure_ascii=True)+"\n").encode("ascii")
+assert d.parse_success(wire(good),public)==good
+assert d.parse_success(wire(good).replace(b"\n",b"\r\n"),public)==good
+for change in ({"effects":False},{"provider_calls":False},{"effects":0.0},
+               {"provider_calls":"0"},{"status":"PASS"}, {"extra":"SECRET"},
+               {"checkpoint_sha256":"0"*64},{"producer_lease_sha256":"0"*64},
+               {"producer_key_sha256":"d"*64},{"producer_public_hex":"e"*64},
+               {"checkpoint_sha256":42},{"producer_lease_sha256":"A"*64}):
+    assert d.parse_success(wire(dict(good,**change)),public) is None
+for raw in (wire(good)[:-1],b" "+wire(good),wire(good)+b"extra",
+            wire(good).replace(b'"effects": 0',b'"effects": 0, "effects": 0'),
+            wire(good).replace(b': ',b':')):
+    assert d.parse_success(raw,public) is None
+assert d.parse_success(wire(good),"0"*64) is None
+# Mock connection object only. Actual dedicated idle check, no SQL.
+from psycopg.pq import TransactionStatus
+host="fixture.invalid"
+def conn_fixture():
+    con=MagicMock()
+    con.pgconn.ssl_in_use=True
+    con.info.host=host;con.info.port=5432;con.info.user=first.ROLE;con.info.dbname="general_lab"
+    con.autocommit=True;con.info.transaction_status=TransactionStatus.IDLE
+    return con
+seen_connected=[]
+con=conn_fixture()
+assert first.connected_or_close(con,host,seen_connected.append) is con
+assert seen_connected==[d.Stage.CONNECTED]
+con.close.assert_not_called();con.execute.assert_not_called()
+for path,value in (("pgconn.ssl_in_use",False),("pgconn.ssl_in_use",1),
+                   ("info.host","wrong.invalid"),("info.port",5433),("info.port",True),
+                   ("info.dbname","wrong"),("info.user","wrong"),("autocommit",False),
+                   ("info.transaction_status",TransactionStatus.INTRANS)):
+    con=conn_fixture();parent,_,leaf=path.rpartition(".")
+    setattr(getattr(con,parent) if parent else con,leaf,value)
+    seen_connected.clear()
+    try:
+        first.connected_or_close(con,host,seen_connected.append)
+    except PermissionError: pass
+    else: raise AssertionError("invalid connection accepted")
+    assert not seen_connected
+    con.close.assert_called_once();con.execute.assert_not_called()
 # Mock only; no driver, connection or SQL.
 seen=[]
 job={"id":"fixture","request_digest":"a"*64}
@@ -83,6 +130,7 @@ class TestDiagnosticIntegration(unittest.TestCase):
         self.assertIn("github.run_attempt == '1'",text)
         self.assertIn("if-no-files-found: error",text)
         self.assertIn('msg = parse_report(result.stdout)',text)
+        self.assertIn('record = parse_success(result.stdout,env["P2_PRODUCER_PUBLIC"])',text)
         self.assertNotIn('re.fullmatch(rb"P2_LAB_STOP',text)
         self.assertFalse((ROOT/".github/workflows/general26-p2-handoff-diagnostic-v2-lab.yml").exists())
         pins=json.loads(text.split("PINS = ",1)[1].splitlines()[0])

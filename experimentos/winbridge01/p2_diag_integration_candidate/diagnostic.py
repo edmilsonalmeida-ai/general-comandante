@@ -3,6 +3,8 @@ from enum import Enum
 import threading
 import sys
 import re
+import hashlib
+import json
 
 class Stage(str, Enum):
     BOOT = "BOOT"
@@ -210,3 +212,46 @@ def parse_report(raw):
             or worker not in RECONCILE|{"UNKNOWN"}):
         return None
     return text
+
+SUCCESS_FIELDS = frozenset(("status","checkpoint_sha256","producer_lease_sha256",
+                           "producer_key_sha256","producer_public_hex","effects","provider_calls"))
+
+def _unique(pairs):
+    result=dict(pairs)
+    if len(result)!=len(pairs):
+        raise ValueError("DUPLICATE_KEYS")
+    return result
+
+def parse_success(raw, expected_public):
+    """Only the exact canonical one-line producer result may release outputs."""
+    if (type(raw) is not bytes or len(raw)>4096 or type(expected_public) is not str
+            or re.fullmatch("[0-9a-f]{64}",expected_public) is None
+            or expected_public=="0"*64):
+        return None
+    if raw.endswith(b"\r\n"):
+        body=raw[:-2]
+    elif raw.endswith(b"\n"):
+        body=raw[:-1]
+    else:
+        return None
+    try:
+        obj=json.loads(body.decode("ascii"),object_pairs_hook=_unique)
+        if type(obj) is not dict or set(obj)!=SUCCESS_FIELDS:
+            return None
+        if (type(obj["status"]) is not str or obj["status"]!="PRODUCER_INTERRUPTED"
+                or type(obj["effects"]) is not int or obj["effects"]!=0
+                or type(obj["provider_calls"]) is not int or obj["provider_calls"]!=0
+                or type(obj["producer_public_hex"]) is not str
+                or obj["producer_public_hex"]!=expected_public):
+            return None
+        for field in ("checkpoint_sha256","producer_lease_sha256","producer_key_sha256"):
+            value=obj[field]
+            if type(value) is not str or re.fullmatch("[0-9a-f]{64}",value) is None or value=="0"*64:
+                return None
+        if obj["producer_key_sha256"]!=hashlib.sha256(bytes.fromhex(expected_public)).hexdigest():
+            return None
+        if json.dumps(obj,sort_keys=True,ensure_ascii=True,allow_nan=False).encode("ascii")!=body:
+            return None
+        return obj
+    except (TypeError,ValueError,UnicodeError,OverflowError,RecursionError):
+        return None
