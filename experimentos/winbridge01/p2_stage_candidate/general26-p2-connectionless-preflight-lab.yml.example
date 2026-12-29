@@ -1,0 +1,102 @@
+name: GENERAL P2 connectionless subprocess preflight LAB
+on:
+  workflow_dispatch:
+    inputs:
+      producer_public_hex:
+        description: "Public key externally ratified against existing producer enrollment"
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: general26-p2-handoff-real-v2-lab
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner && github.triggering_actor == github.actor
+      && github.run_attempt == '1'
+    environment: lab
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 10
+    steps:
+      - name: Exact isolated producer subprocess without credentials or connection
+        shell: python.exe -I -B -S {0}
+        env:
+          P2_PRODUCER_PUBLIC: ${{ inputs.producer_public_hex }}
+          P2_PREFLIGHT_SCOPE: CONNECTIONLESS_ONLY
+        run: |
+          import hashlib,io,json,os,pathlib,re,ssl,subprocess,tempfile,urllib.request,zipfile
+          PINS = {"core/colony_postgres_broker.py":"fe0c0606b2c21707079825684c7c58557ddd8005392ced4fdcc0ab44dc5e5234","core/colony_registry.py":"be4c54a9fdc9709985d8f2b7a5b846034cd48e866997d3ee0aca9f02c2f5a8a7","core/learning_authority35.py":"52c987569cc2b00ace7dbfe2c297ec778c196c0571bc6f15f121073013d92a0f","core/learning_journal35.py":"76d44eb2cd05c5bb5ce04324e3956c56dc6acebd49ca192636858e79f3f98af1","core/micelio_ledger.py":"38055f9b11a51877d671263a34fec5c8712d087433cb26602d773af5b3e52554","core/p2_windows_acl35.py":"c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f","core/p2_windows_filesystem35.py":"9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25","core/p2_windows_store35.py":"a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4","experimentos/general35/g4_signed_tls_candidate/tls_probe.py":"918c60d323f084e7eed1fe5ccc18adab17dba7e309174c298908e28d08930b0c","experimentos/winbridge01/contract.py":"b3108f5f7c0fc7ef6b701714e5031e828f281d5b74b5fcb503fc2c5ef951eeef","experimentos/winbridge01/handoff_binding_v2.py":"eb8f28b4d99f54d1d4539b4aaac8c71247e0f7e5296a69bb5eeac873da368d32","experimentos/winbridge01/lease_v2_candidate.py":"399336d34c6da53ee041a340f89428addcf0a9cfd74af0dba9de83adc150f7d5","experimentos/winbridge01/p2_handoff_real_v2.py":"38f8fff742f7228b36ea985034420d39c8ebe72735b7d154ccf94f00aaaa1013","experimentos/winbridge01/producer_lease_v2.py":"79971ff8bd4bdd9aa3271319c3ee1c3be4b8420ed2cac9a02b2f5439f4c552f1","experimentos/winbridge01/provision_keys_v2.py":"fd4bdf3e36f1d46c8c661c93fb8163fabfef45fd3876a8baa8c0868e383a0b04","experimentos/winbridge01/receipt_context_v2.py":"9c60076d6b33ace9831bc2f300fbf22f7ebc6b5c570d3461a3e42a73357ebc8b","scripts/general26_handoff_lab.py":"3fb3bd0a2c913b4e8c9cda94d4a9e39d416638a3dc53de02e9578c487c898e38","scripts/general26_p2_producer_key.py":"2a8ae00a30e248fc3f3b0635b6c3d5b7f0243f37bf97b63326861981992cd04c","experimentos/winbridge01/p2_stage_candidate/diagnostic.py":"abf708db8f0a4cfd0bb872a7799e2db7b7306c66fa61792bbb4781be64b6e787","experimentos/winbridge01/p2_stage_candidate/producer_lease_v2.py":"a92c4b979860c461defeebdbae8997cd1cb3ff440f7b520f8012172190b1d5b3","experimentos/winbridge01/p2_stage_candidate/preflight.py":"1833be20d75fde3eb500c5b1b81b4c9f00075b0da7638263796c193b7f8ac82d"}
+          ROOT = "experimentos/winbridge01/p2_stage_candidate/"
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):
+                  raise RuntimeError()
+          def need(ok):
+              if not ok: raise RuntimeError()
+          stage="CONTEXT"
+          try:
+              need(os.getenv("RUNNER_NAME")=="GENERAL-LAB-WINDOWS" and os.getenv("COMPUTERNAME")=="DESKTOP-17H2JDJ")
+              need(os.getenv("RUNNER_OS")=="Windows" and os.getenv("RUNNER_ARCH")=="X64"
+                   and os.getenv("RUNNER_ENVIRONMENT")=="self-hosted" and os.getenv("RUNNER_DEBUG")!="1")
+              need(not any(k.upper().startswith(("PG","GENERAL_LAB_","SSL_CERT_","OPENSSL_","PSYCOPG_"))
+                           or k.upper()=="SSLKEYLOGFILE" for k in os.environ))
+              sha=os.environ["GITHUB_SHA"]
+              need(os.getenv("GITHUB_WORKFLOW_SHA")==sha and re.fullmatch("[a-f0-9]{40}",sha))
+              need(os.getenv("GITHUB_WORKFLOW_REF")=="edmilsonalmeida-ai/general-comandante/.github/workflows/general26-p2-connectionless-preflight-lab.yml@refs/heads/main")
+              need(re.fullmatch("[a-f0-9]{64}",os.getenv("P2_PRODUCER_PUBLIC","")) and os.environ["P2_PRODUCER_PUBLIC"]!="0"*64)
+              local=pathlib.Path(os.environ["LOCALAPPDATA"])/"GENERAL"
+              python=local/"operador-venv/Scripts/python.exe"
+              need(python.is_file() and python.resolve(strict=True)==python)
+              keep={"SYSTEMROOT","WINDIR","SYSTEMDRIVE","USERPROFILE","LOCALAPPDATA","TEMP","TMP",
+                    "USERNAME","COMPUTERNAME","RUNNER_NAME","RUNNER_ENVIRONMENT","RUNNER_OS","RUNNER_ARCH",
+                    "GITHUB_REPOSITORY","GITHUB_REPOSITORY_ID","GITHUB_REF","GITHUB_EVENT_NAME",
+                    "GITHUB_RUN_ATTEMPT","GITHUB_ACTOR","GITHUB_ACTOR_ID","GITHUB_TRIGGERING_ACTOR",
+                    "GITHUB_ACTIONS","GITHUB_RUN_ID","GITHUB_SHA","GITHUB_WORKFLOW_REF","GITHUB_WORKFLOW_SHA",
+                    "P2_PRODUCER_PUBLIC","P2_PREFLIGHT_SCOPE"}
+              env={k:os.environ[k] for k in os.environ if k.upper() in keep}
+              env["PATH"]=str(pathlib.Path(env["SYSTEMROOT"])/"System32")
+              stage="SOURCE"
+              context=ssl.create_default_context()
+              need(context.check_hostname and context.verify_mode==ssl.CERT_REQUIRED and context.keylog_filename is None)
+              context.minimum_version=ssl.TLSVersion.TLSv1_2
+              client=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect(),
+                                               urllib.request.HTTPSHandler(context=context))
+              url="https://codeload.github.com/edmilsonalmeida-ai/general-comandante/zip/"+sha
+              with client.open(url,timeout=40) as response:
+                  need(response.status==200 and response.geturl()==url)
+                  raw=response.read(16777217)
+                  need(len(raw)<=16777216)
+              with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as tmp:
+                  root=pathlib.Path(tmp)
+                  with zipfile.ZipFile(io.BytesIO(raw)) as bundle:
+                      for name,digest in PINS.items():
+                          member="general-comandante-"+sha+"/"+name
+                          need(bundle.namelist().count(member)==1 and bundle.getinfo(member).file_size<131072)
+                          data=bundle.read(member);need(hashlib.sha256(data).hexdigest()==digest)
+                          path=root/name;path.parent.mkdir(parents=True,exist_ok=True)
+                          with path.open("xb") as out: out.write(data)
+                  for pkg in ("core","scripts","experimentos","experimentos/winbridge01",
+                              "experimentos/general35","experimentos/general35/g4_signed_tls_candidate"):
+                      (root/pkg/"__init__.py").touch(exist_ok=False)
+                  stage="SUBPROCESS"
+                  result=subprocess.run([str(python),"-I","-B","-S",str(root/ROOT/"preflight.py"),"parent"],
+                                        cwd=tmp,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE,timeout=300,check=False)
+                  need(not result.stderr and len(result.stdout)<=256)
+                  output=result.stdout.strip()
+                  parent=("CONTEXT","PARENT_POLICY","PARENT_CLIENT_ROOT","PARENT_MANIFEST","PARENT_SIGNATURES",
+                          "PARENT_DLL_FENCE","PARENT_POST_FENCE","PARENT_SPAWN","PARENT_CHILD_TIMEOUT","PARENT_CHILD_UNPROVEN")
+                  child=("CONTEXT","KEY_SCOPE","KEY_READ_SIGN","DRIVER","CA","KEY_FENCE")
+                  allowed={("P2_PREFLIGHT_STOP "+x).encode("ascii") for x in parent}
+                  allowed.update(("P2_PREFLIGHT_STOP CHILD_"+x).encode("ascii") for x in child)
+                  if result.returncode==1 and output in allowed:
+                      print(output.decode("ascii"))
+                      raise SystemExit(1)
+                  need(result.returncode==0 and output==b"P2_PREFLIGHT_MATCH")
+                  print("P2_PREFLIGHT_MATCH key_possession=true signed_driver=true ca_verified=true db_connections=0 reserve_calls=0 effects=0")
+          except Exception:
+              print("P2_PREFLIGHT_LAUNCH_STOP "+stage)
+              raise SystemExit(1) from None
