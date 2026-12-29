@@ -158,6 +158,23 @@ class DirectAuthTests(unittest.TestCase):
                 marker=m.stop_marker("CONNECT_BEGIN","UNKNOWN",expected[0],"MULTILINE","ABSENT",a,expected[1])
                 self.assertNotIn(host,marker);self.assertNotIn(secret,marker)
                 self.assertNotIn(v4,marker);self.assertNotIn(v6,marker)
+        role_limit='FATAL:  too many connections for role "general_lab_p2_once"'
+        global_limit="FATAL:  sorry, too many clients already"
+        reserved="FATAL:  remaining connection slots are reserved for roles with the SUPERUSER attribute"
+        for first,second,expected in (
+            (role_limit,role_limit,"ROLE_CONNECTION_LIMIT"),
+            (global_limit,global_limit,"GLOBAL_CONNECTION_LIMIT"),
+            (reserved,reserved,"GLOBAL_RESERVED_SLOTS"),
+            (role_limit,global_limit,"MIXED"),
+            (role_limit,role_limit.replace("general_lab_p2_once","wrong_role"),"UNKNOWN"),
+            (role_limit,role_limit.replace("FATAL","ERROR"),"UNKNOWN"),
+            (role_limit,role_limit+" unexpected","UNKNOWN"),
+        ):
+            self.assertEqual(m.aggregate_reason(agg([(v4,block(v4,first)),(v6,block(v6,second))]),a,host,secret),(expected,2))
+        self.assertEqual(m.single_limit_reason(block(v4,role_limit),host,secret),"ROLE_CONNECTION_LIMIT")
+        self.assertEqual(m.single_limit_reason(global_limit,host,secret),"GLOBAL_CONNECTION_LIMIT")
+        self.assertEqual(m.single_limit_reason(role_limit.replace("general_lab_p2_once","wrong_role"),host,secret),"UNKNOWN")
+        self.assertEqual(m.single_limit_reason(role_limit+" "+secret,host,secret),"UNKNOWN")
         self.assertEqual(m.dns_reason("failed to resolve host 'fixture.invalid': [Errno -2] Name or service not known",host,secret),"DNS_RESOLUTION")
         self.assertEqual(m.dns_reason("failed to resolve host 'wrong.invalid': [Errno -2] Name or service not known",host,secret),"UNKNOWN")
 
@@ -169,12 +186,15 @@ class DirectAuthTests(unittest.TestCase):
             sqlstate="28P01"
         class UnknownState(PgError):
             sqlstate="SECRET_FAKE_STATE"
+        class FullState(PgError):
+            sqlstate="53300"
         host,secret="fixture.invalid","SYNTHETIC_SECRET"
         cases=[
             (PgError("mixed\nmessage"),"MULTILINE","ABSENT"),
             (PgError("unrecognized one line"),"SINGLE_UNKNOWN","ABSENT"),
             (WithState("timeout expired"),"SINGLE_ALLOWLIST","RECOGNIZED"),
             (UnknownState("unknown"),"SINGLE_UNKNOWN","OTHER"),
+            (FullState("unknown"),"SINGLE_UNKNOWN","RECOGNIZED"),
             (PgError("prefix "+secret+"\nmessage"),"REDACTED","ABSENT"),
             (PgError("x"*2049),"MALFORMED","ABSENT"),
             (PgError("timeout expired\n"),"SINGLE_ALLOWLIST","ABSENT"),
@@ -185,6 +205,8 @@ class DirectAuthTests(unittest.TestCase):
             for exc,expected,expected_state in cases:
                 with self.subTest(expected=expected):
                     state,cat=a.error_fields(exc,host,secret)
+                    state=m.extra_sqlstate(exc,state)
+                    if isinstance(exc,FullState): self.assertEqual(state,"53300")
                     shape,state_shape=m.error_shape(exc,a,host,secret,cat)
                     self.assertEqual((shape,state_shape),(expected,expected_state))
                     marker=m.stop_marker("CONNECT_BEGIN",state,cat,shape,state_shape,a)

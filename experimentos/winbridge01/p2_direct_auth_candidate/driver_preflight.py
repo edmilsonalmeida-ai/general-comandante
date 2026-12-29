@@ -9,7 +9,7 @@ import types
 STAGES=frozenset(("CONTEXT","SOURCE","IMPORT","METADATA","ORIGIN","VERSION",
                   "MAP_SHAPE","MAP_PATH","OWNERSHIP","CA","FORMATTER"))
 BRANCH="lab/p2-multiline-diagnostic-20261229"
-SOURCE_SHA256="bc38ca826144d69256c64546f45b8d7ecec27eab2ebad51de3f83a861bd4ea71"
+SOURCE_SHA256="f4c7b059440cc75c253aad308d2694d8d4a684f882ab8324f70c12e111cd78e7"
 
 def verify_formatter(module,pg,root):
     # Execute real pinned psycopg 3.3.11's formatter with DNS and TCP entry

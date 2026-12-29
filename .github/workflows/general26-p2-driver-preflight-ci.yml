@@ -46,7 +46,7 @@ jobs:
               if source.resolve(strict=True)!=source or not source.is_file():
                   raise RuntimeError()
               raw=source.read_bytes()
-              if hashlib.sha256(raw).hexdigest()!="3cf24be9d42b3adee69c4080e5b0cdcbe2c91d7e7811cd3d311ecd50d91c1ffa":
+              if hashlib.sha256(raw).hexdigest()!="6300f82b96e28b7ede1bfdb1669c8897a10ca07f854ce49ba4c3fa4f706eee3a":
                   raise RuntimeError()
               exec(compile(raw,str(source),"exec"),{"__name__":"__main__","__file__":str(source)})
           except Exception:

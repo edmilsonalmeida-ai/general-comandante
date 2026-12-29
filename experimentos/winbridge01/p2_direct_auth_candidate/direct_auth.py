@@ -129,6 +129,7 @@ def verified_driver(site,mark,observe=lambda stage,value=None:None):
 ERROR_SHAPES=frozenset(("NOT_APPLICABLE","NON_PG","REDACTED","MALFORMED",
                        "MULTILINE","SINGLE_UNKNOWN","SINGLE_ALLOWLIST"))
 STATE_SHAPES=frozenset(("ABSENT","RECOGNIZED","OTHER","UNAVAILABLE"))
+EXTRA_SQLSTATES=frozenset(("53300",))  # ERRCODE_TOO_MANY_CONNECTIONS
 
 def error_shape(exc,auth,host,secret,category):
     # Local shape only. Never emit text, length, addresses or unknown SQLSTATE.
@@ -138,7 +139,7 @@ def error_shape(exc,auth,host,secret,category):
             return "NON_PG","UNAVAILABLE"
         state=getattr(exc,"sqlstate",None)
         state_shape=("ABSENT" if state is None else "RECOGNIZED"
-                     if type(state) is str and state in auth.SQLSTATES-{"UNKNOWN"} else "OTHER")
+                     if type(state) is str and state in (auth.SQLSTATES|EXTRA_SQLSTATES)-{"UNKNOWN"} else "OTHER")
         msg=str(exc)
         if not host or not secret or secret in msg:
             return "REDACTED",state_shape
@@ -166,7 +167,16 @@ OPTION_REASONS={
     "FATAL:  unsupported startup parameter: default_transaction_read_only":"STARTUP_OPTION_REFUSED",
 }
 NEON_OPTION_SUFFIX=". Please use unpooled connection or remove this parameter from the startup package. More details: https://neon.com/docs/connect/connection-errors#unsupported-startup-parameter"
-EXTRA_CATEGORIES=frozenset(TCP_REASONS.values())|{"STARTUP_OPTION_REFUSED","MIXED","DNS_RESOLUTION"}
+# REL_19_0 backend miscinit.c, backend_startup.c and postinit.c.
+# Only exact FATAL wire literals verified; no invented proxy ERROR variants.
+LIMIT_REASONS={
+    'FATAL:  too many connections for role "general_lab_p2_once"':"ROLE_CONNECTION_LIMIT",
+    "FATAL:  sorry, too many clients already":"GLOBAL_CONNECTION_LIMIT",
+    "FATAL:  remaining connection slots are reserved for roles with the SUPERUSER attribute":"GLOBAL_RESERVED_SLOTS",
+    'FATAL:  remaining connection slots are reserved for roles with privileges of the "pg_use_reserved_connections" role':"GLOBAL_RESERVED_SLOTS",
+}
+EXTRA_CATEGORIES=(frozenset(TCP_REASONS.values())|frozenset(LIMIT_REASONS.values())
+                  |{"STARTUP_OPTION_REFUSED","MIXED","DNS_RESOLUTION"})
 
 def safe_reason_text(message,host,secret):
     if (type(message) is not str or len(message)>8192 or not message.isascii()
@@ -196,6 +206,7 @@ def attempt_reason(block,address,auth,host,secret):
     if reason.endswith("\n"+TCP_HINT):
         return TCP_REASONS.get(reason[:-len("\n"+TCP_HINT)],"UNKNOWN")
     if reason in TCP_REASONS: return TCP_REASONS[reason]
+    if reason in LIMIT_REASONS: return LIMIT_REASONS[reason]
     for known,value in OPTION_REASONS.items():
         if reason==known or reason==known+NEON_OPTION_SUFFIX:
             return value
@@ -240,10 +251,34 @@ def dns_reason(message,host,secret):
         return "DNS_RESOLUTION"
     return "UNKNOWN"
 
+def single_limit_reason(message,host,secret):
+    value=safe_reason_text(message,host,secret)
+    if value is None: return "UNKNOWN"
+    if value.endswith("\n"): value=value[:-1]
+    if "\n" in value or "\t" in value: return "UNKNOWN"
+    if value in LIMIT_REASONS: return LIMIT_REASONS[value]
+    prefix=r'(?:connection failed: |connection is bad: )connection to server at "'+re.escape(host)+r'"(?: \(([0-9A-Fa-f:.]+)\))?, port 5432 failed: '
+    match=re.match(prefix,value)
+    if match is None: return "UNKNOWN"
+    if match.group(1) is not None:
+        try: ipaddress.ip_address(match.group(1))
+        except ValueError: return "UNKNOWN"
+    return LIMIT_REASONS.get(value[match.end():],"UNKNOWN")
+
+def extra_sqlstate(exc,state):
+    try:
+        cls=getattr(sys.modules.get("psycopg"),"Error",None)
+        value=getattr(exc,"sqlstate",None)
+        if isinstance(cls,type) and isinstance(exc,cls) and type(value) is str and value in EXTRA_SQLSTATES:
+            return value
+    except BaseException:
+        pass
+    return state
+
 def stop_marker(phase,state,category,shape,state_shape,auth,attempts=None):
     # Exact finite grammar, including for non-connection stages.
     if phase not in PHASES: phase="CONTEXT"
-    if auth is None or state not in auth.SQLSTATES or category not in auth.CATEGORIES|EXTRA_CATEGORIES:
+    if auth is None or state not in auth.SQLSTATES|EXTRA_SQLSTATES or category not in auth.CATEGORIES|EXTRA_CATEGORIES:
         state=category="UNKNOWN"
     if shape not in ERROR_SHAPES: shape="MALFORMED"
     if state_shape not in STATE_SHAPES: state_shape="UNAVAILABLE"
@@ -295,11 +330,13 @@ def run(env):
             state,category=auth.error_fields(exc,host,secret)
             if state not in auth.SQLSTATES or category not in auth.CATEGORIES:
                 state=category="UNKNOWN"
+            state=extra_sqlstate(exc,state)
             shape,state_shape=error_shape(exc,auth,host,secret,category)
             if shape=="MULTILINE":
                 category,attempts=aggregate_reason(str(exc),auth,host,secret)
             elif shape=="SINGLE_UNKNOWN":
                 category=dns_reason(str(exc),host,secret)
+                if category=="UNKNOWN": category=single_limit_reason(str(exc),host,secret)
         return 1,stop_marker(phase,state,category,shape,state_shape,auth,attempts)
     finally:
         host=secret=""
