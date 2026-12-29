@@ -82,7 +82,7 @@ jobs:
                   need(len(z.infolist())<4000)
                   names=["general-comandante-"+sha+"/"+p for p in FILES]
                   need(all(z.namelist().count(n)==1 and 0<z.getinfo(n).file_size<131072
-                           and stat.S_ISREG(z.getinfo(n).external_attr>>16) for n in names))
+                           and not z.getinfo(n).is_dir() and ((z.getinfo(n).external_attr>>16)==0 or stat.S_ISREG(z.getinfo(n).external_attr>>16)) for n in names))
                   sources=[z.read(n) for n in names]
               observed=[hashlib.sha256(b).hexdigest() for b in sources]
               need(observed==FILE_PINS and hashlib.sha256(b"".join(bytes.fromhex(p) for p in observed)).hexdigest()==PACKAGE_PIN)
