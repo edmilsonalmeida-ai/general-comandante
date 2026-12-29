@@ -39,8 +39,15 @@ REASONS={
     "channel binding required, but SSL not in use":"CHANNEL_BINDING",
     "channel binding is required, but client does not support it":"CHANNEL_BINDING",
     "channel binding required but not supported by server's authentication request":"CHANNEL_BINDING",
+    "channel binding is required, but server did not offer an authentication method that supports channel binding":"CHANNEL_BINDING",
+    "channel binding required, but server authenticated client without channel binding":"CHANNEL_BINDING",
+    "server offered SCRAM-SHA-256-PLUS authentication over a non-SSL connection":"CHANNEL_BINDING",
+    'FATAL:  password authentication failed for user "general35_host"':"PASSWORD_AUTH_REFUSED",
+    'FATAL:  role "general35_host" is not permitted to log in':"ROLE_LOGIN_REFUSED",
+    "timeout expired":"TIMEOUT_MESSAGE",
+    "connection timeout expired":"TIMEOUT_MESSAGE",
 }
-CATEGORIES=frozenset(REASONS.values())|{"DNS","UNKNOWN"}
+CATEGORIES=frozenset(REASONS.values())|{"DNS","TIMEOUT_CLASS","UNKNOWN"}
 MATCH="P2_COMPARATOR_MATCH"
 
 class Refusal(Exception):
@@ -60,6 +67,12 @@ def classify_message(message, host, secret):
     line=message[:-2] if message.endswith("\r\n") else message[:-1] if message.endswith("\n") else message
     if "\n" in line or "\r" in line or any(ord(c)<32 for c in line):
         return "UNKNOWN"
+    # psycopg 3.3.11 generators.py wraps a single libpq failure with one
+    # of these two fixed prefixes. No nested/unknown wrapper is accepted.
+    for wrapper in ("connection failed: ","connection is bad: "):
+        if line.startswith(wrapper):
+            line=line[len(wrapper):]
+            break
     dns='could not translate host name "'+host+'" to address: No such host is known.'
     if line==dns:
         return "DNS"
@@ -87,7 +100,11 @@ def error_fields(exc, host, secret):
             return "UNKNOWN","UNKNOWN"
         state=getattr(exc,"sqlstate",None)
         state=state if type(state) is str and state in SQLSTATES else "UNKNOWN"
-        return state,classify_message(str(exc),host,secret)
+        category=classify_message(str(exc),host,secret)
+        timeout=getattr(getattr(module,"errors",None),"ConnectionTimeout",None)
+        if isinstance(timeout,type) and type(exc) is timeout and category=="TIMEOUT_MESSAGE":
+            category="TIMEOUT_CLASS"
+        return state,category
     except BaseException:
         return "UNKNOWN","UNKNOWN"
 

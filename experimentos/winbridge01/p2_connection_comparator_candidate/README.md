@@ -27,8 +27,22 @@ Different locale, wrappers, several errors, unexpected text, secret
 in message, invalid address, or unknown SQLSTATE are not interpreted.
 No exception text, hostname, IP, password or raw details are emitted.
 
-No workflow was created by this candidate. Source manifest reuses all
+Only a manual inactive workflow .example is supplied. No active workflow was created. Source manifest reuses all
 22 reviewed #182 package pins and adds comparator. Only a later
 separately ratified protected manual workflow may stage these pinned
 bytes and pass the two existing LAB secrets to the isolated parent.
 No temp-role password or other secrets. No automatic retry or dispatch.
+
+The actual loaded libpq handle/version and held manifest match #182;
+this comparator does not repeat #159's full DLL census. One application
+connect invocation; psycopg 3.3.11 may internally attempt more than one
+resolved address, as its connection implementation documents. No
+application retry, SQL, key or temporary role use. Typed ConnectionTimeout
+is distinguished only for the exact known timeout message; a mixed or
+unknown message remains UNKNOWN. Exact server auth and login refusals
+for general35_host are message shape indicators, not historical
+attribution. Official sources:
+- https://github.com/postgres/postgres/blob/REL_18_7/src/backend/libpq/auth.c#L253-L258
+- https://github.com/postgres/postgres/blob/REL_18_7/src/backend/utils/init/miscinit.c#L806-L810
+- https://github.com/psycopg/psycopg/blob/3.3.11/psycopg/psycopg/connection.py#L91-L125
+- https://github.com/psycopg/psycopg/blob/3.3.11/psycopg/psycopg/generators.py#L55-L94 (two fixed single-error wrappers only).

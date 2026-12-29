@@ -1,5 +1,6 @@
 """Offline-only comparator tests. No live driver, host, credentials or query."""
 import hashlib
+import textwrap
 import importlib.util
 import json
 from pathlib import Path
@@ -23,6 +24,9 @@ class ComparatorTests(unittest.TestCase):
             self.assertEqual(m.classify_message(reason,HOST,SECRET),category)
             wrapped='connection to server at "'+HOST+'" (192.0.2.1), port 5432 failed: '+reason
             self.assertEqual(m.classify_message(wrapped,HOST,SECRET),category)
+            self.assertEqual(m.classify_message("connection failed: "+wrapped,HOST,SECRET),category)
+            self.assertEqual(m.classify_message("connection is bad: "+wrapped,HOST,SECRET),category)
+            self.assertEqual(m.classify_message("connection failed: connection failed: "+wrapped,HOST,SECRET),"UNKNOWN")
             for bad in (reason+" "+SECRET, "SECRET "+reason, reason+"\n"+reason,
                         reason+" "+next(iter(m.REASONS)),wrapped.replace(HOST,"wrong.invalid"),
                         wrapped.replace("192.0.2.1",SECRET),wrapped.replace("5432","5433")):
@@ -32,16 +36,29 @@ class ComparatorTests(unittest.TestCase):
         self.assertEqual(m.classify_message(msg+SECRET,HOST,SECRET),"UNKNOWN")
         self.assertEqual(m.classify_message("A"*2049,HOST,SECRET),"UNKNOWN")
         self.assertEqual(m.classify_message(SECRET,HOST,SECRET),"UNKNOWN")
+        self.assertEqual(m.classify_message('FATAL:  password authentication failed for user "general35_host"',HOST,SECRET),"PASSWORD_AUTH_REFUSED")
+        self.assertEqual(m.classify_message('FATAL:  role "general35_host" is not permitted to log in',HOST,SECRET),"ROLE_LOGIN_REFUSED")
+        self.assertEqual(m.classify_message('FATAL:  password authentication failed for user "wrong"',HOST,SECRET),"UNKNOWN")
 
     def test_sqlstate_and_output_whitelist(self):
         class DbError(Exception):
             def __init__(self,state,msg):
                 super().__init__(msg);self.sqlstate=state
-        with patch.dict(sys.modules,{"psycopg":types.SimpleNamespace(Error=DbError)}):
+        class Timeout(DbError): pass
+        fake=types.SimpleNamespace(Error=DbError,errors=types.SimpleNamespace(ConnectionTimeout=Timeout))
+        with patch.dict(sys.modules,{"psycopg":fake}):
             self.assertEqual(m.error_fields(DbError("28P01",SECRET),HOST,SECRET),("28P01","UNKNOWN"))
             self.assertEqual(m.error_fields(DbError("SECRET",next(iter(m.REASONS))),HOST,SECRET),
                              ("UNKNOWN",next(iter(m.REASONS.values()))))
             self.assertEqual(m.error_fields(RuntimeError(SECRET),HOST,SECRET),("UNKNOWN","UNKNOWN"))
+            self.assertEqual(m.error_fields(Timeout(None,"connection timeout expired"),HOST,SECRET),("UNKNOWN","TIMEOUT_CLASS"))
+            self.assertEqual(m.error_fields(Timeout(None,"connection timeout expired\n"+SECRET),HOST,SECRET),("UNKNOWN","UNKNOWN"))
+            self.assertEqual(m.error_fields(Timeout(None,SECRET),HOST,SECRET),("UNKNOWN","UNKNOWN"))
+            self.assertEqual(m.error_fields(DbError(None,"timeout expired"),HOST,SECRET),("UNKNOWN","TIMEOUT_MESSAGE"))
+        import psycopg
+        actual=psycopg.errors.ConnectionTimeout("connection timeout expired")
+        self.assertEqual(m.error_fields(actual,HOST,SECRET),("UNKNOWN","TIMEOUT_CLASS"))
+        self.assertEqual(m.error_fields(psycopg.errors.ConnectionTimeout(SECRET),HOST,SECRET),("UNKNOWN","UNKNOWN"))
         self.assertEqual(m.parse_child(0,b"P2_COMPARATOR_MATCH\r\n",b""),m.MATCH)
         msg=m.stop("CONNECT_BEGIN","08006","TLS_EOF")
         self.assertEqual(m.parse_child(1,(msg+"\n").encode(),b""),msg)
@@ -94,6 +111,17 @@ class ComparatorTests(unittest.TestCase):
         self.assertEqual(len(pins),23)
         for name,digest in pins.items():
             self.assertEqual(hashlib.sha256((ROOT/name).read_bytes()).hexdigest(),digest)
+        example=(BASE/"general26-p2-connection-comparator-lab.yml.example").read_text()
+        self.assertEqual(json.loads(example.split("PINS = ",1)[1].splitlines()[0]),pins)
+        self.assertIn("workflow_dispatch:",example)
+        self.assertIn("environment: lab",example)
+        self.assertIn("github.run_attempt == '1'",example)
+        self.assertIn("github.ref == 'refs/heads/main'",example)
+        self.assertNotIn("pull_request:",example)
+        self.assertEqual({line.strip().split("secrets.",1)[1].split(" ",1)[0] for line in example.splitlines() if "secrets." in line}, {"GENERAL_LAB_PGHOST","GENERAL_LAB_HOST_PASSWORD"})
+        for secret in ("GENERAL_LAB_P2_ONCE_PASSWORD","OWNER_PASSWORD","READER_PASSWORD","RECOVERY_PRIVKEY"):
+            self.assertNotIn(secret,example)
+        compile(textwrap.dedent(example.split("        run: |\n",1)[1]),"inactive-comparator-workflow","exec")
         self.assertFalse((ROOT/".github/workflows/general26-p2-connection-comparator-lab.yml").exists())
         proc=subprocess.run([sys.executable,"-I","-B","-S",str(BASE/"comparator.py"),"parent"],
                             env={"SYSTEMROOT":"fixture"},stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
