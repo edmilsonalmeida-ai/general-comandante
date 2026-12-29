@@ -22,7 +22,7 @@ req=auth.req
 def report(marker,obj):
     print(marker+' '+json.dumps(obj,ensure_ascii=True,sort_keys=True,separators=(",",":")),flush=True)
 def date_gate():
-    req(datetime.now(timezone.utc).strftime("%Y-%m-%d")=="2026-12-27","TARIFF_WINDOW_EXPIRED")
+    req(datetime.now(timezone.utc).strftime("%Y-%m-%d")=="2026-12-29","TARIFF_WINDOW_EXPIRED")
 def direct_post(key,body):
     date_gate()
     req(not any(os.environ.get(v) for v in ("SSL_CERT_FILE","SSL_CERT_DIR","SSLKEYLOGFILE")),"TLS_REFUSED")
