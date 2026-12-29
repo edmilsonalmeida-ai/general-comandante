@@ -15,8 +15,9 @@ class Reconcile(unittest.TestCase):
                or (isinstance(n,ast.FunctionDef) and n.name in defs)]
         self.ns=dict(hashlib=hashlib,io=io,json=json,re=re,stat=stat,zipfile=zipfile,pathlib=pathlib)
         exec(compile(ast.Module(body=nodes,type_ignores=[]),"<offline contour>","exec"),self.ns)
-    def test_inactive_single_ro_only(self):
-        self.assertFalse(ACTIVE.exists())
+    def test_exact_active_single_ro_only(self):
+        self.assertTrue(ACTIVE.is_file())
+        self.assertEqual(ACTIVE.read_bytes(),T.read_bytes())
         for forbidden in ("_create_probe_native()","TemporaryDirectory","write_bytes","create_directory(","create_database(","{ secrets."):
             self.assertNotIn(forbidden,self.template)
         source=(ROOT/"experimentos/general26/prospective_hold_candidate/reconcile_ro.py").read_text()
