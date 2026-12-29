@@ -31,7 +31,8 @@ class Pilot2Candidate(unittest.TestCase):
         self.assertNotIn("GENERAL-P2-35-D3-FORRAGEIRAS-PILOT1",(NEW/"journal.py").read_text())
         self.assertIn("BETWEEN 1 AND 120",(ROOT/"sql/general35_send_message.sql").read_text())
         self.assertIn("environment: lab",text);self.assertIn("github.run_attempt == '1'",text)
-        self.assertFalse((ROOT/".github/workflows/general35-g4-forrageiras-pilot-v2-lab.yml").exists())
+        active=ROOT/".github/workflows/general35-g4-forrageiras-pilot-v2-lab.yml"
+        self.assertEqual(active.read_bytes(),(NEW/"workflow.yml").read_bytes())
     @unittest.skipUnless(sys.platform.startswith("linux"),"isolated signed fixture")
     def test_prospective_wire(self):
         env={"PATH":os.environ.get("PATH",""),"LANG":"C.UTF-8"}
