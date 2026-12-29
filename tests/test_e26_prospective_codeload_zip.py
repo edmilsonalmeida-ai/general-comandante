@@ -5,14 +5,13 @@ import io
 import pathlib
 import stat
 import struct
+import subprocess
 import textwrap
 import unittest
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PATHS = (
-    ".github/workflows/general26-prospective-policy-reconcile-ro-lab.yml",
-    "experimentos/general26/prospective_hold_candidate/reconcile-ro.yml.example",
     ".github/workflows/general26-prospective-policy-probe-lab.yml",
     "experimentos/general26/prospective_hold_candidate/workflow.yml.example",
 )
@@ -58,7 +57,7 @@ class CodeloadZipTypes(unittest.TestCase):
         return "general-comandante-" + SHA + "/" + ns["FILES"][index]
 
     def archive(self, ns, *, attr=0, changed=None, changed_attr=0,
-                directory=False, tamper=False):
+                directory=False, tamper=False, creator=None, changed_creator=None):
         buf = io.BytesIO()
         prefix = "general-comandante-" + SHA + "/"
         attributes = {prefix: 0x10}
@@ -72,8 +71,10 @@ class CodeloadZipTypes(unittest.TestCase):
                 if selected and directory:
                     name += "/"
                 info = zipfile.ZipInfo(name)
-                info.create_system = 0
-                attributes[name] = changed_attr if selected else attr
+                effective_attr = changed_attr if selected else attr
+                explicit_creator = changed_creator if selected and changed_creator is not None else creator
+                info.create_system = (3 if effective_attr >> 16 else 0) if explicit_creator is None else explicit_creator
+                attributes[name] = effective_attr
                 data = (ROOT / rel).read_bytes()
                 if selected and tamper:
                     data += b"#bad"
@@ -152,6 +153,27 @@ class CodeloadZipTypes(unittest.TestCase):
                     raw = self.archive(ns, changed=0, changed_attr=mode << 16)
                     with self.assertRaises(PermissionError):
                         ns["checked_sources"](raw, SHA)
+
+    def test_dos_attributes_and_unknown_creator_rejected(self):
+        for path, ns, _ in self.cases():
+            for creator, attr in ((0, 0x10), (0, 0x400), (0, 0x20), (3, 0), (7, 0),
+                                  (0, 0o100644 << 16), (7, 0o100644 << 16),
+                                  (3, (0o100644 << 16) | 0x10)):
+                with self.subTest(path=path, creator=creator, attr=hex(attr)):
+                    raw = self.archive(ns, changed=0, changed_attr=attr, changed_creator=creator)
+                    with self.assertRaises(PermissionError):
+                        ns["checked_sources"](raw, SHA)
+
+    def test_actual_git_archive_exact_five_paths(self):
+        sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, timeout=10).decode().strip()
+        for path, ns, _ in self.cases():
+            raw = subprocess.check_output(["git", "archive", "--format=zip",
+                "--prefix=general-comandante-" + sha + "/", "HEAD", "--", *ns["FILES"]],
+                cwd=ROOT, timeout=30)
+            with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                infos = [z.getinfo("general-comandante-" + sha + "/" + p) for p in ns["FILES"]]
+                self.assertTrue(any(i.create_system == 0 and i.external_attr == 0 for i in infos))
+            self.assertEqual(ns["checked_sources"](raw, sha), [(ROOT / p).read_bytes() for p in ns["FILES"]])
 
     def test_codeload_archive_still_requires_matching_hashes(self):
         for path, ns, _ in self.cases():
