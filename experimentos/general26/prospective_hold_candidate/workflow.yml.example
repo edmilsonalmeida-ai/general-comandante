@@ -1,0 +1,112 @@
+# INACTIVE TEMPLATE: do not install or dispatch without exact owner authorization.
+name: GENERAL E26 prospective policy custody probe LAB
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: general35-local-readiness
+  cancel-in-progress: false
+jobs:
+  native_probe:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+      && github.run_attempt == '1'
+    environment: lab
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 5
+    steps:
+      - name: One newly-created local custody record and same-run read-only proof
+        shell: python.exe -I -B -S {0}
+        run: |
+          import hashlib,io,json,os,pathlib,re,socket,ssl,stat,subprocess,sys,tempfile,urllib.request,zipfile
+          FILES=["core/p2_windows_acl35.py","core/p2_windows_filesystem35.py","core/p2_windows_store35.py","experimentos/general26/prospective_hold_candidate/policy.py","experimentos/general26/prospective_hold_candidate/custody_probe.py"]
+          FILE_PINS=["c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f","9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25","a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4","70ebee4b01dd0bbb1e5b7cbf5fb47a69224c08e5dc042eaff64f7d191ae8265d","673a32c6fe67907883d898cc3e2cc7150f2ebb19d3be0cf485cfe4b1a3b06a76"]
+          PACKAGE_PIN='60144d829752ab2aa3726c48eb62f6ae934bc26979202eed570920bf965d682d'
+          SAFE_ENV={"SYSTEMROOT","WINDIR","SYSTEMDRIVE","LOCALAPPDATA","USERPROFILE","TEMP","TMP","USERNAME","COMPUTERNAME","PATH"}
+          EXPECTED={"GITHUB_ACTIONS":"true","GITHUB_EVENT_NAME":"workflow_dispatch","GITHUB_REPOSITORY":"edmilsonalmeida-ai/general-comandante",
+                    "GITHUB_REPOSITORY_ID":"1389293938","GITHUB_ACTOR":"edmilsonalmeida-ai","GITHUB_ACTOR_ID":"334182461",
+                    "GITHUB_TRIGGERING_ACTOR":"edmilsonalmeida-ai","GITHUB_REPOSITORY_OWNER":"edmilsonalmeida-ai",
+                    "GITHUB_REF":"refs/heads/main","GITHUB_RUN_ATTEMPT":"1","RUNNER_NAME":"GENERAL-LAB-WINDOWS",
+                    "RUNNER_OS":"Windows","RUNNER_ENVIRONMENT":"self-hosted"}
+          WORKFLOW_REF="edmilsonalmeida-ai/general-comandante/.github/workflows/general26-prospective-policy-probe-lab.yml@refs/heads/main"
+          def need(ok):
+              if not ok:raise PermissionError("PROSPECTIVE_POLICY_PROBE_STOP")
+          def unique(items):
+              out=dict(items);need(len(out)==len(items));return out
+          def canonical(v):return json.dumps(v,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")
+          def validate_marker(raw):
+              need(type(raw) is bytes and 0<len(raw)<=4096)
+              obj=json.loads(raw,object_pairs_hook=unique)
+              need(raw in (canonical(obj)+b"\n",canonical(obj)+b"\r\n"))
+              unknown=hashlib.sha256(canonical(["general26-prospective-policy-custody-probe-v1","UNRESOLVED_INVENTORY_NOT_AUTHORITY"])).hexdigest()
+              fixed={"status":"PROSPECTIVE_POLICY_PROBE_CUSTODY_MATCH_ONLY","inventory_sha256":unknown,
+                     "inventory_unresolved":True,"record_count":1,"bounded_projection_micro":0,"native_probe_custody_verified":True,
+                     "billing_reconciled":False,"credential_binding_proven":False,"financial_authority":False,"live_authorized":False,
+                     "provider_calls":0,"new_spend_micro":0}
+              hashes=("policy_sha256","store_identity_sha256")
+              need(type(obj) is dict and set(obj)==set(fixed)|set(hashes))
+              need(all(type(obj[k]) is type(v) and obj[k]==v for k,v in fixed.items()))
+              need(all(type(obj[k]) is str and re.fullmatch("[a-f0-9]{64}",obj[k]) and obj[k]!="0"*64 for k in hashes))
+              return obj
+          def checked_sources(raw,sha):
+              need(type(raw) is bytes and 0<len(raw)<=8388608 and len(FILES)==len(FILE_PINS)==5 and len(set(FILES))==5)
+              with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                  need(len(z.infolist())<4000)
+                  names=["general-comandante-"+sha+"/"+p for p in FILES]
+                  need(all(z.namelist().count(n)==1 and 0<z.getinfo(n).file_size<131072
+                           and stat.S_ISREG(z.getinfo(n).external_attr>>16) for n in names))
+                  sources=[z.read(n) for n in names]
+              observed=[hashlib.sha256(b).hexdigest() for b in sources]
+              need(observed==FILE_PINS and hashlib.sha256(b"".join(bytes.fromhex(p) for p in observed)).hexdigest()==PACKAGE_PIN)
+              return sources
+          def clean_environment(source):
+              # Read only fixed bootstrap names, never copy other variables.
+              need(all(k in source for k in SAFE_ENV))
+              out={k:source[k] for k in SAFE_ENV if k!="PATH"}
+              out["PATH"]=str(pathlib.Path(out["SYSTEMROOT"])/"System32")
+              need(set(out)==SAFE_ENV and all(type(x) is str and x for x in out.values()))
+              return out
+          class Direct(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a):raise PermissionError("PROSPECTIVE_POLICY_PROBE_REDIRECT")
+          def run():
+              need(sys.platform=="win32" and sys.flags.isolated==1 and sys.flags.dont_write_bytecode==1 and sys.flags.no_site==1)
+              need(socket.gethostname()=="DESKTOP-17H2JDJ" and all(os.environ.get(k)==v for k,v in EXPECTED.items()))
+              need(os.environ.get("RUNNER_DEBUG")!="1")
+              sha=os.environ["GITHUB_SHA"];run_id=os.environ["GITHUB_RUN_ID"]
+              need(re.fullmatch("[a-f0-9]{40}",sha) and re.fullmatch("[1-9][0-9]{0,19}",run_id))
+              need(os.environ.get("GITHUB_WORKFLOW_SHA")==sha and os.environ.get("GITHUB_WORKFLOW_REF")==WORKFLOW_REF)
+              # Reject trust overrides, do not inherit proxies or credential variables.
+              need(not any(k in os.environ for k in ("SSLKEYLOGFILE","SSL_CERT_FILE","SSL_CERT_DIR","REQUESTS_CA_BUNDLE","CURL_CA_BUNDLE")))
+              ctx=ssl.create_default_context();ctx.minimum_version=ssl.TLSVersion.TLSv1_2
+              need(ctx.check_hostname is True and ctx.verify_mode==ssl.CERT_REQUIRED and ctx.keylog_filename is None)
+              url="https://codeload.github.com/edmilsonalmeida-ai/general-comandante/zip/"+sha
+              opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),Direct(),urllib.request.HTTPSHandler(context=ctx))
+              with opener.open(url,timeout=30) as rsp:
+                  need(rsp.status==200 and rsp.geturl()==url)
+                  raw=rsp.read(8388609)
+              sources=checked_sources(raw,sha)
+              exe=pathlib.Path(sys.executable);runner_temp=pathlib.Path(os.environ["RUNNER_TEMP"])
+              need(exe.is_absolute() and exe.resolve(strict=True)==exe and exe.is_file())
+              need(runner_temp.is_absolute() and runner_temp.resolve(strict=True)==runner_temp and runner_temp.is_dir())
+              env=clean_environment(os.environ)
+              # Staging only the five reviewed public sources, no checkout/legacy traversal.
+              with tempfile.TemporaryDirectory(prefix="e26-prospective-policy-",dir=runner_temp) as tmp:
+                  root=pathlib.Path(tmp)
+                  for rel,b in zip(FILES,sources):
+                      out=root/rel;out.parent.mkdir(parents=True,exist_ok=True)
+                      with out.open("xb") as f:f.write(b)
+                  for pkg in ("core","experimentos","experimentos/general26","experimentos/general26/prospective_hold_candidate"):
+                      (root/pkg/"__init__.py").touch(exist_ok=False)
+                  init="import json,sys;sys.path.insert(0,sys.argv[1]);from experimentos.general26.prospective_hold_candidate.custody_probe import _create_probe_native;print(json.dumps(_create_probe_native(),sort_keys=True,separators=(',',':'),ensure_ascii=True,allow_nan=False))"
+                  proc=subprocess.run([str(exe),"-I","-B","-S","-c",init,tmp],cwd=tmp,env=env,timeout=180,
+                                      stdin=subprocess.DEVNULL,capture_output=True,check=False)
+                  need(proc.returncode==0 and not proc.stderr)
+                  marker=validate_marker(proc.stdout)
+              print(json.dumps({**marker,"source_sha":sha,"source_package_sha256":PACKAGE_PIN},sort_keys=True,separators=(",",":")),flush=True)
+          if __name__=="__main__":
+              try:run()
+              except BaseException:
+                  print("PROSPECTIVE_POLICY_PROBE_STOP_RECONCILE_RO",flush=True);sys.exit(1)
