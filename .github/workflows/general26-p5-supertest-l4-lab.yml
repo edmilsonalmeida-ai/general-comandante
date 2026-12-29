@@ -100,8 +100,78 @@ jobs:
               "GITHUB_ACTIONS", "P5_MODE", "P5_SUPERTEST_SCOPE", "P5_OWNER_GATE_SHA256",
               "P5_PRIOR_EXPOSURE_MICRO", "P5_NODE_SHA256", "P5_CODEX_JS_SHA256", "P5_PYTHON_SHA256",
           }
-          BOOTSTRAP = "import base64, hashlib, json, os, re, sys, types\nstop_marker = \"P5_L4_STOP\"\ntry:\n    data = json.loads(sys.stdin.buffer.read())\n    stop_marker = data.get(\"stop_marker\", stop_marker)\n    order = data[\"order\"]\n    main = order[-1]\n    modules = {}\n    for name in order:\n        raw = base64.b64decode(data[\"sources\"][name])\n        if hashlib.sha256(raw).hexdigest() != data[\"pins\"][name]:\n            raise RuntimeError(\"PIN_MISMATCH\")\n        modules[name] = raw\n    sys.path.insert(0, data[\"directory\"])\n    delivered = data.pop(\"delivered\")\n    for name in order:\n        mod_name = \"__main__\" if name == main else name[:-3]\n        module = types.ModuleType(mod_name)\n        module.__file__ = data[\"paths\"][name]\n        sys.modules[mod_name] = module\n        compiled = compile(modules[name], module.__file__, \"exec\")\n        if name == main:\n            # Deliver secrets only now; the program consumes them at its start.\n            os.environ.update(delivered)\n            delivered.clear()\n        exec(compiled, module.__dict__)\nexcept SystemExit:\n    raise\nexcept BaseException as exc:\n    code = exc.args[0] if len(exc.args) == 1 and type(exc.args[0]) is str else \"LAUNCH_STOP\"\n    if type(code) is not str or re.fullmatch(r\"[A-Z0-9_]{3,60}\", code) is None:\n        code = \"LAUNCH_STOP\"\n    print(stop_marker + \" \" + code, flush=True)\n    raise SystemExit(2)\nfinally:\n    for key in (\"GENERAL_LAB_PGHOST\", \"GENERAL_LAB_P5_ONCE_PASSWORD\", \"GENERAL_LAB_P5_DEEPSEEK_API_KEY\"):\n        os.environ.pop(key, None)\n"
+          BOOTSTRAP = "import base64, hashlib, json, os, re, sys, types\nstop_marker = \"P5_L4_STOP\"\nstage = \"INNER_BOOT_ENTER\"\ntry:\n    stage = \"INNER_PIPE_PARSE\"\n    data = json.loads(sys.stdin.buffer.read())\n    stop_marker = data.get(\"stop_marker\", stop_marker)\n    order = data[\"order\"]\n    main = order[-1]\n    modules = {}\n    for name in order:\n        stage = \"INNER_PIN_VERIFY\"\n        raw = base64.b64decode(data[\"sources\"][name])\n        if hashlib.sha256(raw).hexdigest() != data[\"pins\"][name]:\n            raise RuntimeError(\"LAUNCH_PIN_MISMATCH\")\n        modules[name] = raw\n    sys.path.insert(0, data[\"directory\"])\n    delivered = data.pop(\"delivered\")\n    for name in order:\n        mod_name = \"__main__\" if name == main else name[:-3]\n        module = types.ModuleType(mod_name)\n        module.__file__ = data[\"paths\"][name]\n        sys.modules[mod_name] = module\n        stage = \"INNER_MODULE_COMPILE\"\n        compiled = compile(modules[name], module.__file__, \"exec\")\n        if name == main:\n            # Deliver secrets only now; the program consumes them at its start.\n            os.environ.update(delivered)\n            delivered.clear()\n        stage = \"INNER_MODULE_EXEC\"\n        exec(compiled, module.__dict__)\nexcept SystemExit:\n    raise\nexcept BaseException as exc:\n    kinds = (FileNotFoundError, PermissionError, BrokenPipeError, TimeoutError, OSError,\n             KeyError, IndexError, TypeError, UnicodeError, ValueError, AttributeError,\n             NameError, ModuleNotFoundError, ImportError, SyntaxError, AssertionError,\n             MemoryError, RuntimeError, KeyboardInterrupt)\n    kind = \"UNKNOWN\"\n    for cls in kinds:\n        if type(exc) is cls:\n            kind = cls.__name__\n            break\n    if kind == \"UNKNOWN\":\n        for cls in kinds:\n            if isinstance(exc, cls):\n                kind = cls.__name__\n                break\n    code = \"LAUNCH_EXC_\" + kind\n    authority = sys.modules.get(\"p5_authority\")\n    stop_type = getattr(authority, \"Stop\", None)\n    trusted_stop = isinstance(stop_type, type) and type(exc) is stop_type\n    if len(exc.args) == 1 and type(exc.args[0]) is str:\n        if type(exc) is RuntimeError and exc.args[0] == \"LAUNCH_PIN_MISMATCH\":\n            code = \"LAUNCH_PIN_MISMATCH\"\n        elif trusted_stop and re.fullmatch(r\"[A-Z0-9_]{3,60}\", exc.args[0]) is not None:\n            code = exc.args[0]\n    report = code + \" stage=\" + stage + \" exception=\" + kind\n    winerror = getattr(exc, \"winerror\", None) if isinstance(exc, OSError) else None\n    if type(winerror) is int and 0 <= winerror <= 2147483647:\n        report += \" winerror=\" + str(winerror)\n    print(stop_marker + \" \" + report, flush=True)\n    raise SystemExit(2)\nfinally:\n    for key in (\"GENERAL_LAB_PGHOST\", \"GENERAL_LAB_P5_ONCE_PASSWORD\", \"GENERAL_LAB_P5_DEEPSEEK_API_KEY\"):\n        os.environ.pop(key, None)\n"
+          class LaunchRefused(RuntimeError):
+              pass
+
+
+          def required_env(name):
+              value = os.environ.get(name)
+              if not value:
+                  raise LaunchRefused("LAUNCH_ENV_MISSING_" + name)
+              return value
+
+
+          def checked_path(path, missing, noncanonical):
+              if path.is_symlink():
+                  raise LaunchRefused(noncanonical)
+              try:
+                  resolved = path.resolve(strict=True)
+              except FileNotFoundError:
+                  raise LaunchRefused(missing) from None
+              if resolved != path:
+                  raise LaunchRefused(noncanonical)
+              return resolved
+
+
+          EXCEPTION_TYPES = (
+              (FileNotFoundError, "FileNotFoundError"),
+              (PermissionError, "PermissionError"),
+              (FileExistsError, "FileExistsError"),
+              (IsADirectoryError, "IsADirectoryError"),
+              (NotADirectoryError, "NotADirectoryError"),
+              (BrokenPipeError, "BrokenPipeError"),
+              (TimeoutError, "TimeoutError"),
+              (OSError, "OSError"),
+              (KeyError, "KeyError"),
+              (IndexError, "IndexError"),
+              (TypeError, "TypeError"),
+              (UnicodeError, "UnicodeError"),
+              (ValueError, "ValueError"),
+              (AttributeError, "AttributeError"),
+              (NameError, "NameError"),
+              (ModuleNotFoundError, "ModuleNotFoundError"),
+              (ImportError, "ImportError"),
+              (SyntaxError, "SyntaxError"),
+              (AssertionError, "AssertionError"),
+              (MemoryError, "MemoryError"),
+              (RuntimeError, "RuntimeError"),
+              (KeyboardInterrupt, "KeyboardInterrupt"),
+          )
+
+
+          def failure_report(exc, stage):
+              kind = "UNKNOWN"
+              for cls, name in EXCEPTION_TYPES:
+                  if isinstance(exc, cls):
+                      kind = name
+                      break
+              code = "LAUNCH_EXC_" + kind
+              allowed = ("CONTEXT_REFUSED", "OPENAI_API_KEY_FORBIDDEN", "PREFLIGHT_SECRET_PRESENT",
+                         "ENVIRONMENT_REFUSED", "CODEX_HOME_OVERRIDE_REFUSED")
+              if type(exc) is LaunchRefused:
+                  code = exc.args[0]
+              elif type(exc) is RuntimeError and len(exc.args) == 1 and type(exc.args[0]) is str and exc.args[0] in allowed:
+                  code = exc.args[0]
+              report = code + " stage=" + stage + " exception=" + kind
+              winerror = getattr(exc, "winerror", None) if isinstance(exc, OSError) else None
+              if type(winerror) is int and 0 <= winerror <= 2147483647:
+                  report += " winerror=" + str(winerror)
+              return report
+
+
           payload = None
+          stage = "OUTER_CONTEXT"
           try:
               if os.getenv("RUNNER_NAME") != "GENERAL-LAB-WINDOWS" or os.getenv("RUNNER_OS") != "Windows" or os.getenv("RUNNER_ARCH") != "X64" or os.getenv("RUNNER_ENVIRONMENT") != "self-hosted" or os.getenv("RUNNER_DEBUG") == "1":
                   raise RuntimeError("CONTEXT_REFUSED")
@@ -112,36 +182,58 @@ jobs:
                   upper = key.upper()
                   if upper.startswith(("SSL_CERT_", "OPENSSL_", "PG", "PSYCOPG_")) or upper in ("SSLKEYLOGFILE", "NODE_OPTIONS"):
                       raise RuntimeError("ENVIRONMENT_REFUSED")
-              profile = os.environ.get("USERPROFILE", "")
-              if not profile:
-                  raise RuntimeError("CONTEXT_REFUSED")
+              profile = required_env("USERPROFILE")
               if os.environ.get("CODEX_HOME") and pathlib.Path(os.environ["CODEX_HOME"]) != pathlib.Path(profile) / ".codex":
                   raise RuntimeError("CODEX_HOME_OVERRIDE_REFUSED")
-              root = pathlib.Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
+              root = pathlib.Path(required_env("GITHUB_WORKSPACE"))
+              stage = "OUTER_WORKSPACE"
+              try:
+                  root = root.resolve(strict=True)
+              except FileNotFoundError:
+                  raise LaunchRefused("LAUNCH_WORKSPACE_MISSING") from None
+              if not root.is_dir():
+                  raise LaunchRefused("LAUNCH_WORKSPACE_MISSING")
               sources, paths = {}, {}
+              directory = root.joinpath(*D.rstrip("/").split("/"))
               for name, expected_sha in PINS.items():
-                  source = root / (D + name)
-                  if source.resolve(strict=True) != source or not source.is_file() or source.is_symlink():
-                      raise RuntimeError("LAUNCH_REFUSED")
+                  stage = "OUTER_WORKTREE_READ"
+                  source = directory / name
+                  checked_path(source, "LAUNCH_SOURCE_MISSING", "LAUNCH_PATH_NONCANONICAL")
+                  if not source.is_file():
+                      raise LaunchRefused("LAUNCH_SOURCE_NOT_FILE")
                   raw = source.read_bytes()
+                  stage = "OUTER_PIN_VERIFY"
+                  # Git for Windows may check out CRLF. Restore LF only when the result is
+                  # exactly the pinned source; the child still receives and verifies those bytes.
+                  if hashlib.sha256(raw).hexdigest() != expected_sha and b"\r\n" in raw:
+                      restored = raw.replace(b"\r\n", b"\n")
+                      if hashlib.sha256(restored).hexdigest() == expected_sha:
+                          raw = restored
                   if not (0 < len(raw) <= 131072) or hashlib.sha256(raw).hexdigest() != expected_sha:
-                      raise RuntimeError("PIN_MISMATCH")
+                      raise LaunchRefused("LAUNCH_PIN_MISMATCH")
                   sources[name] = base64.b64encode(raw).decode("ascii")
                   paths[name] = str(source)
-              py = pathlib.Path(os.environ["LOCALAPPDATA"]) / "GENERAL" / "operador-venv" / "Scripts" / "python.exe"
-              if not py.is_file() or py.resolve(strict=True) != py:
-                  raise RuntimeError("LAUNCH_REFUSED")
+              stage = "OUTER_FIXED_PYTHON"
+              py = pathlib.Path(required_env("LOCALAPPDATA")) / "GENERAL" / "operador-venv" / "Scripts" / "python.exe"
+              checked_path(py, "LAUNCH_VENV_MISSING", "LAUNCH_VENV_NONCANONICAL")
+              if not py.is_file():
+                  raise LaunchRefused("LAUNCH_VENV_MISSING")
+              stage = "OUTER_CLEAN_ENV"
               child_env = {key.upper(): value for key, value in os.environ.items() if key.upper() in ALLOWED}
               system = child_env.get("SYSTEMROOT", "")
               if not system:
-                  raise RuntimeError("CONTEXT_REFUSED")
+                  raise LaunchRefused("LAUNCH_ENV_MISSING_SYSTEMROOT")
               child_env["PATH"] = str(pathlib.Path(system) / "System32")
+              runner_temp = required_env("RUNNER_TEMP")
+              if not pathlib.Path(runner_temp).is_dir():
+                  raise LaunchRefused("LAUNCH_RUNNER_TEMP_MISSING")
+              stage = "OUTER_PIPE_ENCODE"
               payload = json.dumps({
                   "order": list(ORDER),
                   "pins": PINS,
                   "sources": sources,
                   "paths": paths,
-                  "directory": str(root / D.rstrip("/")),
+                  "directory": str(directory),
                   "delivered": {key: os.environ[key] for key in SECRETS if key in os.environ},
                   "stop_marker": "P5_L4_STOP",
               }).encode("ascii")
@@ -149,19 +241,25 @@ jobs:
                   os.environ.pop(key, None)
               # Always enter the fixed venv interpreter. Execute only the verified bytes;
               # secrets travel over the private pipe and are consumed by the child program.
+              stage = "OUTER_CHILD_START"
               result = subprocess.run(
                   [str(py), "-I", "-B", "-S", "-c", BOOTSTRAP],
                   input=payload,
                   env=child_env,
-                  cwd=os.environ["RUNNER_TEMP"],
+                  cwd=runner_temp,
                   check=False,
               )
               payload = None
+              if result.returncode not in (0, 2):
+                  print("P5_L4_STOP LAUNCH_CHILD_EXIT stage=OUTER_CHILD_EXIT exit=" + str(int(result.returncode)), flush=True)
           except SystemExit:
               raise
-          except Exception as exc:
-              code = exc.args[0] if len(exc.args) == 1 and type(exc.args[0]) is str and re.fullmatch(r"[A-Z0-9_]{3,60}", exc.args[0]) else "LAUNCH_STOP"
-              print("P5_L4_STOP " + code, flush=True)
+          except BaseException as exc:
+              try:
+                  report = failure_report(exc, stage)
+              except BaseException:
+                  report = "LAUNCH_EXC_UNKNOWN"
+              print("P5_L4_STOP " + report, flush=True)
               raise SystemExit(2) from None
           finally:
               payload = None
@@ -223,8 +321,78 @@ jobs:
               "GITHUB_ACTIONS", "P5_MODE", "P5_SUPERTEST_SCOPE", "P5_OWNER_GATE_SHA256",
               "P5_PRIOR_EXPOSURE_MICRO", "P5_NODE_SHA256", "P5_CODEX_JS_SHA256", "P5_PYTHON_SHA256",
           }
-          BOOTSTRAP = "import base64, hashlib, json, os, re, sys, types\nstop_marker = \"P5_L4_STOP\"\ntry:\n    data = json.loads(sys.stdin.buffer.read())\n    stop_marker = data.get(\"stop_marker\", stop_marker)\n    order = data[\"order\"]\n    main = order[-1]\n    modules = {}\n    for name in order:\n        raw = base64.b64decode(data[\"sources\"][name])\n        if hashlib.sha256(raw).hexdigest() != data[\"pins\"][name]:\n            raise RuntimeError(\"PIN_MISMATCH\")\n        modules[name] = raw\n    sys.path.insert(0, data[\"directory\"])\n    delivered = data.pop(\"delivered\")\n    for name in order:\n        mod_name = \"__main__\" if name == main else name[:-3]\n        module = types.ModuleType(mod_name)\n        module.__file__ = data[\"paths\"][name]\n        sys.modules[mod_name] = module\n        compiled = compile(modules[name], module.__file__, \"exec\")\n        if name == main:\n            # Deliver secrets only now; the program consumes them at its start.\n            os.environ.update(delivered)\n            delivered.clear()\n        exec(compiled, module.__dict__)\nexcept SystemExit:\n    raise\nexcept BaseException as exc:\n    code = exc.args[0] if len(exc.args) == 1 and type(exc.args[0]) is str else \"LAUNCH_STOP\"\n    if type(code) is not str or re.fullmatch(r\"[A-Z0-9_]{3,60}\", code) is None:\n        code = \"LAUNCH_STOP\"\n    print(stop_marker + \" \" + code, flush=True)\n    raise SystemExit(2)\nfinally:\n    for key in (\"GENERAL_LAB_PGHOST\", \"GENERAL_LAB_P5_ONCE_PASSWORD\", \"GENERAL_LAB_P5_DEEPSEEK_API_KEY\"):\n        os.environ.pop(key, None)\n"
+          BOOTSTRAP = "import base64, hashlib, json, os, re, sys, types\nstop_marker = \"CODEX_PREFLIGHT_STOP\"\nstage = \"INNER_BOOT_ENTER\"\ntry:\n    stage = \"INNER_PIPE_PARSE\"\n    data = json.loads(sys.stdin.buffer.read())\n    stop_marker = data.get(\"stop_marker\", stop_marker)\n    order = data[\"order\"]\n    main = order[-1]\n    modules = {}\n    for name in order:\n        stage = \"INNER_PIN_VERIFY\"\n        raw = base64.b64decode(data[\"sources\"][name])\n        if hashlib.sha256(raw).hexdigest() != data[\"pins\"][name]:\n            raise RuntimeError(\"LAUNCH_PIN_MISMATCH\")\n        modules[name] = raw\n    sys.path.insert(0, data[\"directory\"])\n    delivered = data.pop(\"delivered\")\n    for name in order:\n        mod_name = \"__main__\" if name == main else name[:-3]\n        module = types.ModuleType(mod_name)\n        module.__file__ = data[\"paths\"][name]\n        sys.modules[mod_name] = module\n        stage = \"INNER_MODULE_COMPILE\"\n        compiled = compile(modules[name], module.__file__, \"exec\")\n        if name == main:\n            # Deliver secrets only now; the program consumes them at its start.\n            os.environ.update(delivered)\n            delivered.clear()\n        stage = \"INNER_MODULE_EXEC\"\n        exec(compiled, module.__dict__)\nexcept SystemExit:\n    raise\nexcept BaseException as exc:\n    kinds = (FileNotFoundError, PermissionError, BrokenPipeError, TimeoutError, OSError,\n             KeyError, IndexError, TypeError, UnicodeError, ValueError, AttributeError,\n             NameError, ModuleNotFoundError, ImportError, SyntaxError, AssertionError,\n             MemoryError, RuntimeError, KeyboardInterrupt)\n    kind = \"UNKNOWN\"\n    for cls in kinds:\n        if type(exc) is cls:\n            kind = cls.__name__\n            break\n    if kind == \"UNKNOWN\":\n        for cls in kinds:\n            if isinstance(exc, cls):\n                kind = cls.__name__\n                break\n    code = \"LAUNCH_EXC_\" + kind\n    authority = sys.modules.get(\"p5_authority\")\n    stop_type = getattr(authority, \"Stop\", None)\n    trusted_stop = isinstance(stop_type, type) and type(exc) is stop_type\n    if len(exc.args) == 1 and type(exc.args[0]) is str:\n        if type(exc) is RuntimeError and exc.args[0] == \"LAUNCH_PIN_MISMATCH\":\n            code = \"LAUNCH_PIN_MISMATCH\"\n        elif trusted_stop and re.fullmatch(r\"[A-Z0-9_]{3,60}\", exc.args[0]) is not None:\n            code = exc.args[0]\n    report = code + \" stage=\" + stage + \" exception=\" + kind\n    winerror = getattr(exc, \"winerror\", None) if isinstance(exc, OSError) else None\n    if type(winerror) is int and 0 <= winerror <= 2147483647:\n        report += \" winerror=\" + str(winerror)\n    print(stop_marker + \" \" + report, flush=True)\n    raise SystemExit(2)\nfinally:\n    for key in (\"GENERAL_LAB_PGHOST\", \"GENERAL_LAB_P5_ONCE_PASSWORD\", \"GENERAL_LAB_P5_DEEPSEEK_API_KEY\"):\n        os.environ.pop(key, None)\n"
+          class LaunchRefused(RuntimeError):
+              pass
+
+
+          def required_env(name):
+              value = os.environ.get(name)
+              if not value:
+                  raise LaunchRefused("LAUNCH_ENV_MISSING_" + name)
+              return value
+
+
+          def checked_path(path, missing, noncanonical):
+              if path.is_symlink():
+                  raise LaunchRefused(noncanonical)
+              try:
+                  resolved = path.resolve(strict=True)
+              except FileNotFoundError:
+                  raise LaunchRefused(missing) from None
+              if resolved != path:
+                  raise LaunchRefused(noncanonical)
+              return resolved
+
+
+          EXCEPTION_TYPES = (
+              (FileNotFoundError, "FileNotFoundError"),
+              (PermissionError, "PermissionError"),
+              (FileExistsError, "FileExistsError"),
+              (IsADirectoryError, "IsADirectoryError"),
+              (NotADirectoryError, "NotADirectoryError"),
+              (BrokenPipeError, "BrokenPipeError"),
+              (TimeoutError, "TimeoutError"),
+              (OSError, "OSError"),
+              (KeyError, "KeyError"),
+              (IndexError, "IndexError"),
+              (TypeError, "TypeError"),
+              (UnicodeError, "UnicodeError"),
+              (ValueError, "ValueError"),
+              (AttributeError, "AttributeError"),
+              (NameError, "NameError"),
+              (ModuleNotFoundError, "ModuleNotFoundError"),
+              (ImportError, "ImportError"),
+              (SyntaxError, "SyntaxError"),
+              (AssertionError, "AssertionError"),
+              (MemoryError, "MemoryError"),
+              (RuntimeError, "RuntimeError"),
+              (KeyboardInterrupt, "KeyboardInterrupt"),
+          )
+
+
+          def failure_report(exc, stage):
+              kind = "UNKNOWN"
+              for cls, name in EXCEPTION_TYPES:
+                  if isinstance(exc, cls):
+                      kind = name
+                      break
+              code = "LAUNCH_EXC_" + kind
+              allowed = ("CONTEXT_REFUSED", "OPENAI_API_KEY_FORBIDDEN", "PREFLIGHT_SECRET_PRESENT",
+                         "ENVIRONMENT_REFUSED", "CODEX_HOME_OVERRIDE_REFUSED")
+              if type(exc) is LaunchRefused:
+                  code = exc.args[0]
+              elif type(exc) is RuntimeError and len(exc.args) == 1 and type(exc.args[0]) is str and exc.args[0] in allowed:
+                  code = exc.args[0]
+              report = code + " stage=" + stage + " exception=" + kind
+              winerror = getattr(exc, "winerror", None) if isinstance(exc, OSError) else None
+              if type(winerror) is int and 0 <= winerror <= 2147483647:
+                  report += " winerror=" + str(winerror)
+              return report
+
+
           payload = None
+          stage = "OUTER_CONTEXT"
           try:
               if os.getenv("RUNNER_NAME") != "GENERAL-LAB-WINDOWS" or os.getenv("RUNNER_OS") != "Windows" or os.getenv("RUNNER_ARCH") != "X64" or os.getenv("RUNNER_ENVIRONMENT") != "self-hosted" or os.getenv("RUNNER_DEBUG") == "1":
                   raise RuntimeError("CONTEXT_REFUSED")
@@ -236,36 +404,58 @@ jobs:
                   upper = key.upper()
                   if upper.startswith(("SSL_CERT_", "OPENSSL_", "PG", "PSYCOPG_")) or upper in ("SSLKEYLOGFILE", "NODE_OPTIONS"):
                       raise RuntimeError("ENVIRONMENT_REFUSED")
-              profile = os.environ.get("USERPROFILE", "")
-              if not profile:
-                  raise RuntimeError("CONTEXT_REFUSED")
+              profile = required_env("USERPROFILE")
               if os.environ.get("CODEX_HOME") and pathlib.Path(os.environ["CODEX_HOME"]) != pathlib.Path(profile) / ".codex":
                   raise RuntimeError("CODEX_HOME_OVERRIDE_REFUSED")
-              root = pathlib.Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
+              root = pathlib.Path(required_env("GITHUB_WORKSPACE"))
+              stage = "OUTER_WORKSPACE"
+              try:
+                  root = root.resolve(strict=True)
+              except FileNotFoundError:
+                  raise LaunchRefused("LAUNCH_WORKSPACE_MISSING") from None
+              if not root.is_dir():
+                  raise LaunchRefused("LAUNCH_WORKSPACE_MISSING")
               sources, paths = {}, {}
+              directory = root.joinpath(*D.rstrip("/").split("/"))
               for name, expected_sha in PINS.items():
-                  source = root / (D + name)
-                  if source.resolve(strict=True) != source or not source.is_file() or source.is_symlink():
-                      raise RuntimeError("LAUNCH_REFUSED")
+                  stage = "OUTER_WORKTREE_READ"
+                  source = directory / name
+                  checked_path(source, "LAUNCH_SOURCE_MISSING", "LAUNCH_PATH_NONCANONICAL")
+                  if not source.is_file():
+                      raise LaunchRefused("LAUNCH_SOURCE_NOT_FILE")
                   raw = source.read_bytes()
+                  stage = "OUTER_PIN_VERIFY"
+                  # Git for Windows may check out CRLF. Restore LF only when the result is
+                  # exactly the pinned source; the child still receives and verifies those bytes.
+                  if hashlib.sha256(raw).hexdigest() != expected_sha and b"\r\n" in raw:
+                      restored = raw.replace(b"\r\n", b"\n")
+                      if hashlib.sha256(restored).hexdigest() == expected_sha:
+                          raw = restored
                   if not (0 < len(raw) <= 131072) or hashlib.sha256(raw).hexdigest() != expected_sha:
-                      raise RuntimeError("PIN_MISMATCH")
+                      raise LaunchRefused("LAUNCH_PIN_MISMATCH")
                   sources[name] = base64.b64encode(raw).decode("ascii")
                   paths[name] = str(source)
-              py = pathlib.Path(os.environ["LOCALAPPDATA"]) / "GENERAL" / "operador-venv" / "Scripts" / "python.exe"
-              if not py.is_file() or py.resolve(strict=True) != py:
-                  raise RuntimeError("LAUNCH_REFUSED")
+              stage = "OUTER_FIXED_PYTHON"
+              py = pathlib.Path(required_env("LOCALAPPDATA")) / "GENERAL" / "operador-venv" / "Scripts" / "python.exe"
+              checked_path(py, "LAUNCH_VENV_MISSING", "LAUNCH_VENV_NONCANONICAL")
+              if not py.is_file():
+                  raise LaunchRefused("LAUNCH_VENV_MISSING")
+              stage = "OUTER_CLEAN_ENV"
               child_env = {key.upper(): value for key, value in os.environ.items() if key.upper() in ALLOWED}
               system = child_env.get("SYSTEMROOT", "")
               if not system:
-                  raise RuntimeError("CONTEXT_REFUSED")
+                  raise LaunchRefused("LAUNCH_ENV_MISSING_SYSTEMROOT")
               child_env["PATH"] = str(pathlib.Path(system) / "System32")
+              runner_temp = required_env("RUNNER_TEMP")
+              if not pathlib.Path(runner_temp).is_dir():
+                  raise LaunchRefused("LAUNCH_RUNNER_TEMP_MISSING")
+              stage = "OUTER_PIPE_ENCODE"
               payload = json.dumps({
                   "order": list(ORDER),
                   "pins": PINS,
                   "sources": sources,
                   "paths": paths,
-                  "directory": str(root / D.rstrip("/")),
+                  "directory": str(directory),
                   "delivered": {},
                   "stop_marker": "CODEX_PREFLIGHT_STOP",
               }).encode("ascii")
@@ -273,19 +463,25 @@ jobs:
                   os.environ.pop(key, None)
               # Always enter the fixed venv interpreter. Execute only the verified bytes;
               # secrets travel over the private pipe and are consumed by the child program.
+              stage = "OUTER_CHILD_START"
               result = subprocess.run(
                   [str(py), "-I", "-B", "-S", "-c", BOOTSTRAP],
                   input=payload,
                   env=child_env,
-                  cwd=os.environ["RUNNER_TEMP"],
+                  cwd=runner_temp,
                   check=False,
               )
               payload = None
+              if result.returncode not in (0, 2):
+                  print("CODEX_PREFLIGHT_STOP LAUNCH_CHILD_EXIT stage=OUTER_CHILD_EXIT exit=" + str(int(result.returncode)), flush=True)
           except SystemExit:
               raise
-          except Exception as exc:
-              code = exc.args[0] if len(exc.args) == 1 and type(exc.args[0]) is str and re.fullmatch(r"[A-Z0-9_]{3,60}", exc.args[0]) else "LAUNCH_STOP"
-              print("CODEX_PREFLIGHT_STOP " + code, flush=True)
+          except BaseException as exc:
+              try:
+                  report = failure_report(exc, stage)
+              except BaseException:
+                  report = "LAUNCH_EXC_UNKNOWN"
+              print("CODEX_PREFLIGHT_STOP " + report, flush=True)
               raise SystemExit(2) from None
           finally:
               payload = None
