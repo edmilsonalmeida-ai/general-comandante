@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       owner_gate_sha256:
-        description: "Deterministic SHA-256 gate bound to main SHA, 16-call plan, hold, exposure, cap and expiry"
+        description: "Deterministic SHA-256 gate bound to main SHA, 21-call plan, hold, exposure, cap and expiry"
         required: true
         type: string
       prior_prospective_exposure_micro:
@@ -47,7 +47,7 @@ jobs:
           printf '%s  %s\n' 'a5a003fa351e0c782fb7c5d37afe47875449851de573a5e1eaf5941628457d25' "$req" | sha256sum --check --status
           mkdir -m 700 "$RUNNER_TEMP/general26-p5-l4-site"
           python -m pip --isolated --disable-pip-version-check install --no-index --no-deps --require-hashes --only-binary=:all: --target "$RUNNER_TEMP/general26-p5-l4-site" -r "$req"
-      - name: Single ratified P5 SUPERTEST L4 run (durable-once 50,000 uUSD reserve + 8 scenarios x 2 providers)
+      - name: Single ratified P5 SUPERTEST L4 run (durable-once 50,000 uUSD reserve + 8 scenarios x 2 providers + 5-turn L4 dialogue)
         shell: python -I -B -S {0}
         env:
           GENERAL_LAB_PGHOST: ${{ secrets.GENERAL_LAB_PGHOST }}
@@ -59,8 +59,8 @@ jobs:
         run: |
           import hashlib,os,pathlib,re,sys,types
           PINS=(
-              ("p5_authority","experimentos/general26/p5_supertest_l4_candidate/p5_authority.py","99aa3164233cd64f2a018db77e4b2ace4e847f9f8b884d0511903bcf9bd4f8ce"),
-              ("p5_runner","experimentos/general26/p5_supertest_l4_candidate/p5_runner.py","e897b5e021f311816367040f957fc0e50514248cbdb1daa3c00ba97f9a70152c"),
+              ("p5_authority","experimentos/general26/p5_supertest_l4_candidate/p5_authority.py","93fa52072a8f77fb3b989edc1579d243cb9abdfd5ea0ed960edc116f9702f826"),
+              ("p5_runner","experimentos/general26/p5_supertest_l4_candidate/p5_runner.py","66bb20eac02c4606a7fd1d9dc7adb86f73c3a903a228fa9faeba789912120d88"),
           )
           try:
               root=pathlib.Path(os.environ["GITHUB_WORKSPACE"])

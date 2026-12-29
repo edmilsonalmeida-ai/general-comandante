@@ -56,6 +56,10 @@ KNOWN_DB_ERRORS = frozenset(
         "P5_ONCE_CAP_DENIED",
         "P5_ONCE_SETTLE_DENIED",
         "P5_ONCE_UNCERTAIN_DENIED",
+        "P5_ONCE_EVIDENCE_DENIED",
+        "P5_ONCE_EVIDENCE_ORDER_DENIED",
+        "P5_ONCE_EVIDENCE_INCOMPLETE",
+        "DURABLE_FENCE_INVALID",
     )
 )
 
@@ -155,6 +159,7 @@ class NeonDurableAuthority:
 
     def __init__(self, psycopg_mod, *, host, password, ca_path):
         self._psycopg = psycopg_mod
+        self._session_fence = None
         try:
             self._conn = psycopg_mod.connect(
                 host=host,
@@ -193,7 +198,7 @@ class NeonDurableAuthority:
         return row[0]
 
     def admit_and_reserve(self, envelope):
-        return self._call_jsonb(
+        res = self._call_jsonb(
             "SELECT general_p5_once.admit_and_reserve(%s,%s,%s,%s,%s,%s)",
             (
                 envelope["permit_id"],
@@ -204,16 +209,48 @@ class NeonDurableAuthority:
                 envelope["plan_sha256"],
             ),
         )
+        # Keep the admission session fence only in memory; never report or persist it.
+        fence = res.pop("session_fence", None) if type(res) is dict else None
+        auth.req(type(fence) is str and auth.HEX64.fullmatch(fence) is not None, "DURABLE_FENCE_INVALID")
+        self._session_fence = fence
+        return res
 
-    def settle_run(self, envelope, actual_micro, provider_calls, receipt_sha256):
+    def record_call_evidence(self, envelope, step_index, evidence_canonical, evidence_sha256):
+        auth.req(self._session_fence is not None, "DURABLE_FENCE_INVALID")
         return self._call_jsonb(
-            "SELECT general_p5_once.settle_run(%s,%s,%s,%s,%s)",
+            "SELECT general_p5_once.record_call_evidence(%s,%s,%s,%s,%s,%s)",
             (
                 envelope["permit_id"],
                 envelope["envelope_sha256"],
-                actual_micro,
+                self._session_fence,
+                step_index,
+                evidence_canonical,
+                evidence_sha256,
+            ),
+        )
+
+    def settle_run(
+        self,
+        envelope,
+        observed_actual_micro,
+        provider_calls,
+        receipt_sha256,
+        evidence_canonical,
+        evidence_sha256,
+    ):
+        # Records observations only (SETTLED_PENDING_AUDIT); reserved_micro stays 50,000.
+        auth.req(self._session_fence is not None, "DURABLE_FENCE_INVALID")
+        return self._call_jsonb(
+            "SELECT general_p5_once.settle_run(%s,%s,%s,%s,%s,%s,%s,%s)",
+            (
+                envelope["permit_id"],
+                envelope["envelope_sha256"],
+                self._session_fence,
+                observed_actual_micro,
                 provider_calls,
                 receipt_sha256,
+                evidence_canonical,
+                evidence_sha256,
             ),
         )
 

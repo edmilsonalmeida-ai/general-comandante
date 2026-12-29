@@ -106,6 +106,7 @@ class FakeDurableP5Authority:
         self.reservation = None
         self.login_enabled = False
         self.allow_mark_uncertain = allow_mark_uncertain
+        self.call_evidence = []
 
     def install_permit(self, envelope):
         self.permit = dict(envelope, consumed=False)
@@ -160,7 +161,35 @@ class FakeDurableP5Authority:
             "aggregate_cap_micro": p["aggregate_cap_micro"],
         }
 
-    def settle_run(self, envelope, actual_micro, provider_calls, receipt_sha256):
+    def record_call_evidence(self, envelope, step_index, evidence_canonical, evidence_sha256):
+        r = self.reservation
+        if (
+            r is None
+            or r["status"] != "RESERVED"
+            or r["permit_id"] != envelope["permit_id"]
+            or r["envelope_sha256"] != envelope["envelope_sha256"]
+            or step_index != len(self.call_evidence)
+            or hashlib.sha256(evidence_canonical.encode("ascii")).hexdigest() != evidence_sha256
+        ):
+            raise auth.Stop("P5_ONCE_EVIDENCE_DENIED")
+        self.call_evidence.append(json.loads(evidence_canonical))
+        return {
+            "status": "RESERVED",
+            "permit_id": r["permit_id"],
+            "reserved_micro": r["reserved_micro"],
+            "step_index": step_index,
+            "evidence_sha256": evidence_sha256,
+        }
+
+    def settle_run(
+        self,
+        envelope,
+        actual_micro,
+        provider_calls,
+        receipt_sha256,
+        evidence_canonical,
+        evidence_sha256,
+    ):
         r = self.reservation
         if (
             r is None
@@ -168,20 +197,25 @@ class FakeDurableP5Authority:
             or r["permit_id"] != envelope["permit_id"]
             or r["envelope_sha256"] != envelope["envelope_sha256"]
             or not (0 <= actual_micro <= r["reserved_micro"])
+            or provider_calls != 21
+            or len(self.call_evidence) != 21
+            or hashlib.sha256(evidence_canonical.encode("ascii")).hexdigest() != evidence_sha256
         ):
             raise auth.Stop("P5_ONCE_SETTLE_DENIED")
-        r["status"] = "SETTLED"
+        # Observations only: reserved_micro is never modified.
+        r["status"] = "SETTLED_PENDING_AUDIT"
         r["actual_micro"] = actual_micro
         r["provider_calls"] = provider_calls
         r["receipt_sha256"] = receipt_sha256
         return {
-            "status": "SETTLED",
+            "status": "SETTLED_PENDING_AUDIT",
             "permit_id": r["permit_id"],
             "reserved_micro": r["reserved_micro"],
-            "actual_micro": actual_micro,
-            "unused_micro": r["reserved_micro"] - actual_micro,
+            "observed_actual_micro": actual_micro,
+            "observed_unused_micro_pending_audit": r["reserved_micro"] - actual_micro,
             "provider_calls": provider_calls,
             "receipt_sha256": receipt_sha256,
+            "evidence_sha256": evidence_sha256,
         }
 
     def mark_uncertain(self, envelope, provider_calls):
@@ -269,19 +303,74 @@ def make_provider_response(provider, case_id, *, answer_override=None, seq=1):
     return json.dumps(resp, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
 
 
+def make_dialogue_response(provider, user, *, seq=1, mutate=None):
+    stage = user["stage"]
+    content_obj = {
+        "stage": stage,
+        "turn_id": user["turn_id"],
+        "addresses": user["addresses"],
+        "prior_output_sha256": user["prior_output_sha256"],
+        "decisoes": dict(auth.DIALOGUE_EXPECTED),
+        "challenge": (
+            {"kind": "evidence", "question": "Qual fato sintetico sustenta a decisao sobre o lote C?"}
+            if stage in auth.CHALLENGE_STAGES
+            else None
+        ),
+        "note": "Turno sintetico deterministico encadeado ao turno anterior pelo digest.",
+    }
+    if mutate is not None:
+        mutate(content_obj)
+    resp = {
+        "id": f"resp-{provider}-{user['turn_id']}-{seq}",
+        "model": auth.TARIFFS[provider]["model"],
+        "choices": [
+            {
+                "finish_reason": "stop",
+                "message": {
+                    "role": "assistant",
+                    "content": json.dumps(content_obj, ensure_ascii=True, separators=(",", ":")),
+                },
+            }
+        ],
+        "usage": {"prompt_tokens": 500, "completion_tokens": 200, "total_tokens": 700},
+    }
+    if provider == "openai":
+        resp["service_tier"] = "default"
+    return json.dumps(resp, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
+
+
+def make_any_response(provider, body, *, seq=1, scenario_override=None, dialogue_mutate=None):
+    """Answer either a scenario request or a dialogue turn request."""
+    doc = json.loads(body.decode("ascii"))
+    user = json.loads(doc["messages"][1]["content"])
+    if "turn_id" in user:
+        return make_dialogue_response(provider, user, seq=seq, mutate=dialogue_mutate), ("dialogue", user["turn_id"])
+    override = scenario_override(provider, user["case_id"]) if scenario_override else None
+    return (
+        make_provider_response(provider, user["case_id"], answer_override=override, seq=seq),
+        ("scenario", user["case_id"]),
+    )
+
+
 class TestP5SupertestL4(unittest.TestCase):
     def test_cost_bound_all_8_scenarios_both_providers(self):
         self.assertEqual(len(auth.CASES), 8)
-        self.assertEqual(len(auth.STEPS), 16)
-        self.assertEqual(auth.reserve_micro_usd("openai"), 700)
-        self.assertEqual(auth.reserve_micro_usd("deepseek"), 1920)
-        self.assertEqual(auth.WORST_CASE_TOTAL_MICRO, 20_960)
+        self.assertEqual(len(auth.STEPS), 21)
+        self.assertEqual(len(auth.SCENARIO_STEPS), 16)
+        self.assertEqual(len(auth.DIALOGUE_STEPS), 5)
+        self.assertEqual(auth.INPUT_TOKEN_CEILING, 9_216)
+        self.assertEqual(auth.reserve_micro_usd("openai"), 1_222)
+        self.assertEqual(auth.reserve_micro_usd("deepseek"), 3_485)
+        self.assertEqual(auth.SCENARIO_WORST_CASE_MICRO, 37_656)
+        self.assertEqual(auth.DIALOGUE_WORST_CASE_MICRO, 10_636)
+        self.assertEqual(auth.WORST_CASE_TOTAL_MICRO, 48_292)
+        self.assertEqual(auth.TOTAL_CALLS, 21)
         self.assertLessEqual(auth.WORST_CASE_TOTAL_MICRO, auth.RUN_CAP_MICRO)
         self.assertEqual(auth.LEGACY_HOLD_MICRO, 210_000)
         self.assertEqual(auth.RUN_CAP_MICRO, 50_000)
         self.assertEqual(auth.AGGREGATE_CAP_MICRO, 2_000_000)
 
-        for idx, (_, case_id, provider) in enumerate(auth.STEPS):
+        for idx, (_, case_id, provider) in enumerate(auth.SCENARIO_STEPS):
             raw = auth.build_scenario_body(case_id, provider)
             doc = json.loads(raw.decode("ascii"))
             self.assertNotIn("tools", doc)
@@ -311,10 +400,9 @@ class TestP5SupertestL4(unittest.TestCase):
         events = []
 
         def fake_post(provider, body):
-            doc = json.loads(body.decode("ascii"))
-            case_id = json.loads(doc["messages"][1]["content"])["case_id"]
-            calls.append((provider, case_id))
-            return make_provider_response(provider, case_id, seq=len(calls))
+            raw, tag = make_any_response(provider, body, seq=len(calls) + 1)
+            calls.append((provider,) + tag)
+            return raw
 
         import tempfile
 
@@ -329,15 +417,19 @@ class TestP5SupertestL4(unittest.TestCase):
             )
             self.assertTrue((Path(tmp) / "p5_supertest_l4_receipt.json").is_file())
 
-        self.assertEqual(len(calls), 16)
-        self.assertEqual(receipt["provider_calls"], 16)
+        self.assertEqual(len(calls), 21)
+        self.assertEqual(receipt["provider_calls"], 21)
+        self.assertEqual(receipt["scenario_calls"], 16)
+        self.assertEqual(len(durable.call_evidence), 21)
+        self.assertEqual(durable.reservation["reserved_micro"], 50_000)
+        self.assertTrue(receipt["dialogue"]["checks"]["dialogue_checks_pass"])
         self.assertEqual(receipt["oracle_summary"]["openai_oracle_pass"], 8)
         self.assertEqual(receipt["oracle_summary"]["deepseek_oracle_pass"], 8)
         self.assertTrue(receipt["legacy_hold_untouched"])
         self.assertTrue(receipt["inventory_unresolved"])
         self.assertFalse(receipt["operational_go"])
         self.assertFalse(receipt["global_l4_declared"])
-        self.assertEqual(durable.reservation["status"], "SETTLED")
+        self.assertEqual(durable.reservation["status"], "SETTLED_PENDING_AUDIT")
         self.assertFalse(durable.login_enabled)
         self.assertEqual(
             receipt["budget"]["actual_total_micro_usd"],
@@ -469,11 +561,16 @@ class TestP5SupertestL4(unittest.TestCase):
         calls = []
 
         def post_with_wrong_r01(provider, body):
-            doc = json.loads(body.decode("ascii"))
-            case_id = json.loads(doc["messages"][1]["content"])["case_id"]
-            calls.append((provider, case_id))
-            override = dict(ORACLE_ANSWERS["R01"], fim_total=99) if (provider == "openai" and case_id == "R01") else None
-            return make_provider_response(provider, case_id, answer_override=override, seq=len(calls))
+            calls.append(provider)
+            raw, tag = make_any_response(
+                provider,
+                body,
+                seq=len(calls),
+                scenario_override=lambda p, c: dict(ORACLE_ANSWERS["R01"], fim_total=99)
+                if (p == "openai" and c == "R01")
+                else None,
+            )
+            return raw
 
         import tempfile
 
@@ -486,7 +583,7 @@ class TestP5SupertestL4(unittest.TestCase):
                 report_fn=lambda m, o: None,
                 receipt_dir=tmp,
             )
-        self.assertEqual(len(calls), 16)
+        self.assertEqual(len(calls), 21)
         self.assertEqual(receipt["oracle_summary"]["openai_oracle_pass"], 7)
         self.assertEqual(receipt["oracle_summary"]["deepseek_oracle_pass"], 8)
         self.assertFalse(receipt["oracle_summary"]["per_provider"]["openai"]["R01"]["oracle_match"])
@@ -524,6 +621,8 @@ class TestP5SupertestL4(unittest.TestCase):
         self.assertIn("general_p5_once.admit_and_reserve", sql)
         self.assertIn("general_p5_once.settle_run", sql)
         self.assertIn("general_p5_once.mark_uncertain", sql)
+        self.assertIn("general_p5_once.record_call_evidence", sql)
+        self.assertIn("general_p5_once.owner_close_after_audit", sql)
         self.assertIn("ALTER ROLE general_lab_p5_once NOLOGIN PASSWORD NULL;", sql)
         self.assertIn("legacy_hold_micro = 210000", sql)
         self.assertIn("reserved_micro = 50000", sql)
@@ -535,3 +634,225 @@ class TestP5SupertestL4(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestP5ReservationAuditAndDialogue(unittest.TestCase):
+    SQL = CANDIDATE / "p5_once_schema.sql"
+
+    def _run(self, durable, post, tmp, run_id="52599900001"):
+        return runner.run(
+            make_env(run_id=run_id),
+            now_fn=lambda: VALID_NOW,
+            post_fn=post,
+            durable_authority=durable,
+            report_fn=lambda m, o: None,
+            receipt_dir=tmp,
+        )
+
+    def test_settle_records_observations_and_never_changes_reserved_micro(self):
+        import tempfile
+
+        durable = FakeDurableP5Authority()
+        durable.install_permit(make_envelope())
+        with tempfile.TemporaryDirectory() as tmp:
+            receipt = self._run(durable, lambda p, b: make_any_response(p, b)[0], tmp)
+        r = durable.reservation
+        self.assertEqual(r["status"], "SETTLED_PENDING_AUDIT")
+        self.assertEqual(r["reserved_micro"], 50_000)
+        self.assertEqual(receipt["durable_settlement"]["reserved_micro_usd"], 50_000)
+        self.assertTrue(receipt["durable_settlement"]["release_requires_owner_audit"])
+        self.assertTrue(receipt["budget"]["reservation_kept_intact_pending_audit"])
+        self.assertEqual(
+            receipt["budget"]["observed_unused_micro_pending_audit"],
+            50_000 - receipt["budget"]["actual_total_micro_usd"],
+        )
+        self.assertNotIn("unused_micro_usd", receipt["durable_settlement"])
+        # Even after the receipt is recorded, a second dispatch stays blocked.
+        durable.login_enabled = True
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(auth.Stop) as ctx:
+                self._run(durable, lambda p, b: make_any_response(p, b)[0], tmp, run_id="52599900002")
+        self.assertEqual(ctx.exception.args[0], "P5_ONCE_ALREADY_RESERVED")
+        self.assertEqual(durable.reservation["reserved_micro"], 50_000)
+
+    def test_crash_after_settle_before_evidence_file_keeps_full_reservation(self):
+        import tempfile
+        from unittest import mock
+
+        durable = FakeDurableP5Authority()
+        durable.install_permit(make_envelope())
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(Path, "write_bytes", side_effect=OSError("simulated crash")):
+                with self.assertRaises(BaseException):
+                    self._run(durable, lambda p, b: make_any_response(p, b)[0], tmp)
+            self.assertFalse((Path(tmp) / "p5_supertest_l4_receipt.json").exists())
+        r = durable.reservation
+        self.assertEqual(r["reserved_micro"], 50_000)
+        self.assertIn(r["status"], ("RESERVED", "SETTLED_PENDING_AUDIT", "UNCERTAIN_FROZEN"))
+        # Evidence survives in the durable store even though the artifact was never written.
+        self.assertEqual(len(durable.call_evidence), 21)
+        durable.login_enabled = True
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(auth.Stop) as ctx:
+                self._run(durable, lambda p, b: make_any_response(p, b)[0], tmp, run_id="52599900003")
+        self.assertEqual(ctx.exception.args[0], "P5_ONCE_ALREADY_RESERVED")
+
+    def test_dialogue_five_turn_ordering_and_context_chaining(self):
+        import tempfile
+
+        durable = FakeDurableP5Authority()
+        durable.install_permit(make_envelope())
+        seen = []
+
+        def post(provider, body):
+            doc = json.loads(body.decode("ascii"))
+            user = json.loads(doc["messages"][1]["content"])
+            if "turn_id" in user:
+                seen.append((provider, user["turn_id"], user["stage"], user["addresses"], user["prior_turn_output"]))
+            return make_any_response(provider, body, seq=len(seen) + 1)[0]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            receipt = self._run(durable, post, tmp)
+        self.assertEqual(
+            [(p, t, s) for p, t, s, _, _ in seen],
+            [
+                ("openai", "T1", "proposta"),
+                ("deepseek", "T2", "questionamento"),
+                ("openai", "T3", "revisao"),
+                ("deepseek", "T4", "contestacao"),
+                ("openai", "T5", "sintese"),
+            ],
+        )
+        self.assertIsNone(seen[0][3])
+        self.assertIsNone(seen[0][4])
+        turns = [t["objective_projection"] for t in receipt["dialogue"]["turns"]]
+        for i in range(1, 5):
+            self.assertEqual(seen[i][3], f"T{i}")
+            # The prior turn output is passed explicitly and matches the recorded projection.
+            self.assertEqual(seen[i][4], turns[i - 1])
+            self.assertEqual(turns[i]["addresses"], f"T{i}")
+            self.assertEqual(
+                turns[i]["prior_output_sha256"],
+                hashlib.sha256(auth.canonical_json(turns[i - 1])).hexdigest(),
+            )
+        checks = receipt["dialogue"]["checks"]
+        self.assertTrue(checks["order_ok"])
+        self.assertTrue(checks["references_previous_turn_ok"])
+        self.assertTrue(checks["contestation_happened"])
+        self.assertFalse(receipt["global_l4_declared"])
+
+    def test_dialogue_broken_chain_or_missing_contestation_stops_and_freezes(self):
+        import tempfile
+
+        for mutate, code in (
+            (lambda c: c.__setitem__("addresses", "T1") if c["turn_id"] == "T4" else None, "DIALOGUE_CHAIN_BROKEN"),
+            (lambda c: c.__setitem__("challenge", None) if c["stage"] == "contestacao" else None, "DIALOGUE_CHALLENGE_MISSING"),
+        ):
+            durable = FakeDurableP5Authority()
+            durable.install_permit(make_envelope())
+            with tempfile.TemporaryDirectory() as tmp:
+                with self.assertRaises(auth.Stop) as ctx:
+                    self._run(
+                        durable,
+                        lambda p, b: make_any_response(p, b, dialogue_mutate=mutate)[0],
+                        tmp,
+                    )
+            self.assertEqual(ctx.exception.args[0], code)
+            self.assertEqual(durable.reservation["status"], "UNCERTAIN_FROZEN")
+            self.assertEqual(durable.reservation["reserved_micro"], 50_000)
+
+    def test_crash_mid_dialogue_keeps_reservation_and_blocks_second_run(self):
+        import tempfile
+
+        durable = FakeDurableP5Authority(allow_mark_uncertain=False)
+        durable.install_permit(make_envelope())
+        calls = []
+
+        def post(provider, body):
+            calls.append(provider)
+            if len(calls) == 19:  # third dialogue turn (contest... revisao)
+                raise KeyboardInterrupt("simulated runner death mid-dialogue")
+            return make_any_response(provider, body, seq=len(calls))[0]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(BaseException):
+                self._run(durable, post, tmp)
+        self.assertEqual(len(calls), 19)
+        self.assertEqual(durable.reservation["status"], "RESERVED")
+        self.assertEqual(durable.reservation["reserved_micro"], 50_000)
+        self.assertEqual(len(durable.call_evidence), 18)
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(auth.Stop) as ctx:
+                self._run(durable, post, tmp, run_id="52599900004")
+        self.assertEqual(ctx.exception.args[0], "DURABLE_DB_AUTH_REFUSED")
+        self.assertEqual(len(calls), 19)
+        self.assertEqual(durable.reservation["reserved_micro"], 50_000)
+
+    def test_usage_divergence_stops_and_conserves_reservation(self):
+        import tempfile
+
+        durable = FakeDurableP5Authority()
+        durable.install_permit(make_envelope())
+
+        def post(provider, body):
+            raw = json.loads(make_any_response(provider, body)[0])
+            raw["usage"] = {"prompt_tokens": 9_500, "completion_tokens": 200, "total_tokens": 9_700}
+            return json.dumps(raw).encode("utf-8")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(auth.Stop) as ctx:
+                self._run(durable, post, tmp)
+        self.assertEqual(ctx.exception.args[0], "USAGE_ABOVE_BOUND")
+        self.assertEqual(durable.reservation["status"], "UNCERTAIN_FROZEN")
+        self.assertEqual(durable.reservation["reserved_micro"], 50_000)
+
+    def test_static_sql_reservation_and_privilege_invariants(self):
+        import re
+
+        sql = self.SQL.read_text(encoding="utf-8")
+        code = "\n".join(line for line in sql.splitlines() if not line.lstrip().startswith("--"))
+        self.assertNotIn("IF NOT EXISTS", code)
+        self.assertNotIn("OR REPLACE", code)
+        funcs = re.findall(
+            r"CREATE FUNCTION general_p5_once\.(\w+)\(.*?\$function\$(.*?)\$function\$;", code, re.S
+        )
+        names = [n for n, _ in funcs]
+        self.assertEqual(
+            sorted(names),
+            sorted(["admit_and_reserve", "record_call_evidence", "settle_run", "mark_uncertain", "owner_close_after_audit"]),
+        )
+        headers = re.findall(r"CREATE FUNCTION general_p5_once\.\w+\(.*?AS \$function\$", code, re.S)
+        self.assertEqual(len(headers), 5)
+        for h in headers:
+            self.assertIn("SECURITY DEFINER", h)
+            self.assertIn("SET search_path = pg_catalog, pg_temp", h)
+        for name, body in funcs:
+            # No function updates reserved_micro.
+            for upd in re.findall(r"UPDATE general_p5_once\.reservation(.*?)WHERE", body, re.S):
+                self.assertNotRegex(upd, r"(^|[\s,])reserved_micro\s*=", name)
+            self.assertNotRegex(body, r"DELETE\s+FROM", name)
+        for sig in (
+            "admit_and_reserve(text, text, text, text, text, text)",
+            "record_call_evidence(text, text, text, integer, text, text)",
+            "settle_run(text, text, text, bigint, integer, text, text, text)",
+            "mark_uncertain(text, text, integer)",
+            "owner_close_after_audit(text, bigint)",
+        ):
+            self.assertRegex(code, r"REVOKE ALL ON FUNCTION general_p5_once\." + re.escape(sig) + r" FROM PUBLIC")
+            self.assertIn(f"ALTER FUNCTION general_p5_once.{sig} OWNER TO general_lab_owner;", code)
+        grants = re.findall(r"GRANT EXECUTE ON FUNCTION general_p5_once\.(\w+)\(.*?\) TO (\w+);", code)
+        self.assertNotIn("owner_close_after_audit", [g[0] for g in grants])
+        self.assertTrue(all(role == "general_lab_p5_once" for _, role in grants))
+        self.assertIn(
+            "REVOKE ALL ON FUNCTION general_p5_once.owner_close_after_audit(text, bigint) FROM PUBLIC, general_lab_p5_once;",
+            code,
+        )
+        self.assertIn("session_user <> 'general_lab_owner'", dict(funcs)["owner_close_after_audit"])
+        self.assertNotIn("'SETTLED'", code)
+        self.assertIn("'SETTLED_PENDING_AUDIT'", code)
+        self.assertNotIn("unused_micro bigint", code)
+        self.assertIn("observed_unused_micro_pending_audit", code)
+        self.assertIn("admission_backend_pid = pg_catalog.pg_backend_pid()", dict(funcs)["settle_run"])
+        self.assertIn("admission_fence_sha256 = pg_catalog.encode", dict(funcs)["settle_run"])
+        self.assertNotIn("pg_stat_activity", code)
+        self.assertIn("ALTER ROLE general_lab_p5_once NOLOGIN PASSWORD NULL;", dict(funcs)["admit_and_reserve"])
