@@ -23,7 +23,8 @@ class ProtectedExample(unittest.TestCase):
         self.assertNotIn("core/d3_pilot_public_get35.py",f)
         self.assertNotIn("scripts/general35_g4_pilot_windows.py",f)
         self.assertIn("environment: lab",self.text);self.assertIn("github.run_attempt == '1'",self.text)
-        self.assertFalse((ROOT/".github/workflows/general35-p3-review-lab.yml").exists())
+        active=ROOT/".github/workflows/general35-p3-review-lab.yml"
+        self.assertEqual(active.read_bytes(),(BASE/"workflow.yml.example").read_bytes())
         approval=ast.parse((BASE/"approval.py").read_text())
         scope=next(n for n in approval.body if isinstance(n,ast.FunctionDef) and n.name=="scope_pin")
         env={"hash_obj":digest};exec(compile(ast.Module(body=[scope],type_ignores=[]),"<scope>","exec"),env)
