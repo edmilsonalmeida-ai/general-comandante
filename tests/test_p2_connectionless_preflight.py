@@ -90,7 +90,8 @@ class TestConnectionless(unittest.TestCase):
         self.assertNotIn("pull_request:",text)
         self.assertIn("environment: lab",text)
         self.assertIn("github.run_attempt == '1'",text)
-        self.assertFalse((ROOT/".github/workflows/general26-p2-connectionless-preflight-lab.yml").exists())
+        self.assertEqual((ROOT/".github/workflows/general26-p2-connectionless-preflight-lab.yml").read_bytes(),
+                         (BASE/"general26-p2-connectionless-preflight-lab.yml.example").read_bytes())
         ast.parse((BASE/"preflight.py").read_text())
         # Verify direct effect entrypoints are absent in the new proof.
         calls={n.func.attr for n in ast.walk(ast.parse((BASE/"preflight.py").read_text()))
