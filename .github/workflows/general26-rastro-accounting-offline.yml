@@ -1,0 +1,31 @@
+name: RASTRO-01 accounting and custody counterexamples
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experimentos/general26/rastro01/**'
+      - '.github/workflows/general26-rastro-accounting-offline.yml'
+permissions:
+  contents: read
+jobs:
+  private-fixtures:
+    if: >-
+      github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.head.ref == 'lab/rastro-accounting-20261228'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante' && github.repository_id == '1389293938'
+      && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Verify offline one-attempt journal, imported evidence and custody boundary
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          python3 -B -m unittest -v experimentos.general26.rastro01.test_rastro01 \
+            experimentos.general26.rastro01.test_evidence26 experimentos.general26.rastro01.test_containment26
+          python3 -B -m experimentos.general26.rastro01.evidence26
