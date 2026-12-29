@@ -1,0 +1,68 @@
+name: GENERAL P2 independent hosted direct authentication LAB
+on:
+  workflow_dispatch:
+    inputs:
+      owner_gate_sha256:
+        description: "Independent expired/unconsumed permit, short LOGIN and one auth-only approval commitment"
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: general26-p2-handoff-real-v2-lab
+  cancel-in-progress: false
+jobs:
+  direct_auth:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner && github.triggering_actor == github.actor
+      && github.run_attempt == '1'
+    environment: lab
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.11'
+      - name: Prepare exact public dependencies before credential injection
+        run: |
+          set -eu
+          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "${RUNNER_DEBUG:-0}" != 1
+          umask 077
+          req="experimentos/winbridge01/p2_direct_auth_candidate/requirements.txt"
+          printf '%s  %s\n' 'a5a003fa351e0c782fb7c5d37afe47875449851de573a5e1eaf5941628457d25' "$req" | sha256sum --check --status
+          mkdir -m 700 "$RUNNER_TEMP/general26-p2-direct-auth-site"
+          python -m pip --isolated --disable-pip-version-check install --no-index --no-deps --require-hashes --only-binary=:all: --target "$RUNNER_TEMP/general26-p2-direct-auth-site" -r "$req"
+      - name: One independently authorized direct TCP authentication call
+        shell: python -I -B -S {0}
+        env:
+          GENERAL_LAB_PGHOST: ${{ secrets.GENERAL_LAB_PGHOST }}
+          GENERAL_LAB_P2_ONCE_PASSWORD: ${{ secrets.GENERAL_LAB_P2_ONCE_PASSWORD }}
+          P2_DIRECT_AUTH_SCOPE: EXPIRED_PERMIT_AUTH_ONLY
+          P2_AUTH_OWNER_GATE_SHA256: ${{ inputs.owner_gate_sha256 }}
+        run: |
+          import hashlib,os,pathlib
+          try:
+              root=pathlib.Path(os.environ["GITHUB_WORKSPACE"])
+              source=root/"experimentos/winbridge01/p2_direct_auth_candidate/direct_auth.py"
+              if source.resolve(strict=True)!=source or not source.is_file():
+                  raise RuntimeError()
+              raw=source.read_bytes()
+              if hashlib.sha256(raw).hexdigest()!="1ef277dbc5610c2af4265482c42e18f1f72e1ecdb59b540d26aab6049bb2ed22":
+                  raise RuntimeError()
+              exec(compile(raw,str(source),"exec"),{"__name__":"__main__","__file__":str(source)})
+          except Exception:
+              print("P2_DIRECT_AUTH_LAUNCH_STOP",flush=True)
+              raise SystemExit(1) from None
+          finally:
+              for key in ("GENERAL_LAB_PGHOST","GENERAL_LAB_P2_ONCE_PASSWORD"):
+                  os.environ.pop(key,None)
