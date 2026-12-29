@@ -16,10 +16,11 @@ import io
 import os
 import subprocess
 import sys
+import types
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 sys.path[:0] = [sys.argv[1], str(Path(sys.argv[1]).parent), sys.argv[2]]
-from diagnostic import Stage, ORDER, emit, classify, PrivatePipe, StageStop, safe_stop, RECONCILE
+from diagnostic import Stage, ORDER, emit, classify, PrivatePipe, StageStop, safe_stop, RECONCILE, database_fields, emit_failure, parse_details, safe_report, WorkerStop, exit_code
 import producer_lease_v2 as first
 assert Path(first.__file__).resolve().parent == Path(sys.argv[1])
 assert classify(b"") == "WORKER_BOOT_UNOBSERVED"
@@ -37,6 +38,36 @@ for code in RECONCILE:
     assert safe_stop(StageStop(code)) == code + "_RECONCILE"
     assert len(safe_stop(StageStop(code))) <= 64
 assert safe_stop(StageStop("PARENT_POLICY")) == "PARENT_POLICY"
+class FakeDatabaseError(Exception):
+    def __init__(self,state,primary):
+        self.sqlstate=state
+        self.diag=types.SimpleNamespace(message_primary=primary)
+with patch.dict(sys.modules,{"psycopg":types.SimpleNamespace(Error=FakeDatabaseError)}):
+    for state,primary,expected in (
+        ("28P01","SECRET_MESSAGE",("28P01","UNKNOWN")),
+        ("08006","SECRET_MESSAGE",("08006","UNKNOWN")),
+        ("P0001","ONCE_PERMIT_DENIED",("P0001","ONCE_PERMIT_DENIED")),
+        ("P0001","ONCE_PIN_DENIED",("P0001","ONCE_PIN_DENIED")),
+        ("P0001","ONCE_SCOPE_DENIED",("P0001","ONCE_SCOPE_DENIED")),
+        ("P0001","ONCE_SCOPE_DENIED SECRET",("P0001","UNKNOWN")),
+        ("ZZ999","SECRET_MESSAGE",("UNKNOWN","UNKNOWN"))):
+        exc=FakeDatabaseError(state,primary)
+        assert database_fields(exc)==expected
+        pipe_bytes=io.BytesIO()
+        for phase in ORDER[:10]:
+            emit(phase,pipe_bytes)
+        emit_failure(exc,pipe_bytes)
+        detail=parse_details(pipe_bytes.getvalue())
+        assert detail==("WORKER_PERMIT_CALL",*expected)
+        report=safe_report(WorkerStop(detail[0],1,"EXITED",detail))
+        assert "SECRET" not in report and "EXIT=1 EXIT_KIND=EXITED" in report
+        assert "SQLSTATE="+expected[0] in report and "ONCE="+expected[1] in report
+    assert database_fields(RuntimeError("SECRET_MESSAGE"))==("UNKNOWN","UNKNOWN")
+assert exit_code(True)=="UNKNOWN" and exit_code(2**32)=="UNKNOWN" and exit_code(-9)=="-9"
+assert parse_details(b"BOOT\nDB:28P01:ONCE_SCOPE_DENIED\n")[0]=="WORKER_PIPE_INVALID"
+assert parse_details(b"BOOT\nDB:SECRET:UNKNOWN\n")[0]=="WORKER_PIPE_INVALID"
+assert parse_details(raw.getvalue()+b"DB:UNKNOWN:UNKNOWN\n")[0]=="WORKER_PIPE_INVALID"
+assert "SECRET" not in safe_report(WorkerStop("SECRET",2**32,"SECRET",("SECRET","SECRET","SECRET")))
 try:
     emit("BOOT",raw)
 except PermissionError:

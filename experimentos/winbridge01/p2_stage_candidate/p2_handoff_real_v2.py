@@ -50,7 +50,7 @@ from handoff_binding_v2 import (
 from lease_v2_candidate import LeaseAuthority, readback_handoff_v2
 from receipt_context_v2 import digest as receipt_digest, sign_receipt
 
-from diagnostic import Stage, StageStop, PrivatePipe, emit, safe_stop
+from diagnostic import Stage, StageStop, WorkerStop, PrivatePipe, emit, emit_failure, safe_report
 import producer_lease_v2 as first
 from producer_lease_v2 import PROD_HOST, PROD_WORKER, REC_HOST, REC_WORKER
 
@@ -158,7 +158,8 @@ def produce_pinned(
 
     ready_file = folder.parent / (folder.name + ".ready")
     h.check(not ready_file.exists() and not ready_file.is_symlink())
-    parent_stage('PARENT_SPAWN')
+    current_phase='PARENT_SPAWN'
+    parent_stage(current_phase)
     proc = subprocess.Popen(
         cmd,
         stdout=subprocess.PIPE,
@@ -167,29 +168,39 @@ def produce_pinned(
         env=env,
     )
     pipe = PrivatePipe(proc.stdout)
+    killed=False
     try:
-        parent_stage('PARENT_WAIT')
+        current_phase='PARENT_WAIT'
+        parent_stage(current_phase)
         deadline = time.monotonic() + 30
         while not ready_file.exists():
             if proc.poll() is not None or time.monotonic() >= deadline:
+                kind='EXITED'
                 if proc.poll() is None:
+                    kind='KILLED_TIMEOUT'
                     proc.kill()
                     proc.wait(timeout=5)
-                raise StageStop(pipe.finish())
+                detail=pipe.details()
+                raise WorkerStop(detail[0],proc.returncode,kind,detail)
             time.sleep(0.1)
-        parent_stage('PARENT_READY_CHECK')
+        current_phase='PARENT_READY_CHECK'
+        parent_stage(current_phase)
         lease_digest = h.get(ready_file, 64).decode("ascii")
         h.check(HEX64_RE.fullmatch(lease_digest))
         obj, stamp = h.verify(folder, "checkpoint")
         h.validate_checkpoint(obj, ctx, boot)
         h.check(obj["key"] == h.sha(expected_pub))
         h.check(proc.poll() is None)
-        parent_stage('PARENT_KILL')
+        current_phase='PARENT_KILL'
+        parent_stage(current_phase)
         proc.kill()
+        killed=True
         h.check(proc.wait(timeout=5) != 0)
-        if pipe.finish() != 'WORKER_READY':
-            raise StageStop('WORKER_READY_UNPROVEN')
-        parent_stage('PARENT_READBACK')
+        detail=pipe.details()
+        if detail != ('WORKER_READY','UNKNOWN','UNKNOWN'):
+            raise WorkerStop('WORKER_READY_UNPROVEN',proc.returncode,'KILLED_AFTER_FAILURE',detail)
+        current_phase='PARENT_READBACK'
+        parent_stage(current_phase)
         h.check(h.get(ready_file, 64).decode("ascii") == lease_digest)
         ready_file.unlink()
         return {
@@ -201,6 +212,15 @@ def produce_pinned(
             "effects": 0,
             "provider_calls": 0,
         }
+    except WorkerStop:
+        raise
+    except Exception:
+        kind='KILLED_AFTER_FAILURE' if killed else 'EXITED'
+        if proc.poll() is None:
+            kind='KILLED_AFTER_FAILURE'
+            proc.kill()
+            proc.wait(timeout=5)
+        raise WorkerStop(current_phase,proc.returncode,kind,pipe.details()) from None
     finally:
         if proc.poll() is None:
             proc.kill()
@@ -453,7 +473,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             run_worker_pinned(args.folder, args.key_file, ctx=ctx, boot=args.boot,
                               stage=lambda s: emit(s, sys.stdout.buffer))
-        except BaseException:
+        except BaseException as exc:
+            emit_failure(exc,sys.stdout.buffer)
             return 1
         return 0
     if args.cmd == "produce":
@@ -549,5 +570,5 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except Exception as exc:
         # Never log server text, DSNs, paths, or a credential-bearing exception.
-        print("P2_LAB_STOP", safe_stop(exc))
+        print("P2_LAB_STOP", safe_report(exc))
         raise SystemExit(1) from None

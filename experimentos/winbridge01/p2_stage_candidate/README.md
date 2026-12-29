@@ -34,3 +34,11 @@ inexistência de efeito. A prova de relocação do pacote é somente local:
 18 pins atuais verificáveis, dois substituídos e um novo pin prospectivo
 (diagnostic.py), pacote de 19 fontes, CLI ainda desativado. Nenhuma mudança
 na extração/ativação do workflow corrente.
+
+O pipe admite opcionalmente uma linha terminal DB somente com SQLSTATE
+permitido e os três rótulos exatos da função reserve (P0001). Nenhum
+texto de servidor é repassado; valores desconhecidos viram UNKNOWN.
+Exit status inteiro limitado −255..255 ou UNKNOWN e natureza do término
+são emitidos junto com RECONCILE. Um código não comprova efeito ou causa
+histórica. A futura integração deve atualizar o parser externo para o
+novo formato fixo, não usar regex livre nem logs de stderr.
