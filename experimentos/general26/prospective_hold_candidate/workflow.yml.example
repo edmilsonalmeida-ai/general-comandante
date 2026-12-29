@@ -57,8 +57,16 @@ jobs:
                   need(len(z.infolist())<4000)
                   names=["general-comandante-"+sha+"/"+p for p in FILES]
                   need(all(z.namelist().count(n)==1 and 0<z.getinfo(n).file_size<131072
-                           and not z.getinfo(n).is_dir() and ((z.getinfo(n).external_attr>>16)==0 or stat.S_ISREG(z.getinfo(n).external_attr>>16)) for n in names))
-                  sources=[z.read(n) for n in names]
+                           and not z.getinfo(n).is_dir() and not z.getinfo(n).flag_bits & 1
+                           and z.getinfo(n).compress_type in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED)
+                           and ((z.getinfo(n).create_system==0 and z.getinfo(n).external_attr==0)
+                                or (z.getinfo(n).create_system==3 and z.getinfo(n).external_attr & 0xffff==0
+                                    and stat.S_ISREG(z.getinfo(n).external_attr>>16))) for n in names))
+                  sources=[]
+                  for n in names:
+                      with z.open(n,"r") as f:data=f.read(131072)
+                      need(len(data)==z.getinfo(n).file_size)
+                      sources.append(data)
               observed=[hashlib.sha256(b).hexdigest() for b in sources]
               need(observed==FILE_PINS and hashlib.sha256(b"".join(bytes.fromhex(p) for p in observed)).hexdigest()==PACKAGE_PIN)
               return sources
