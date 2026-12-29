@@ -1,0 +1,174 @@
+name: GENERAL P3 authenticated two-reviewer LAB
+# G4_PILOT_SCOPE_SHA256=0cd6d7f05cb6b5f49a1737c268a7eac12c27f4b167c25864c5c0f7d3a6116e13
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_workflow_id:
+        description: Exact independently reviewed native workflow ID
+        required: true
+        type: string
+      reviewed_source_sha256:
+        description: Exact externally reviewed workflow source SHA256
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: general35-local-readiness
+  cancel-in-progress: false
+jobs:
+  native_review:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.run_attempt == '1'
+    environment: lab
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 70
+    steps:
+      - name: Protected two fixed GEN2 reviewer roles, sequential
+        shell: python.exe -I -B -S {0}
+        env:
+          PGHOST: ${{ secrets.GENERAL_LAB_PGHOST }}
+          PGPASSWORD: ${{ secrets.GENERAL_LAB_HOST_PASSWORD }}
+          REVIEWED_WORKFLOW_ID: ${{ inputs.reviewed_workflow_id }}
+          REVIEWED_SOURCE_SHA256: ${{ inputs.reviewed_source_sha256 }}
+        run: |
+          from datetime import datetime,timezone
+          import hashlib,io,json,os,pathlib,re,ssl,subprocess,sys,tempfile,urllib.request,zipfile
+          FILES=["core/br_science_catalog44.py","core/colony_content_resolver35.py","core/colony_fontes44.py","core/colony_fontes_result35.py","core/colony_lifecycle_reconcile35.py","core/colony_pair35.py","core/colony_pipe35.py","core/colony_postgres_broker.py","core/colony_registry.py","core/learning_authority35.py","core/learning_journal35.py","core/micelio_fontes_receipt_verify.py","core/micelio_ledger.py","core/p2_assessment35.py","core/p2_capture35.py","core/p2_channel_actor35.py","core/p2_coordinator35.py","core/p2_d3_carry_anchor35.py","core/p2_delivery35.py","core/p2_delivery_actor35.py","core/p2_journal35.py","core/p2_retention35.py","core/p2_retention_actor35.py","core/p2_retention_carry_actor35.py","core/p2_retention_carry_coordinator35.py","core/p2_retention_carry_host35.py","core/p2_retention_carry_journal35.py","core/p2_retention_carry_storage35.py","core/p2_retention_coordinator35.py","core/p2_retention_inspect35.py","core/p2_retention_journal35.py","core/p2_retention_reconcile35.py","core/p2_retention_rows35.py","core/p2_retention_storage35.py","core/p2_solver35.py","core/p2_windows_acl35.py","core/p2_windows_filesystem35.py","core/p2_windows_store35.py","core/ring9_actor_session.py","core/ring9_host_readback.py","core/ring9_host_session.py","core/ring9_runtime.py","docs/missoes/receipts/GENERAL-FONTES-MICELIO-20261224-C2.json","docs/missoes/receipts/GENERAL-FONTES-MICELIO-20261224-C3.json","docs/missoes/receipts/GENERAL-FONTES-MICELIO-20261224-C4.json","docs/missoes/receipts/GENERAL-FONTES-MICELIO-20261224-C5.json","docs/missoes/role_inventory35.json","experimentos/general35/gen2_candidate/scripts/general35_expand_plan.py","general_executor/agent_pair35.py","general_executor/connectors_ambiental44.py","general_executor/connectors_biblio44.py","general_executor/connectors_educacao44.py","general_executor/connectors_ibge44.py","general_executor/connectors_legal44.py","general_executor/fontes44/__init__.py","general_executor/fontes44/deepseek.py","general_executor/fontes44/lote.py","general_executor/fontes44/servidor.py","general_executor/public_get44.py","general_executor/tools_registry44.py","general_executor/worker35.py","scripts/general35_d3_carry_anchor_lab.py","scripts/general35_p2_actor_cli.py","scripts/general35_p2_cycle1_lab.py","scripts/general35_p2_windows.py","scripts/general35_pair_review.py","scripts/general35_public_lab.py","scripts/general35_public_task.py","scripts/general35_resume_lab.py","scripts/general35_retention_actor_cli.py","scripts/general35_retention_carry_actor_cli.py","scripts/general35_retention_carry_lab.py","scripts/general35_retention_carry_windows.py","scripts/general35_retention_lab.py","scripts/general35_retention_windows.py","scripts/general35_ring9_actor_cli.py","scripts/general35_ring9_windows.py","scripts/general35_session_lab.py","core/d3_github_approval_review35.py","core/d3_github_https_reader35.py","core/d3_native_admission_review35.py","core/d3_file_anchor35.py","core/d3_public_scope35.py","core/d3_public_review_journal35.py","core/d3_native_journal35.py","core/d3_possession_review35.py","scripts/general35_g4_possession_actor_cli.py","scripts/general35_g4_possession_windows.py","scripts/general35_g4_native_preflight.py","core/g4_signed_tls_probe.py","scripts/general35_g4_signed_connect.py","core/d3_pilot_approval35.py","core/d3_pilot_file_anchor35.py","core/d3_pilot_https35.py","core/d3_public_actor35.py","core/g4_ring6_anchor35.py","core/p3_public_review35.py","core/p3_review_actor35.py","core/p3_review_runtime35.py","core/p3_review_journal35.py","core/p3_review_anchor35.py","scripts/general35_p3_review_actor_cli.py","scripts/general35_p3_review_channel.py","scripts/general35_p3_review_windows.py","scripts/general35_p3_review_signed_boot.py","core/p3_receipt_review35.py"]
+          SOURCE_MAP={"core/p2_d3_carry_anchor35.py":"experimentos/general35/p3_review_candidate/carry_anchor.py","scripts/general35_d3_carry_anchor_lab.py":"experimentos/general35/d3_public_scope_candidate/scripts/general35_d3_carry_anchor_lab.py","core/d3_github_approval_review35.py":"experimentos/general35/d3_public_scope_candidate/core/d3_github_approval_review35.py","core/d3_github_https_reader35.py":"experimentos/general35/d3_public_scope_candidate/core/d3_github_https_reader35.py","core/d3_native_admission_review35.py":"experimentos/general35/g4_pilot_v2_candidate/admission.py","core/d3_file_anchor35.py":"experimentos/general35/d3_public_scope_candidate/core/d3_file_anchor35.py","core/d3_public_scope35.py":"experimentos/general35/g4_pilot_v2_candidate/scope.py","core/d3_public_review_journal35.py":"experimentos/general35/d3_public_scope_candidate/core/d3_public_review_journal35.py","core/d3_native_journal35.py":"experimentos/general35/d3_public_scope_candidate/core/d3_native_journal35.py","core/d3_possession_review35.py":"experimentos/general35/d3_public_scope_candidate/core/d3_possession_review35.py","scripts/general35_g4_possession_actor_cli.py":"experimentos/general35/d3_public_scope_candidate/scripts/general35_g4_possession_actor_cli.py","scripts/general35_g4_possession_windows.py":"experimentos/general35/d3_public_scope_candidate/scripts/general35_g4_possession_windows.py","scripts/general35_g4_native_preflight.py":"experimentos/general35/d3_public_scope_candidate/scripts/general35_g4_native_preflight.py","core/g4_signed_tls_probe.py":"experimentos/general35/g4_signed_tls_candidate/tls_probe.py","scripts/general35_g4_signed_connect.py":"experimentos/general35/d3_public_scope_candidate/scripts/general35_g4_signed_connect.py","core/d3_pilot_approval35.py":"experimentos/general35/p3_review_candidate/approval.py","core/d3_pilot_file_anchor35.py":"experimentos/general35/d3_public_scope_candidate/core/d3_pilot_file_anchor35.py","core/d3_pilot_https35.py":"experimentos/general35/p3_review_candidate/https.py","core/d3_public_actor35.py":"experimentos/general35/g4_pilot_v2_candidate/actor.py","core/g4_ring6_anchor35.py":"experimentos/general35/g4_ring6_candidate/anchor.py","scripts/general35_p3_review_actor_cli.py":"experimentos/general35/p3_review_candidate/actor_cli.py","scripts/general35_p3_review_channel.py":"experimentos/general35/p3_review_candidate/windows_channel.py","scripts/general35_p3_review_windows.py":"experimentos/general35/p3_review_candidate/launcher.py","scripts/general35_p3_review_signed_boot.py":"experimentos/general35/p3_review_candidate/boot.py"}
+          PIN='befb953433d9127e7089e2dc051abc0602ba610c5b1491ead681d355d07ec73a'
+          EXPECTED={"RUNNER_NAME":"GENERAL-LAB-WINDOWS","RUNNER_OS":"Windows","RUNNER_ENVIRONMENT":"self-hosted",
+                    "GITHUB_ACTIONS":"true","GITHUB_ACTOR":"edmilsonalmeida-ai","GITHUB_ACTOR_ID":"334182461",
+                    "GITHUB_TRIGGERING_ACTOR":"edmilsonalmeida-ai","GITHUB_REF":"refs/heads/main",
+                    "GITHUB_EVENT_NAME":"workflow_dispatch","GITHUB_REPOSITORY":"edmilsonalmeida-ai/general-comandante",
+                    "GITHUB_REPOSITORY_OWNER":"edmilsonalmeida-ai","GITHUB_REPOSITORY_ID":"1389293938","GITHUB_RUN_ATTEMPT":"1"}
+          WORKFLOW_REF='edmilsonalmeida-ai/general-comandante/.github/workflows/general35-p3-review-lab.yml@refs/heads/main'
+          STAGES=("SIGNED_RUNTIME","ENVIRONMENT","ACTOR_INVENTORY","TLS","LEASE","BINDING","CARRY","APPROVAL","ADMISSION","ACTOR","REVIEW_EFFECT","FINAL_READBACK","LEASE_RELEASE","OUTPUT")
+          def check(ok):
+              if not ok:raise PermissionError("G4_BOOTSTRAP_STOP")
+          class Direct(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args):raise PermissionError("G4_REDIRECT")
+          def direct_client():
+              # Do not inherit TLS key logging or external trust-store overrides.
+              check(not any(k in os.environ for k in ("SSLKEYLOGFILE","SSL_CERT_FILE","SSL_CERT_DIR","REQUESTS_CA_BUNDLE","CURL_CA_BUNDLE")))
+              ctx=ssl.create_default_context()
+              check(ctx.check_hostname is True and ctx.verify_mode==ssl.CERT_REQUIRED and ctx.keylog_filename is None)
+              ctx.minimum_version=ssl.TLSVersion.TLSv1_2
+              return urllib.request.build_opener(urllib.request.ProxyHandler({}),Direct(),urllib.request.HTTPSHandler(context=ctx))
+          ROLES=["vigia","conselho"]
+          FIRST_PIN="beb33cac5cfe48fdd6b422c0f548cc78cfe7adb0cd5ea70183b1bad764cdb70e"
+          def validate_role(result,ordinal,before):
+              role=ROLES[ordinal-1]
+              fixed={"status":"P3_REVIEW_ROLE_NATIVE_MATCH","ordinal":ordinal,"role":role,"before_snapshot_sha256":before,
+                     "new_receipts":3,"new_sessions":1,"new_memory_refs":1,"provider_calls":0,"actual_get_calls":0,
+                     "semantic_learning_proven":False,"operational_go":False,"prior_historical_preserved":77,
+                     "prior_gen2_preserved":295+3*(ordinal-1),"actual_actor_channel_verified":True,"native_durable_fence_verified":True,
+                     "public_manifest_sha256":"a4e4abb3a9deedc71ce9be0acaf09988c04ef8975185ebb16cb49ffafac92f8d","audited_receipt_count":16}
+              hashes=("verdict_sha256","final_snapshot_sha256","journal_identity_sha256","journal_chain_sha256","review_sha256","approval_transport_sha256","receipt_bundle_sha256")
+              check(type(result) is dict and result.keys()==set(fixed)|set(hashes))
+              check(all(type(result[k]) is type(v) and result[k]==v for k,v in fixed.items()))
+              check(all(type(result[k]) is str and re.fullmatch("[a-f0-9]{64}",result[k]) for k in hashes))
+              check(result["final_snapshot_sha256"]!=before)
+              return result
+          def validate_batch(result,records):
+              check(len(records)==2)
+              fixed={"status":"P3_REVIEW_BATCH_NATIVE_MATCH","completed_roles":ROLES,"new_receipts":6,"new_sessions":2,"new_memory_refs":2,
+                     "final_snapshot_sha256":records[-1]["final_snapshot_sha256"],"lease_released":True,"prior_historical_preserved":77,"prior_gen2_preserved":295,
+                     "provider_calls":0,"actual_get_calls":0,"operational_go":False,"semantic_learning_proven":False,
+                     "receipt_bundle_sha256":records[0]["receipt_bundle_sha256"],"audited_receipt_count":16,"scope":"sanitized_receipt_metadata_integrity_only","raw_receipt_signatures_independently_checked":False}
+              check(type(result) is dict and result.keys()==fixed.keys())
+              check(all(type(result[k]) is type(v) and result[k]==v for k,v in fixed.items()))
+              return result
+          def parse(proc):
+              check(not proc.stderr and 0<len(proc.stdout)<=16384)
+              lines=proc.stdout.splitlines();check(1<=len(lines)<=3)
+              def unique(pairs):
+                  out=dict(pairs);check(len(out)==len(pairs));return out
+              records=[];before=FIRST_PIN
+              for line in lines[:-1]:
+                  entry=validate_role(json.loads(line,object_pairs_hook=unique),len(records)+1,before)
+                  check(all(x["journal_identity_sha256"]!=entry["journal_identity_sha256"] and x["verdict_sha256"]!=entry["verdict_sha256"] and x["receipt_bundle_sha256"]==entry["receipt_bundle_sha256"] for x in records))
+                  records.append(entry);before=entry["final_snapshot_sha256"]
+              if proc.returncode!=0:
+                  for stage in STAGES:
+                      if lines[-1]==("P3_REVIEW_STOP "+stage+" RECONCILE_READ_ONLY").encode("ascii"):
+                          return records,None,stage
+                  return [],None,"CHILD_STOP"
+              return records,validate_batch(json.loads(lines[-1],object_pairs_hook=unique),records),None
+          def run():
+              check(sys.platform=="win32" and sys.flags.isolated and sys.flags.dont_write_bytecode and sys.flags.no_site)
+              check(all(os.environ.get(k)==v for k,v in EXPECTED.items()) and os.environ.get("RUNNER_DEBUG")!="1")
+              host=os.environ.pop("PGHOST");pw=os.environ.pop("PGPASSWORD");check(host and pw)
+              sha=os.environ["GITHUB_SHA"];runid=os.environ["GITHUB_RUN_ID"]
+              wf=os.environ["GITHUB_WORKFLOW_REF"];wfsha=os.environ["GITHUB_WORKFLOW_SHA"]
+              check(wf==WORKFLOW_REF and wfsha==sha and re.fullmatch("[a-f0-9]{40}",sha) and re.fullmatch("[1-9][0-9]{0,19}",runid))
+              workflow_id=os.environ.pop("REVIEWED_WORKFLOW_ID");source_sha=os.environ.pop("REVIEWED_SOURCE_SHA256")
+              check(re.fullmatch("[1-9][0-9]{0,19}",workflow_id) and re.fullmatch("[a-f0-9]{64}",source_sha))
+              python=pathlib.Path(os.environ["LOCALAPPDATA"])/"GENERAL"/"operador-venv"/"Scripts"/"python.exe"
+              check(python.is_file() and python.resolve(strict=True)==python)
+              url="https://codeload.github.com/edmilsonalmeida-ai/general-comandante/zip/"+sha
+              client=direct_client()
+              with client.open(url,timeout=35) as response:
+                  check(response.status==200 and response.geturl()==url)
+                  raw=response.read(8388609)
+              check(0<len(raw)<=8388608)
+              with zipfile.ZipFile(io.BytesIO(raw)) as bundle:
+                  check(len(bundle.infolist())<4000)
+                  names=["general-comandante-"+sha+"/"+SOURCE_MAP.get(p,p) for p in FILES]
+                  check(len(set(names))==len(FILES) and len(set(FILES))==len(FILES))
+                  check(all(bundle.getinfo(n).file_size<131072 and bundle.namelist().count(n)==1 for n in names))
+                  sources=[bundle.read(n) for n in names]
+              check(hashlib.sha256(b"".join(hashlib.sha256(b).digest() for b in sources)).hexdigest()==PIN)
+              with tempfile.TemporaryDirectory(prefix="general35-p3-review-",dir=os.environ["RUNNER_TEMP"]) as temp:
+                  root=pathlib.Path(temp)
+                  for rel,b in zip(FILES,sources):
+                      out=root/rel;out.parent.mkdir(parents=True,exist_ok=True)
+                      with out.open("xb") as f:f.write(b)
+                  for package in ("core","general_executor","scripts"):
+                      (root/package/"__init__.py").touch(exist_ok=False)
+                  keep={"SYSTEMROOT","WINDIR","SYSTEMDRIVE","USERPROFILE","LOCALAPPDATA","TEMP","TMP","USERNAME","COMPUTERNAME"}
+                  env={k:v for k,v in os.environ.items() if k.upper() in keep}
+                  # Pass actual verified native context, not fabricated values.
+                  env.update({k:os.environ[k] for k in EXPECTED})
+                  env.update(GITHUB_SHA=sha,GITHUB_RUN_ID=runid,GITHUB_WORKFLOW_REF=wf,GITHUB_WORKFLOW_SHA=wfsha,
+                             PGHOST=host,PGPASSWORD=pw,PATH=str(pathlib.Path(os.environ["SYSTEMROOT"])/"System32"))
+                  safe={k:v for k,v in env.items() if k.upper() in keep}
+                  safe["PATH"]=str(pathlib.Path(safe["SYSTEMROOT"])/"System32")
+                  sys.path.insert(0,str(root))
+                  from core import g4_signed_tls_probe as tls
+                  check(tls.MANIFEST=="02c7da04927d3a507d297665aecb65c5c22aa2f5aa2295eb77a6f314f7018672")
+                  policy=tls.enforced_policy(safe)
+                  with tls.reopen_client_root() as scope:
+                      snap=tls.tree_snapshot(scope);digests=tls.tree_digests(scope,snap)
+                      check(tls.manifest_digest(digests)==tls.MANIFEST)
+                      client=scope.directory/"client";site=scope.directory/"site";dlls=list(client.iterdir())
+                      check(len(dlls)==28 and len({d.name.casefold() for d in dlls})==28 and all(d.suffix.casefold()==".dll" for d in dlls) and (client/"libpq.dll").is_file())
+                      tls.signatures(client,safe)
+                      with tls.hold_client_dlls(scope,dlls):
+                          check(tls.tree_snapshot(scope)==snap and tls.tree_digests(scope,snap)==digests)
+                          env.update(G4_CLIENT_DIR=str(client),G4_SITE_DIR=str(site),PSYCOPG_IMPL="python",
+                                     PATH=str(client)+os.pathsep+safe["PATH"])
+                          init="import sys;sys.path.insert(0,sys.argv[1]);from scripts.general35_p3_review_signed_boot import boot;sys.exit(boot(sys.argv[2],sys.argv[3],sys.argv[4]))"
+                          try:
+                              proc=subprocess.run([str(python),"-I","-B","-S","-c",init,temp,workflow_id,source_sha,PIN],env=env,cwd=temp,timeout=3900,
+                                                  stdin=subprocess.DEVNULL,capture_output=True,check=False)
+                          finally:
+                              env.pop("PGHOST",None);env.pop("PGPASSWORD",None)
+                              del host,pw
+                          check(tls.tree_snapshot(scope)==snap and tls.tree_digests(scope,snap)==digests)
+                          tls.signatures(client,safe)
+                          check(tls.enforced_policy(safe)==policy)
+                  records,result,stop=parse(proc)
+                  for record in records:
+                      print(json.dumps({**record,"source_sha":sha,"source_package_sha256":PIN,"reviewed_workflow_sha256":source_sha},sort_keys=True,separators=(",",":")),flush=True)
+                  if stop is not None:
+                      print("P3_REVIEW_STOP "+stop+" RECONCILE_READ_ONLY",flush=True);return 1
+                  print(json.dumps({**result,"source_sha":sha,"source_package_sha256":PIN,"reviewed_workflow_sha256":source_sha,"signed_client_manifest_sha256":tls.MANIFEST,"selected_ci_predicates_unchanged":True},
+                                   sort_keys=True,separators=(",",":")),flush=True)
+                  return 0
+          if __name__=="__main__":
+              try:rc=run()
+              except BaseException:rc=1;print("P3_REVIEW_BOOTSTRAP_STOP_RECONCILE_READ_ONLY",flush=True)
+              sys.exit(rc)
