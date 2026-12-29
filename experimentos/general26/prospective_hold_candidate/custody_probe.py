@@ -31,12 +31,20 @@ class ProbeStore(old.Store):
         need(self.file(path,"database")==fid)
         return self.verify(NAME)
 
+# Exact bootstrap names only; future protected launcher supplies this clean
+# environment explicitly with no inherited secrets or extras.
+SAFE_ENV=frozenset(("SYSTEMROOT","WINDIR","SYSTEMDRIVE","LOCALAPPDATA","USERPROFILE",
+                    "TEMP","TMP","USERNAME","COMPUTERNAME","PATH"))
+def _environment_names(names):
+    names=list(names)
+    need(all(type(k) is str and k.isascii() for k in names))
+    upper={k.upper() for k in names}
+    need(len(names)==len(upper) and upper==SAFE_ENV)
 def _native_context():
     need(sys.platform=="win32" and sys.flags.isolated and sys.flags.dont_write_bytecode
          and sys.flags.no_site and old._BOUND.get() is None)
-    # Names only, never read values or load credentials. A future workflow must
-    # supply none, nor use this probe as a source of authority.
-    need(not any(k.upper().startswith(("PG","DEEPSEEK","OPENAI","GITHUB_TOKEN")) for k in os.environ))
+    # Names only; never read or load credential values.
+    _environment_names(os.environ)
 
 @contextmanager
 def _native_store(*,create):
@@ -118,6 +126,8 @@ def _record_once(store,*,runtime_prefix):
             db.execute(SCHEMA);db.execute("INSERT INTO policy VALUES(1,?)",(raw,))
             _check_record(db,raw,identity)
             store.verify(NAME,identity,rollback=True)
+            # A returned exception may conceal a successful durable commit.
+            # Never reopen for write, reallocate, auto-retry or clear the area.
             db.commit();store.verify(NAME,identity)
         except BaseException:
             if db.in_transaction:db.rollback()
@@ -127,7 +137,9 @@ def _record_once(store,*,runtime_prefix):
     need(verified==want)
     return want
 
-def _receipt(want):
+def _receipt(store,identity,want):
+    _native_context();need(type(store) is ProbeStore and store.active)
+    store.verify(NAME,identity);need(want==record_for(identity))
     return {"status":"PROSPECTIVE_POLICY_PROBE_CUSTODY_MATCH_ONLY","policy_sha256":policy.digest(want),
         "store_identity_sha256":want["store_identity_sha256"],"inventory_sha256":UNKNOWN_INVENTORY,
         "inventory_unresolved":True,"record_count":1,"bounded_projection_micro":0,
@@ -147,7 +159,8 @@ def _create_probe_native():
             # Never allocate again; same native identity checked before/after.
             result=_write_allocated_native(store,alloc)
             need(old.fs.metadata(store.api.metadata(h),directory=False,volume=store.volume)==alloc[0])
-    return _receipt(result)
+            receipt=_receipt(store,alloc,result)
+    return receipt
 
 def _write_allocated_native(store,identity):
     # Use a narrow bound wrapper without calling CREATE_NEW twice.
@@ -158,14 +171,23 @@ def _write_allocated_native(store,identity):
         def verify(self,*args,**kwargs):return store.verify(*args,**kwargs)
     return _record_once(Bound(),runtime_prefix=RUNTIME)
 
+@contextmanager
+def _hold_read_only(api,path):
+    """No FILE_SHARE_WRITE or FILE_SHARE_DELETE: independent RO re-open."""
+    h=api.open(str(path),0x20080,1,None,3,0x02200000,None)
+    need(h not in (None,api.invalid))
+    try:yield h
+    finally:need(api.close(h))
+
 def _verify_probe_native(*,expected_identity,expected_policy):
     """Independent later RO verification; expected pins are external, no TOFU."""
     policy.pin(expected_identity);policy.pin(expected_policy)
     with _native_store(create=False) as store:
         identity=store.verify(NAME)
-        with store.api.hold(store.directory/NAME,"FILE_CHANGE") as h:
+        with _hold_read_only(store.api,store.directory/NAME) as h:
             need(old.fs.metadata(store.api.metadata(h),directory=False,volume=store.volume)==identity[0])
             want=_read(store,identity,expected_identity=expected_identity,expected_policy=expected_policy,
                        runtime_prefix=RUNTIME)
             need(old.fs.metadata(store.api.metadata(h),directory=False,volume=store.volume)==identity[0])
-    return _receipt(want)
+            receipt=_receipt(store,identity,want)
+    return receipt
