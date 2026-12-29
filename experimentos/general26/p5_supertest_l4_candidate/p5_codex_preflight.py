@@ -3,8 +3,8 @@ r"""Codex-only PREFLIGHT for P5 SUPERTEST L4 (owner review #195 comment 81929233
 Runs on GENERAL-LAB-WINDOWS via the workflow mode ``codex_preflight`` (environment ``lab``).
 
 - Exactly ONE Codex CLI call, through the SAME invocation path as the real P5 run
-  (p5_codex_session.CodexQuotaTransport): pinned allowlisted model, fresh per-call
-  temporary CODEX_HOME holding only a copy of the ChatGPT auth.json, no --ephemeral,
+  (p5_codex_session.CodexQuotaTransport): Codex-selected model checked against the allowlist, native Codex login,
+  fresh per-call temporary working directory, no --ephemeral,
   same read-only/no-tool flags, 85 s timeout, no retry, no fallback.
 - Reads the model from Codex's own rollout (turn_context / session_configured /
   token_usage_record) matched to the thread_id, with the same matching rules as P5.
@@ -61,17 +61,18 @@ FORBIDDEN_PRESENT = (
 CODE_MAP = {
     "CODEX_TIMEOUT": "CODEX_TIMEOUT",
     "CODEX_LOGIN_TIMEOUT": "CODEX_TIMEOUT",
+    "CODEX_CLI_TOO_OLD": "CODEX_CLI_TOO_OLD",
+    "CODEX_CLI_VERSION_UNKNOWN": "CODEX_CLI_VERSION_UNKNOWN",
+    "MODEL_NOT_ALLOWLISTED": "MODEL_NOT_ALLOWLISTED",
     "MODEL_MISMATCH": "CODEX_MODEL_MISMATCH",
-    "CODEX_MODEL_PIN_MISMATCH": "CODEX_MODEL_MISMATCH",
+    "CODEX_MODEL_SELECTION_MISMATCH": "CODEX_MODEL_MISMATCH",
     "CODEX_MODEL_REROUTED": "CODEX_MODEL_MISMATCH",
     "CODEX_MODEL_UNREPORTED": "CODEX_MODEL_UNREPORTED",
     "CODEX_ROLLOUT_MISSING": "CODEX_MODEL_UNREPORTED",
     "CODEX_ROLLOUT_THREAD_MISMATCH": "CODEX_MODEL_UNREPORTED",
     "CODEX_LOGIN_FAILED": "CODEX_QUOTA_OR_AUTH_FAIL",
     "CODEX_CHATGPT_LOGIN_NOT_CONFIRMED": "CODEX_QUOTA_OR_AUTH_FAIL",
-    "CODEX_AUTH_FILE_MISSING": "CODEX_QUOTA_OR_AUTH_FAIL",
-    "CODEX_AUTH_FILE_INVALID": "CODEX_QUOTA_OR_AUTH_FAIL",
-    "CODEX_AUTH_NOT_CHATGPT": "CODEX_QUOTA_OR_AUTH_FAIL",
+    "CODEX_HOME_OVERRIDE_REFUSED": "CODEX_PREFLIGHT_STOP",
     "CODEX_AUTH_HOME_UNAVAILABLE": "CODEX_QUOTA_OR_AUTH_FAIL",
     "CODEX_EXIT_NONZERO": "CODEX_QUOTA_OR_AUTH_FAIL",
     "CODEX_TURN_FAILED": "CODEX_QUOTA_OR_AUTH_FAIL",
@@ -126,6 +127,14 @@ def run_preflight(env=None, *, transport=None):
     for key in FORBIDDEN_PRESENT:
         target_env.pop(key, None)
     codex = transport if transport is not None else codex_session.CodexQuotaTransport(target_env)
+    checked_version = auth.require_supported_codex_cli(getattr(codex, "cli_version", None))
+    before = codex.current_binaries() if isinstance(codex, codex_session.CodexQuotaTransport) else {
+        "node_sha256": sha256_file(getattr(codex, "node_exe", None) or ""),
+        "codex_js_sha256": sha256_file(getattr(codex, "codex_bin", None) or ""),
+        "python_sha256": sha256_file(sys.executable),
+    }
+    if isinstance(codex, codex_session.CodexQuotaTransport):
+        codex.expected_binaries = dict(before)
     codex.preflight_chatgpt_login()
     codex.preflight_session_recording()
     body = auth.canonical_json(
@@ -134,7 +143,6 @@ def run_preflight(env=None, *, transport=None):
             "billing_mode": "chatgpt_login",
             "gpt_billing_evidence": auth.GPT_BILLING_EVIDENCE,
             "fallback_to_openai_api": False,
-            "reasoning_effort": "low",
             "output_max_tokens": PREFLIGHT_OUTPUT_TOKEN_LIMIT,
             "system_prompt": PREFLIGHT_PROMPT,
             "user_content": "preflight",
@@ -143,6 +151,7 @@ def run_preflight(env=None, *, transport=None):
     raw = codex.call(body)  # exactly one call; no retry
     doc, inp, out, cost = auth.inspect_codex_response(raw)
     auth.req(cost == 0, "USAGE_ABOVE_BOUND")
+    auth.req(doc.get("codex_cli_version") == checked_version, "CODEX_CLI_VERSION_CHANGED")
     content = doc["choices"][0]["message"]["content"]
     try:
         parsed = json.loads(content)
@@ -154,14 +163,22 @@ def run_preflight(env=None, *, transport=None):
         "codex_js_sha256": sha256_file(getattr(codex, "codex_bin", None) or ""),
         "python_sha256": sha256_file(sys.executable),
     }
+    auth.req(binaries == before, "CODEX_BINARY_MISMATCH")
     result = {
         "mode": PREFLIGHT_MODE,
         "scope": "LAB_ONLY",
         "run_id": run_id,
         "source_sha": sha,
-        "pinned_model": auth.CODEX_PINNED_MODEL,
+        "model_selection": auth.CODEX_MODEL_SELECTION,
+        "model_initial": doc["model_initial"],
+        "model_effective": doc["model_effective"],
         "model_recorded": doc["model"],
+        "rerouted": doc["rerouted"],
+        "model_allowlisted": doc["model_effective"] in auth.CODEX_MODEL_ALLOWLIST,
         "model_evidence_source": doc.get("codex_model_evidence_source"),
+        "backend_model_attestation": auth.CODEX_BACKEND_MODEL_ATTESTATION,
+        "paid_route_authorized": False,
+        "paid_credits_and_autoreload": "OWNER_CONFIRMATION_REQUIRED",
         "codex_session_id_sha256": hashlib.sha256(doc["id"].encode("ascii")).hexdigest(),
         "codex_rollout_sha256": doc.get("codex_rollout_sha256"),
         "codex_cli_version": doc.get("codex_cli_version"),
@@ -222,5 +239,11 @@ if __name__ == "__main__":
             and re.fullmatch(r"[A-Z0-9_]{3,60}", exc.args[0]) is not None
             else "UNVERIFIED_STOP"
         )
-        emit(CODE_MAP.get(code, "CODEX_PREFLIGHT_STOP"), {"stop_code": code})
+        details = {"stop_code": code}
+        if code in ("CODEX_CLI_TOO_OLD", "CODEX_CLI_VERSION_UNKNOWN"):
+            details["codex_cli_version"] = auth.closed_codex_cli_version(
+                getattr(exc, "codex_cli_version", None)
+            )
+            details["minimum_codex_cli_version"] = auth.CODEX_MIN_CLI_VERSION
+        emit(CODE_MAP.get(code, "CODEX_PREFLIGHT_STOP"), details)
         raise SystemExit(2) from None

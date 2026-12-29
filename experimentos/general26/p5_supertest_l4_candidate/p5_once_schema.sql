@@ -504,6 +504,74 @@ BEGIN
 END
 $function$;
 
+-- Read-only confirmation immediately before every paid DeepSeek POST.
+-- Only the admitting session holding the fence can confirm an active reservation.
+CREATE FUNCTION general_p5_once.confirm_fence(
+  p_permit_id text,
+  p_envelope_sha256 text,
+  p_session_fence text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+SET lock_timeout = '3s'
+AS $function$
+DECLARE
+  res general_p5_once.reservation%ROWTYPE;
+  v_count integer;
+  v_login boolean;
+BEGIN
+  IF session_user <> 'general_lab_p5_once' OR pg_catalog.current_database() <> 'general_lab' THEN
+    RAISE EXCEPTION 'P5_ONCE_SCOPE_DENIED';
+  END IF;
+  IF p_permit_id IS NULL OR p_permit_id !~ '^g26-p5-once-[a-f0-9]{64}$'
+     OR p_envelope_sha256 IS NULL OR p_envelope_sha256 !~ '^[a-f0-9]{64}$'
+     OR p_session_fence IS NULL OR p_session_fence !~ '^[a-f0-9]{64}$' THEN
+    RAISE EXCEPTION 'P5_ONCE_PARAM_INVALID';
+  END IF;
+
+  SELECT * INTO res
+    FROM general_p5_once.reservation
+   WHERE singleton
+     AND permit_id = p_permit_id
+     AND envelope_sha256 = p_envelope_sha256
+     AND status = 'RESERVED'
+     AND admission_backend_pid = pg_catalog.pg_backend_pid()
+     AND admission_fence_sha256 = pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_session_fence, 'UTF8')), 'hex')
+     FOR SHARE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'DURABLE_FENCE_INVALID';
+  END IF;
+
+  SELECT pg_catalog.count(*) INTO v_count
+    FROM general_p5_once.call_evidence
+   WHERE permit_id = res.permit_id;
+  SELECT rolcanlogin INTO v_login
+    FROM pg_catalog.pg_roles
+   WHERE rolname = 'general_lab_p5_once';
+
+  IF v_login IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'DURABLE_FENCE_INVALID';
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'status', res.status,
+    'permit_id', res.permit_id,
+    'envelope_sha256', res.envelope_sha256,
+    'run_id', res.run_id,
+    'source_sha', res.source_sha,
+    'plan_sha256', res.plan_sha256,
+    'reserved_micro', res.reserved_micro,
+    'legacy_hold_micro', res.legacy_hold_micro,
+    'evidence_count', v_count,
+    'login_revoked', true,
+    'session_owned', true
+  );
+END
+$function$;
+
 ALTER FUNCTION general_p5_once.admit_and_reserve(text, text, text, text, text, text) OWNER TO general_lab_owner;
 ALTER FUNCTION general_p5_once.record_call_evidence(text, text, text, integer, text, text) OWNER TO general_lab_owner;
 ALTER FUNCTION general_p5_once.settle_run(text, text, text, bigint, integer, text, text, text) OWNER TO general_lab_owner;
@@ -520,6 +588,10 @@ GRANT EXECUTE ON FUNCTION general_p5_once.admit_and_reserve(text, text, text, te
 GRANT EXECUTE ON FUNCTION general_p5_once.record_call_evidence(text, text, text, integer, text, text) TO general_lab_p5_once;
 GRANT EXECUTE ON FUNCTION general_p5_once.settle_run(text, text, text, bigint, integer, text, text, text) TO general_lab_p5_once;
 GRANT EXECUTE ON FUNCTION general_p5_once.mark_uncertain(text, text, integer) TO general_lab_p5_once;
+
+ALTER FUNCTION general_p5_once.confirm_fence(text, text, text) OWNER TO general_lab_owner;
+REVOKE ALL ON FUNCTION general_p5_once.confirm_fence(text, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION general_p5_once.confirm_fence(text, text, text) TO general_lab_p5_once;
 
 COMMIT;
 

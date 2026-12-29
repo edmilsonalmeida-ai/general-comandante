@@ -6,15 +6,17 @@ Used by BOTH the real P5 runner (p5_runner.py) and the Codex-only preflight
 This module deliberately contains NO Neon/PostgreSQL and NO DeepSeek code and imports
 only the Python standard library plus p5_authority (pure validation/plan constants).
 """
+from datetime import datetime
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
-import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 if "p5_authority" not in sys.modules:
     _here = str(Path(__file__).resolve().parent)
@@ -22,19 +24,25 @@ if "p5_authority" not in sys.modules:
         sys.path.insert(0, _here)
 import p5_authority as auth
 
-CODEX_STRIP_ENV_RE = re.compile(
-    r"(^.*_API_KEY$|^OPENAI_.*(KEY|TOKEN)$|^CODEX_.*(KEY|TOKEN)$|"
-    r"^(CODEX_)?OPENAI_BASE_URL$|^CHATGPT_BASE_URL$|^NODE_OPTIONS$|"
-    r"^GITHUB_TOKEN$|^GH_TOKEN$|^ACTIONS_.*TOKEN$|"
-    r"^GENERAL_LAB_.*|^PG.*|^PSYCOPG_.*|^P5_.*|^SSL.*|^CODEX_HOME$|^CODEX_.*$)",
-    re.I,
+CODEX_MINIMAL_ENV = frozenset(
+    {
+        "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "USERPROFILE", "LOCALAPPDATA",
+        "APPDATA", "PROGRAMDATA", "PROGRAMFILES", "TEMP", "TMP", "USERNAME",
+        "COMPUTERNAME", "HOMEDRIVE", "HOMEPATH", "COMSPEC",
+    }
 )
 CHATGPT_LOGIN_RE = re.compile(r"^Logged in (?:using|with) ChatGPT\b", re.I)
 
 
 def clean_codex_env(env):
-    """Strip all API keys, tokens, DB/P5 vars, and base-URL overrides for Codex."""
-    return {k: v for k, v in env.items() if CODEX_STRIP_ENV_RE.search(k) is None}
+    """Minimal Codex environment: no secrets, inherited PATH, proxies or overrides."""
+    clean = {k.upper(): v for k, v in env.items() if k.upper() in CODEX_MINIMAL_ENV}
+    system = clean.get("SYSTEMROOT", "")
+    if system:
+        node_dir = Path(Path(system).anchor) / "Program Files" / "nodejs"
+        clean["PATH"] = str(node_dir) + os.pathsep + str(Path(system) / "System32")
+    return clean
+
 
 
 def build_codex_base_cfg():
@@ -52,11 +60,11 @@ def build_codex_base_cfg():
 def build_codex_exec_args(node_exe, codex_bin, prompt_text):
     """2026-12-09 read-only, no-tool Codex exec arguments, with two changes:
 
-    - the model is pinned explicitly (``--model <CODEX_PINNED_MODEL>``);
+    - neither the model nor the reasoning effort is passed: Codex selects both;
     - ``--ephemeral`` is dropped so Codex persists its own rollout JSONL
       (``sessions/YYYY/MM/DD/rollout-*-<thread_id>.jsonl``) whose ``turn_context``
-      records the model. The rollout lives in a fresh per-call CODEX_HOME that is
-      deleted right after the call.
+      records the model. Codex stores it in the user's native CODEX_HOME;
+      this code reads only the new session, read-only, and never deletes it.
     """
     return [
         str(node_exe),
@@ -66,8 +74,6 @@ def build_codex_exec_args(node_exe, codex_bin, prompt_text):
         "never",
         "--sandbox",
         "read-only",
-        "--model",
-        auth.CODEX_PINNED_MODEL,
         "exec",
         "--json",
         "--ignore-user-config",
@@ -82,80 +88,38 @@ def build_codex_exec_args(node_exe, codex_bin, prompt_text):
         "features.codex_hooks=false",
         "-c",
         "mcp_servers={}",
-        "-c",
-        'model_reasoning_effort="low"',
         prompt_text,
     ]
 
 
 
 def resolve_codex_home(env):
-    """Locate the real Codex home that holds the ChatGPT login (auth.json)."""
-    override = env.get("CODEX_HOME", "")
-    if override:
-        return Path(override)
-    profile = env.get("USERPROFILE") or env.get("HOME") or ""
+    """Fixed native Codex home. Codex manages its own login; this code never opens credentials."""
+    profile = env.get("USERPROFILE", "")
     auth.req(bool(profile), "CODEX_AUTH_HOME_UNAVAILABLE")
-    return Path(profile) / ".codex"
+    home = Path(profile) / ".codex"
+    auth.req(home.is_absolute(), "CODEX_AUTH_HOME_UNAVAILABLE")
+    for key, value in env.items():
+        if key.upper() == "CODEX_HOME" and value:
+            auth.req(Path(value) == home, "CODEX_HOME_OVERRIDE_REFUSED")
+    return home
 
 
-def read_chatgpt_auth_file(home):
-    """Read CODEX_HOME/auth.json and require a ChatGPT login without an API key.
+def fixed_node_candidates(env):
+    system = ""
+    for key, value in env.items():
+        if key.upper() == "SYSTEMROOT":
+            system = value
+    auth.req(bool(system), "CODEX_NODE_UNAVAILABLE")
+    return [Path(Path(system).anchor) / "Program Files" / "nodejs" / "node.exe"]
 
-    Returns the raw bytes (never logged, never hashed into public output).
-    """
-    path = Path(home) / "auth.json"
-    auth.req(path.is_file() and not path.is_symlink(), "CODEX_AUTH_FILE_MISSING")
+
+def _is_link(path):
     try:
-        raw = path.read_bytes()
-    except OSError:
-        raise auth.Stop("CODEX_AUTH_FILE_MISSING") from None
-    auth.req(0 < len(raw) <= 1_048_576, "CODEX_AUTH_FILE_INVALID")
-    try:
-        doc = json.loads(raw.decode("utf-8"))
-    except Exception:
-        raise auth.Stop("CODEX_AUTH_FILE_INVALID") from None
-    auth.req(type(doc) is dict, "CODEX_AUTH_FILE_INVALID")
-    mode = doc.get("auth_mode")
-    tokens = doc.get("tokens")
-    auth.req(
-        not doc.get("OPENAI_API_KEY")
-        and (mode is None or mode in ("chatgpt", "chatgptAuthTokens"))
-        and type(tokens) is dict
-        and type(tokens.get("access_token")) is str
-        and bool(tokens.get("access_token")),
-        "CODEX_AUTH_NOT_CHATGPT",
-    )
-    return raw
-
-
-def write_private_file(path, data):
-    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "wb") as fh:
-        fh.write(data)
-
-
-def restore_rotated_auth(real_auth, before, temp_auth):
-    """If Codex refreshed/rotated the ChatGPT tokens inside the temporary home,
-    copy the refreshed auth.json back to the real home, but only if the real
-    auth.json is still exactly the copy we started from (never overwrite a
-    concurrent login change). Returns a closed-vocabulary status."""
-    try:
-        if not temp_auth.is_file() or temp_auth.is_symlink():
-            return "TEMP_AUTH_ABSENT"
-        after = temp_auth.read_bytes()
-        if after == before:
-            return "UNCHANGED"
-        if not real_auth.is_file() or real_auth.is_symlink() or real_auth.read_bytes() != before:
-            return "REAL_AUTH_CHANGED_NOT_RESTORED"
-        staging = real_auth.with_name("auth.json.p5-restore")
-        if staging.exists():
-            staging.unlink()
-        write_private_file(staging, after)
-        os.replace(str(staging), str(real_auth))
-        return "REFRESHED_RESTORED"
-    except OSError:
-        return "RESTORE_FAILED"
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return False
+    return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & 0x400)
 
 
 def thread_id_from_jsonl(stdout):
@@ -175,7 +139,14 @@ def thread_id_from_jsonl(stdout):
     return None
 
 
-def read_rollout_model_evidence(codex_home, thread_id):
+def _closed_recorded_model(model):
+    """Keep only known model IDs; never carry arbitrary rollout text forward."""
+    if type(model) is not str or not model:
+        return None
+    return model if model in auth.CODEX_MODEL_ALLOWLIST else "<NOT_ALLOWLISTED>"
+
+
+def read_rollout_model_evidence(codex_home, thread_id, *, started_at=None, ended_at=None):
     """Extract ONLY model identifiers from the rollout Codex wrote for thread_id.
 
     Returns a closed dict: status + model strings + reroute flag + rollout sha256.
@@ -190,28 +161,65 @@ def read_rollout_model_evidence(codex_home, thread_id):
         "token_usage_record_models": [],
         "session_meta_count": 0,
         "model_rerouted": False,
+        "model_reroutes": [],
+        "other_models": [],
         "rollout_sha256": None,
     }
     if thread_id is None:
         result["status"] = "THREAD_ID_MISSING"
         return result
+    if (
+        type(thread_id) is not str
+        or auth.UUID_RE.fullmatch(thread_id) is None
+        or started_at is None
+        or ended_at is None
+    ):
+        result["status"] = "THREAD_ID_MISSING" if thread_id is None else "TIME_WINDOW_MISSING"
+        return result
+    first, last = int(started_at), int(ended_at)
+    if last < first or last - first > auth.CODEX_CALL_TIMEOUT_SECONDS + 30:
+        result["status"] = "TIME_WINDOW_INVALID"
+        return result
+
+    # Codex names the file rollout-YYYY-MM-DDThh-mm-ss-<thread_id>.jsonl (local time).
+    # Probe only the exact names for this thread during this call: no directory listing.
     sessions = Path(codex_home) / "sessions"
     matches = []
-    if sessions.is_dir():
-        for p in sessions.rglob("rollout-*.jsonl"):
-            if thread_id in p.name.lower() and p.is_file() and not p.is_symlink():
-                matches.append(p)
-        for p in sessions.rglob("rollout-*.jsonl.zst"):
-            if thread_id in p.name.lower():
+    try:
+        for second in range(first, last + 1):
+            stamp = datetime.fromtimestamp(second)
+            year = sessions / stamp.strftime("%Y")
+            month = year / stamp.strftime("%m")
+            day = month / stamp.strftime("%d")
+            base = day / ("rollout-" + stamp.strftime("%Y-%m-%dT%H-%M-%S") + "-" + thread_id + ".jsonl")
+            if os.path.lexists(Path(str(base) + ".zst")):
                 result["status"] = "COMPRESSED_UNSUPPORTED"
                 return result
-    if not matches:
-        return result
-    if len(matches) > 1:
-        result["status"] = "AMBIGUOUS"
-        return result
-    try:
-        raw = matches[0].read_bytes()
+            if os.path.lexists(base):
+                chain = [Path(codex_home), sessions, year, month, day, base]
+                if any(_is_link(p) for p in chain):
+                    result["status"] = "UNREADABLE"
+                    return result
+                matches.append(base)
+        if not matches:
+            return result
+        if len(matches) > 1:
+            result["status"] = "AMBIGUOUS"
+            return result
+        path = matches[0]
+        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(str(path), flags)
+        with os.fdopen(fd, "rb") as fh:
+            opened = os.fstat(fh.fileno())
+            current = os.lstat(path)
+            if (
+                not stat.S_ISREG(opened.st_mode)
+                or (opened.st_dev, opened.st_ino) != (current.st_dev, current.st_ino)
+                or opened.st_nlink != 1
+            ):
+                result["status"] = "UNREADABLE"
+                return result
+            raw = fh.read(8_388_608 + 1)
     except OSError:
         result["status"] = "UNREADABLE"
         return result
@@ -220,6 +228,7 @@ def read_rollout_model_evidence(codex_home, thread_id):
         return result
     result["rollout_sha256"] = hashlib.sha256(raw).hexdigest()
     meta_ids, tc_models, sc_models, tur_models = [], [], [], []
+    routes, other_models = [], []
     meta_count = 0
     rerouted = False
     for line in raw.decode("utf-8", errors="replace").splitlines():
@@ -232,31 +241,64 @@ def read_rollout_model_evidence(codex_home, thread_id):
             result["status"] = "MALFORMED"
             return result
         if type(rec) is not dict:
-            continue
+            result["status"] = "MALFORMED"
+            return result
         rtype = rec.get("type")
         payload = rec.get("payload")
         if type(payload) is not dict:
-            continue
+            result["status"] = "MALFORMED"
+            return result
         if rtype == "session_meta":
             meta_count += 1
             for key in ("id", "session_id"):
                 v = payload.get(key)
                 if type(v) is str:
                     meta_ids.append(v.lower()[:64])
+            if payload.get("model") is not None:
+                other_models.append(_closed_recorded_model(payload.get("model")))
         elif rtype == "turn_context":
-            m = payload.get("model")
-            tc_models.append(m[:80] if type(m) is str else None)
+            tc_models.append(_closed_recorded_model(payload.get("model")))
+            collaboration = payload.get("collaboration_mode")
+            if collaboration is not None:
+                settings = collaboration.get("settings") if type(collaboration) is dict else None
+                if type(settings) is not dict:
+                    result["status"] = "MALFORMED"
+                    return result
+                if settings.get("model") is not None:
+                    other_models.append(_closed_recorded_model(settings.get("model")))
         elif rtype == "token_usage_record":
             m = payload.get("model")
             if m is not None:
-                tur_models.append(m[:80] if type(m) is str else None)
+                closed = _closed_recorded_model(m)
+                if not tur_models or tur_models[-1] != closed:
+                    tur_models.append(closed)
         elif rtype == "event_msg":
             ptype = payload.get("type")
             if ptype == "session_configured":
-                m = payload.get("model")
-                sc_models.append(m[:80] if type(m) is str else None)
+                sc_models.append(_closed_recorded_model(payload.get("model")))
+            elif ptype == "thread_settings_applied":
+                settings = payload.get("thread_settings")
+                if type(settings) is not dict:
+                    result["status"] = "MALFORMED"
+                    return result
+                other_models.append(_closed_recorded_model(settings.get("model")))
             elif ptype == "model_reroute":
                 rerouted = True
+                routes.append(
+                    {
+                        "from_model": _closed_recorded_model(payload.get("from_model")),
+                        "to_model": _closed_recorded_model(payload.get("to_model")),
+                    }
+                )
+    # Never truncate away a model that could be outside the allowlist.
+    unique_other = []
+    for m in other_models:
+        if m not in unique_other:
+            unique_other.append(m)
+    other_models = unique_other
+    if any(len(x) > 32 for x in (tc_models, sc_models, tur_models, routes)):
+        result["status"] = "MALFORMED"
+        return result
     result.update(
         status="FOUND",
         session_meta_ids=sorted(set(meta_ids))[:8],
@@ -265,6 +307,8 @@ def read_rollout_model_evidence(codex_home, thread_id):
         token_usage_record_models=tur_models[:32],
         session_meta_count=meta_count,
         model_rerouted=rerouted,
+        model_reroutes=routes,
+        other_models=other_models,
     )
     return result
 
@@ -276,35 +320,42 @@ class CodexQuotaTransport:
     and always runs in an isolated temporary directory (never the repo checkout).
     """
 
-    def __init__(self, env, *, runner_fn=subprocess.run, which_fn=shutil.which):
+    def __init__(self, env, *, runner_fn=subprocess.run):
         local = env.get("LOCALAPPDATA", "")
         auth.req(bool(local), "CODEX_PROFILE_UNAVAILABLE")
         pkg_dir = Path(local) / "GENERAL" / "tools" / "codex" / "node_modules" / "@openai" / "codex"
         bin_path = pkg_dir / "bin" / "codex.js"
         auth.req(bin_path.is_file() and not bin_path.is_symlink(), "CODEX_INSTALL_MISSING")
-        node = which_fn("node.exe") or which_fn("node")
-        if not node:
-            pf = env.get("ProgramFiles") or env.get("PROGRAMFILES") or ""
-            cand = Path(pf) / "nodejs" / "node.exe" if pf else None
-            if cand is not None and cand.is_file() and not cand.is_symlink():
+        node = None
+        for cand in fixed_node_candidates(env):
+            if cand.is_file() and not _is_link(cand):
                 node = str(cand)
+                break
         auth.req(bool(node), "CODEX_NODE_UNAVAILABLE")
         self.node_exe = str(node)
         self.codex_bin = str(bin_path)
-        self.clean_env = clean_codex_env(env)
-        # Resolve the real Codex home from the ORIGINAL env (CODEX_HOME is stripped
-        # from the child env and replaced by a fresh per-call temporary home).
         self.real_codex_home = resolve_codex_home(env)
+        self.clean_env = clean_codex_env(env)
+        self.clean_env["CODEX_HOME"] = str(self.real_codex_home)
+        self.expected_binaries = None
+        self.seen_threads = set()
         self._runner_fn = runner_fn
         self.cli_version = None
         pkg_json = pkg_dir / "package.json"
         if pkg_json.is_file() and not pkg_json.is_symlink():
             try:
                 parsed = json.loads(pkg_json.read_text(encoding="utf-8"))
-                if type(parsed) is dict and type(parsed.get("version")) is str:
-                    self.cli_version = parsed["version"][:64]
+                if (
+                    type(parsed) is dict
+                    and parsed.get("name", "@openai/codex") == "@openai/codex"
+                ):
+                    self.cli_version = auth.closed_codex_cli_version(parsed.get("version"))
             except Exception:
                 self.cli_version = None
+
+    def preflight_cli_version(self):
+        # Read-only version gate before any model call.
+        return auth.require_supported_codex_cli(self.cli_version)
 
     def preflight_chatgpt_login(self):
         """Confirm ChatGPT login BEFORE consuming the one-shot Neon permit."""
@@ -332,19 +383,43 @@ class CodexQuotaTransport:
         auth.req(ok, "CODEX_CHATGPT_LOGIN_NOT_CONFIRMED")
 
     def preflight_session_recording(self):
-        """Before Neon admission: the ChatGPT login must be a file-based auth.json
-        (default Codex store) so it can be copied into the per-call CODEX_HOME."""
-        home = resolve_codex_home(self.clean_env)
-        read_chatgpt_auth_file(home)
-        self.real_codex_home = home
+        """Codex uses its native login. No credential file is inspected or copied."""
+        auth.req(self.real_codex_home.is_dir() and not _is_link(self.real_codex_home),
+                 "CODEX_AUTH_HOME_UNAVAILABLE")
+
+    def current_binaries(self):
+        result = {}
+        for key, path in (
+            ("node_sha256", self.node_exe),
+            ("codex_js_sha256", self.codex_bin),
+            ("python_sha256", sys.executable),
+        ):
+            try:
+                p = Path(path)
+                auth.req(p.is_file() and not _is_link(p), "CODEX_BINARY_UNAVAILABLE")
+                h = hashlib.sha256()
+                with p.open("rb") as fh:
+                    for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                        h.update(chunk)
+                result[key] = h.hexdigest()
+            except OSError:
+                raise auth.Stop("CODEX_BINARY_UNAVAILABLE") from None
+        return result
+
+    def verify_binaries(self, expected=None):
+        expected = self.expected_binaries if expected is None else expected
+        auth.req(type(expected) is dict and set(expected) == set(auth.CODEX_BINARY_KEYS),
+                 "CODEX_BINARY_PINS_REQUIRED")
+        auth.req(self.current_binaries() == expected, "CODEX_BINARY_MISMATCH")
+        return dict(expected)
 
     def call(self, body_bytes):
         """Execute one isolated, read-only, no-tool Codex call with no retries.
 
-        The call runs with a fresh temporary CODEX_HOME that contains only a copy
-        of the ChatGPT auth.json, without --ephemeral, so Codex writes its rollout
-        there. After the process exits, only the model evidence is extracted from
-        the rollout matching the thread_id, then the temporary home is deleted.
+        The call uses the native Codex login and a fresh temporary working directory,
+        without --ephemeral, so Codex writes its rollout in its native home.
+        After the process exits, only the model evidence is extracted from
+        the rollout matching the thread_id. No user file is deleted.
         """
         doc = auth.strict_json(body_bytes)
         auth.req(
@@ -356,24 +431,17 @@ class CodexQuotaTransport:
             "CODEX_REQUEST_INVALID",
         )
         prompt_text = doc["system_prompt"] + "\n\n" + doc["user_content"]
-        real_home = getattr(self, "real_codex_home", None) or resolve_codex_home(self.clean_env)
-        auth_bytes = read_chatgpt_auth_file(real_home)
-        rollout_evidence = None
-        auth_restore = None
-        with tempfile.TemporaryDirectory(prefix="p5-codex-") as scratch, tempfile.TemporaryDirectory(
-            prefix="p5-codex-home-"
-        ) as home_dir:
-            temp_home = Path(home_dir)
-            temp_auth = temp_home / "auth.json"
-            write_private_file(temp_auth, auth_bytes)
-            child_env = dict(self.clean_env)
-            child_env["CODEX_HOME"] = str(temp_home)
-            cmd = build_codex_exec_args(self.node_exe, self.codex_bin, prompt_text)
+        self.preflight_cli_version()
+        if self.expected_binaries is not None:
+            self.verify_binaries()
+        cmd = build_codex_exec_args(self.node_exe, self.codex_bin, prompt_text)
+        with tempfile.TemporaryDirectory(prefix="p5-codex-") as scratch:
+            started_at = int(time.time())
             try:
                 proc = self._runner_fn(
                     cmd,
                     cwd=scratch,
-                    env=child_env,
+                    env=dict(self.clean_env),
                     stdin=subprocess.DEVNULL,
                     capture_output=True,
                     text=True,
@@ -383,28 +451,24 @@ class CodexQuotaTransport:
                     check=False,
                 )
             except subprocess.TimeoutExpired:
-                restore_rotated_auth(Path(real_home) / "auth.json", auth_bytes, temp_auth)
                 raise auth.Stop("CODEX_TIMEOUT") from None
             except OSError:
                 raise auth.Stop("CODEX_EXEC_FAILED") from None
-            finally:
-                child_env.pop("CODEX_HOME", None)
-            auth_restore = restore_rotated_auth(
-                Path(real_home) / "auth.json", auth_bytes, temp_auth
-            )
+            ended_at = int(time.time())
             thread_id = thread_id_from_jsonl(proc.stdout)
-            rollout_evidence = read_rollout_model_evidence(temp_home, thread_id)
-        auth_bytes = b""
+            if thread_id is not None:
+                auth.req(thread_id not in self.seen_threads, "CODEX_ROLLOUT_THREAD_MISMATCH")
+                self.seen_threads.add(thread_id)
+            rollout_evidence = read_rollout_model_evidence(
+                self.real_codex_home, thread_id, started_at=started_at, ended_at=ended_at
+            )
         return auth.canonical_json(
             {
                 "returncode": int(proc.returncode),
                 "stdout": proc.stdout or "",
                 "stderr": proc.stderr or "",
                 "codex_cli_version": self.cli_version,
-                "pinned_model": auth.CODEX_PINNED_MODEL,
+                "model_selection": auth.CODEX_MODEL_SELECTION,
                 "rollout_model_evidence": rollout_evidence,
-                "auth_restore_status": auth_restore,
             }
         )
-
-

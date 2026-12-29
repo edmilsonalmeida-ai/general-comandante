@@ -1,5 +1,6 @@
 """Unit and simulated-integration tests for P5 SUPERTEST L4 durable-once authority."""
 from datetime import datetime, timezone
+import ast
 import hashlib
 import json
 from pathlib import Path
@@ -13,6 +14,39 @@ if str(CANDIDATE) not in sys.path:
 
 import p5_authority as auth
 import p5_runner as runner
+import p5_codex_session as _session
+from unittest import mock
+import tempfile as _tempfile
+
+TEST_BINARIES = {
+    "node_sha256": hashlib.sha256(b"node").hexdigest(),
+    "codex_js_sha256": hashlib.sha256(b"codex").hexdigest(),
+    "python_sha256": hashlib.sha256(b"python").hexdigest(),
+}
+_PATCHES = []
+_TEST_DIR = None
+DEFAULT_PAID_ROUTE_ENABLED = auth.PAID_ROUTE_ENABLED
+
+
+def setUpModule():
+    global _TEST_DIR
+    _TEST_DIR = _tempfile.TemporaryDirectory()
+    node = Path(_TEST_DIR.name) / "node.exe"
+    node.write_bytes(b"synthetic node")
+    _PATCHES.extend([
+        mock.patch.object(_session, "fixed_node_candidates", lambda env: [node]),
+        mock.patch.object(auth, "PAID_ROUTE_ENABLED", True),
+        mock.patch.object(sys, "executable", str(Path(sys.executable).resolve())),
+    ])
+    for p in _PATCHES:
+        p.start()
+
+
+def tearDownModule():
+    while _PATCHES:
+        _PATCHES.pop().stop()
+    _TEST_DIR.cleanup()
+
 
 VALID_NOW = datetime(2026, 12, 29, 18, 0, 0, tzinfo=timezone.utc)
 EXPIRED_NOW = datetime(2026, 12, 31, 4, 59, 1, tzinfo=timezone.utc)
@@ -219,6 +253,24 @@ class FakeDurableP5Authority:
             "evidence_sha256": evidence_sha256,
         }
 
+    def confirm_fence(self, envelope):
+        r = self.reservation
+        if r is None:
+            raise auth.Stop("DURABLE_FENCE_INVALID")
+        return {
+            "status": r["status"],
+            "permit_id": r["permit_id"],
+            "envelope_sha256": r["envelope_sha256"],
+            "run_id": self.permit["run_id"],
+            "source_sha": self.permit["source_sha"],
+            "plan_sha256": self.permit["plan_sha256"],
+            "reserved_micro": r["reserved_micro"],
+            "legacy_hold_micro": r["legacy_hold_micro"],
+            "evidence_count": len(self.call_evidence),
+            "login_revoked": not self.login_enabled,
+            "session_owned": True,
+        }
+
     def mark_uncertain(self, envelope, provider_calls):
         if not self.allow_mark_uncertain:
             raise RuntimeError("simulated runner crash before mark_uncertain")
@@ -243,7 +295,9 @@ class FakeDurableP5Authority:
 def make_env(*, run_id="52599900001", prior_exposure="0", gate=None):
     plan_sha = auth.compute_plan_sha256()
     if gate is None:
-        gate = auth.compute_owner_gate_sha256(SOURCE_SHA, plan_sha, int(prior_exposure))
+        gate = auth.compute_owner_gate_sha256(
+            SOURCE_SHA, plan_sha, int(prior_exposure), binary_sha256=TEST_BINARIES
+        )
     env = dict(runner.EXPECTED_ENV)
     env.update(
         {
@@ -253,6 +307,9 @@ def make_env(*, run_id="52599900001", prior_exposure="0", gate=None):
             "P5_OWNER_GATE_SHA256": gate,
             "P5_PRIOR_EXPOSURE_MICRO": prior_exposure,
             "GENERAL_LAB_P5_DEEPSEEK_API_KEY": DEEPSEEK_KEY,
+            "P5_NODE_SHA256": TEST_BINARIES["node_sha256"],
+            "P5_CODEX_JS_SHA256": TEST_BINARIES["codex_js_sha256"],
+            "P5_PYTHON_SHA256": TEST_BINARIES["python_sha256"],
         }
     )
     return env
@@ -260,13 +317,16 @@ def make_env(*, run_id="52599900001", prior_exposure="0", gate=None):
 
 def make_envelope(*, run_id="52599900001", prior_exposure=0):
     plan_sha = auth.compute_plan_sha256()
-    gate = auth.compute_owner_gate_sha256(SOURCE_SHA, plan_sha, prior_exposure)
+    gate = auth.compute_owner_gate_sha256(
+        SOURCE_SHA, plan_sha, prior_exposure, binary_sha256=TEST_BINARIES
+    )
     return auth.build_authorization_envelope(
         run_id=run_id,
         source_sha=SOURCE_SHA,
         owner_gate_sha256=gate,
         deepseek_key_sha256=auth.sha256_bytes(DEEPSEEK_KEY.encode("ascii")),
         prior_exposure_micro=prior_exposure,
+        binary_sha256=TEST_BINARIES,
     )
 
 
@@ -276,12 +336,13 @@ FAKE_THREAD_ID = "01a25c7c-0409-79b1-8c06-a6a46ea01ded"
 
 def write_fake_rollout(codex_home, thread_id, model, *, reroute=False):
     cwd = "C:\\Users\\someone\\secret-dir"
-    day = Path(codex_home) / "sessions" / "2026" / "12" / "29"
+    now = datetime.now()
+    day = Path(codex_home) / "sessions" / now.strftime("%Y") / now.strftime("%m") / now.strftime("%d")
     day.mkdir(parents=True, exist_ok=True)
     lines = [
         {"timestamp": "2026-12-29T16:00:00Z", "type": "session_meta",
          "payload": {"id": thread_id, "session_id": thread_id, "cwd": cwd,
-                      "originator": "codex_exec", "cli_version": "0.104.0", "model_provider": "openai"}},
+                      "originator": "codex_exec", "cli_version": "0.177.3", "model_provider": "openai"}},
         {"timestamp": "2026-12-29T16:00:00Z", "type": "event_msg",
          "payload": {"type": "session_configured", "session_id": thread_id, "thread_id": thread_id,
                       "model": model, "model_provider_id": "openai"}},
@@ -294,7 +355,7 @@ def write_fake_rollout(codex_home, thread_id, model, *, reroute=False):
         lines.append({"timestamp": "2026-12-29T16:00:03Z", "type": "event_msg",
                       "payload": {"type": "model_reroute", "from_model": model,
                                    "to_model": "gpt-5.2", "reason": "high_risk_cyber_activity"}})
-    path = day / f"rollout-2026-12-29T16-00-00-{thread_id}.jsonl"
+    path = day / f"rollout-{now.strftime('%Y-%m-%dT%H-%M-%S')}-{thread_id}.jsonl"
     path.write_text("\n".join(json.dumps(x) for x in lines) + "\n", encoding="utf-8")
     return path
 
@@ -303,7 +364,7 @@ def make_codex_envelope(
     content_obj,
     *,
     seq=1,
-    model="gpt-5.5",
+    model="gpt-6.3-astra",
     inp=500,
     out=200,
     returncode=0,
@@ -312,6 +373,7 @@ def make_codex_envelope(
     extra_events=None,
     stderr="",
     pinned_model=None,
+    reroute_to="gpt-5.2",
     rollout="found",
     rollout_models=None,
     session_configured_models=(),
@@ -356,6 +418,9 @@ def make_codex_envelope(
             "token_usage_record_models": [],
             "session_meta_count": 1,
             "model_rerouted": rerouted,
+            "model_reroutes": (
+                [{"from_model": model, "to_model": reroute_to}] if rerouted else []
+            ),
             "rollout_sha256": hashlib.sha256(("rollout:" + sid).encode("ascii")).hexdigest(),
         }
     elif rollout == "missing":
@@ -376,11 +441,12 @@ def make_codex_envelope(
         "returncode": returncode,
         "stdout": stdout,
         "stderr": stderr,
-        "codex_cli_version": "0.104.0",
-        "pinned_model": auth.CODEX_PINNED_MODEL if pinned_model is None else pinned_model,
+        "codex_cli_version": "0.177.3",
+        "model_selection": auth.CODEX_MODEL_SELECTION,
         "rollout_model_evidence": evidence,
-        "auth_restore_status": "UNCHANGED",
     }
+    if pinned_model is not None:
+        env_obj["pinned_model"] = pinned_model
     return auth.canonical_json(env_obj)
 
 
@@ -503,7 +569,8 @@ class TestP5SupertestL4(unittest.TestCase):
                 self.assertEqual(doc["gpt_billing_evidence"], "QUOTA_SESSION_ONLY")
                 self.assertIs(doc["fallback_to_openai_api"], False)
                 self.assertEqual(doc["output_max_tokens"], 500)
-                self.assertEqual(doc["reasoning_effort"], "low")
+                self.assertNotIn("reasoning_effort", doc)
+                self.assertNotIn("model", doc)
             else:
                 self.assertEqual(doc["thinking"], {"type": "disabled"})
                 self.assertEqual(doc["max_tokens"], 500)
@@ -951,10 +1018,10 @@ class TestP5ReservationAuditAndDialogue(unittest.TestCase):
         names = [n for n, _ in funcs]
         self.assertEqual(
             sorted(names),
-            sorted(["admit_and_reserve", "record_call_evidence", "settle_run", "mark_uncertain", "owner_close_after_audit"]),
+            sorted(["admit_and_reserve", "record_call_evidence", "confirm_fence", "settle_run", "mark_uncertain", "owner_close_after_audit"]),
         )
         headers = re.findall(r"CREATE FUNCTION general_p5_once\.\w+\(.*?AS \$function\$", code, re.S)
-        self.assertEqual(len(headers), 5)
+        self.assertEqual(len(headers), 6)
         for h in headers:
             self.assertIn("SECURITY DEFINER", h)
             self.assertIn("SET search_path = pg_catalog, pg_temp", h)
@@ -1020,7 +1087,9 @@ class TestP5CodexQuotaAndSanitization(unittest.TestCase):
             ("nonzero_exit", lambda obj: make_codex_envelope(obj, returncode=1), "CODEX_EXIT_NONZERO"),
             ("missing_model", lambda obj: make_codex_envelope(obj, include_model=False), "CODEX_MODEL_UNREPORTED"),
             ("missing_usage", lambda obj: make_codex_envelope(obj, include_usage=False), "CODEX_USAGE_UNREPORTED"),
-            ("disallowed_model", lambda obj: make_codex_envelope(obj, model="claude-3-opus"), "MODEL_MISMATCH"),
+            ("disallowed_model", lambda obj: make_codex_envelope(obj, model="claude-3-opus"), "MODEL_NOT_ALLOWLISTED"),
+("retired_model", lambda obj: make_codex_envelope(obj, model="gpt-5.5"), "MODEL_NOT_ALLOWLISTED"),
+("reroute_outside_allowlist", lambda obj: make_codex_envelope(obj, rerouted=True), "MODEL_NOT_ALLOWLISTED"),
             (
                 "external_tool_used",
                 lambda obj: make_codex_envelope(
@@ -1116,7 +1185,7 @@ class TestP5CodexQuotaAndSanitization(unittest.TestCase):
             pkg = local / "GENERAL" / "tools" / "codex" / "node_modules" / "@openai" / "codex"
             (pkg / "bin").mkdir(parents=True)
             (pkg / "bin" / "codex.js").write_text("// stub", encoding="utf-8")
-            (pkg / "package.json").write_text('{"version":"0.104.0"}', encoding="utf-8")
+            (pkg / "package.json").write_text('{"version":"0.177.3"}', encoding="utf-8")
             env = {
                 "LOCALAPPDATA": str(local),
                 "SYSTEMROOT": "C:\\Windows",
@@ -1141,15 +1210,13 @@ class TestP5CodexQuotaAndSanitization(unittest.TestCase):
                 if "login" in cmd:
                     return sp.CompletedProcess(cmd, 0, "Logged in using ChatGPT\n", "")
                 seen_homes.append(kwargs["env"]["CODEX_HOME"])
-                copied = sorted(x.name for x in Path(kwargs["env"]["CODEX_HOME"]).iterdir())
-                seen_homes.append(copied)
-                write_fake_rollout(kwargs["env"]["CODEX_HOME"], FAKE_THREAD_ID, "gpt-5.5")
+                write_fake_rollout(kwargs["env"]["CODEX_HOME"], FAKE_THREAD_ID, "gpt-6.3-astra")
                 return sp.CompletedProcess(
                     cmd, 0, '{"type":"thread.started","thread_id":"' + FAKE_THREAD_ID + '"}\n', ""
                 )
 
-            tr = runner.CodexQuotaTransport(env, runner_fn=fake_run, which_fn=lambda name: "C:\\Program Files\\nodejs\\node.exe")
-            self.assertEqual(tr.cli_version, "0.104.0")
+            tr = runner.CodexQuotaTransport(env, runner_fn=fake_run)
+            self.assertEqual(tr.cli_version, "0.177.3")
             for leaked in (
                 "GENERAL_LAB_P5_DEEPSEEK_API_KEY",
                 "GENERAL_LAB_P5_ONCE_PASSWORD",
@@ -1167,12 +1234,11 @@ class TestP5CodexQuotaAndSanitization(unittest.TestCase):
             self.assertIn("--sandbox", exec_cmd)
             self.assertIn("read-only", exec_cmd)
             self.assertNotIn("--ephemeral", exec_cmd)
-            self.assertEqual(exec_cmd[exec_cmd.index("--model") + 1], auth.CODEX_PINNED_MODEL)
-            self.assertLess(exec_cmd.index("--model"), exec_cmd.index("exec"))
-            temp_home = Path(seen_homes[0])
-            self.assertEqual(seen_homes[1], ["auth.json"])  # only the auth file is copied
-            self.assertNotEqual(temp_home.resolve(), real_home.resolve())
-            self.assertFalse(temp_home.exists())  # per-call CODEX_HOME deleted afterwards
+            self.assertNotIn("--model", exec_cmd)
+            self.assertFalse(any("model_reasoning_effort" in arg for arg in exec_cmd))
+            native_home = Path(seen_homes[0])
+            self.assertEqual(native_home.resolve(), real_home.resolve())
+            self.assertTrue(native_home.exists())  # native user home is never deleted
             self.assertIn("--ignore-user-config", exec_cmd)
             self.assertIn("--skip-git-repo-check", exec_cmd)
             self.assertIn('web_search="disabled"', exec_cmd)
@@ -1181,7 +1247,7 @@ class TestP5CodexQuotaAndSanitization(unittest.TestCase):
             self.assertNotEqual(Path(exec_kw["cwd"]).resolve(), ROOT.resolve())
             parsed = json.loads(raw.decode("ascii"))
             self.assertEqual(parsed["returncode"], 0)
-            self.assertEqual(parsed["codex_cli_version"], "0.104.0")
+            self.assertEqual(parsed["codex_cli_version"], "0.177.3")
 
     def test_sql_settle_requires_receipt_equal_evidence_and_terminal_close(self):
         sql = (CANDIDATE / "p5_once_schema.sql").read_text(encoding="utf-8")
@@ -1212,7 +1278,7 @@ class _FakeCodexTransport:
         self.raw = raw
         self.fail = fail
         self.calls = 0
-        self.cli_version = "0.104.0"
+        self.cli_version = "0.177.3"
 
     def preflight_chatgpt_login(self):
         pass
@@ -1231,7 +1297,7 @@ class TestP5CodexRolloutModelEvidence(unittest.TestCase):
     def test_model_matched_from_rollout(self):
         raw = make_codex_envelope({"case_id": "R01"})
         doc, inp, out, cost = auth.inspect_codex_response(raw)
-        self.assertEqual(doc["model"], auth.CODEX_PINNED_MODEL)
+        self.assertIn(doc["model"], auth.CODEX_MODEL_ALLOWLIST)
         self.assertEqual(doc["codex_model_evidence_source"], auth.CODEX_MODEL_EVIDENCE_SOURCE)
         self.assertRegex(doc["codex_rollout_sha256"], r"^[a-f0-9]{64}$")
         self.assertEqual(cost, 0)
@@ -1243,7 +1309,7 @@ class TestP5CodexRolloutModelEvidence(unittest.TestCase):
             '"type":"thread.started"', '"type":"thread.started","model":"gpt-6-astra"'
         )
         doc, *_ = auth.inspect_codex_response(auth.canonical_json(raw))
-        self.assertEqual(doc["model"], "gpt-5.5")
+        self.assertEqual(doc["model"], "gpt-6.3-astra")
 
     def _expect(self, raw, code):
         with self.assertRaises(auth.Stop) as ctx:
@@ -1251,12 +1317,12 @@ class TestP5CodexRolloutModelEvidence(unittest.TestCase):
         self.assertEqual(ctx.exception.args[0], code)
 
     def test_model_mismatch_freezes(self):
-        self._expect(make_codex_envelope({}, rollout_models=["gpt-6-astra"]), "MODEL_MISMATCH")
+        self._expect(make_codex_envelope({}, rollout_models=["gpt-5.5"]), "MODEL_NOT_ALLOWLISTED")
         self._expect(
-            make_codex_envelope({}, session_configured_models=["gpt-5.4"]), "MODEL_MISMATCH"
+            make_codex_envelope({}, session_configured_models=["gpt-5.4"]), "MODEL_NOT_ALLOWLISTED"
         )
-        self._expect(make_codex_envelope({}, pinned_model="gpt-5.4"), "CODEX_MODEL_PIN_MISMATCH")
-        self._expect(make_codex_envelope({}, rerouted=True), "CODEX_MODEL_REROUTED")
+        self._expect(make_codex_envelope({}, pinned_model="gpt-5.4"), "CODEX_MODEL_SELECTION_MISMATCH")
+        self._expect(make_codex_envelope({}, rerouted=True), "MODEL_NOT_ALLOWLISTED")
 
     def test_missing_rollout_freezes(self):
         self._expect(make_codex_envelope({}, rollout="missing"), "CODEX_ROLLOUT_MISSING")
@@ -1274,13 +1340,16 @@ class TestP5CodexRolloutModelEvidence(unittest.TestCase):
         bad = dict(raw, stdout=raw["stdout"] + "\n" + raw["stdout"].splitlines()[-1])
         self._expect(auth.canonical_json(bad), "CODEX_TURN_COUNT_INVALID")
 
-    def _transport_fixture(self, tmp, *, rollout_model="gpt-5.5", write_rollout=True, rotate=False):
+    def _transport_fixture(self, tmp, *, rollout_model="gpt-6.3-astra", write_rollout=True, rotate=False):
         import subprocess as sp
 
         local = Path(tmp) / "LocalAppData"
         pkg = local / "GENERAL" / "tools" / "codex" / "node_modules" / "@openai" / "codex"
         (pkg / "bin").mkdir(parents=True)
         (pkg / "bin" / "codex.js").write_text("// stub", encoding="utf-8")
+        (pkg / "package.json").write_text(
+            json.dumps({"name": "@openai/codex", "version": "0.177.3"}), encoding="utf-8"
+        )
         real_home = Path(tmp) / "UserProfile" / ".codex"
         (real_home / "sessions" / "2026").mkdir(parents=True)
         (real_home / "sessions" / "2026" / "rollout-old-ffffffff-0000-0000-0000-000000000000.jsonl").write_text("{}")
@@ -1293,6 +1362,7 @@ class TestP5CodexRolloutModelEvidence(unittest.TestCase):
             "PGPASSWORD": "pg-secret",
             "SSLKEYLOGFILE": "x",
             "CODEX_HOME": str(real_home),
+            "SYSTEMROOT": "C:\\Windows",
         }
         state = {"homes": [], "cmds": []}
 
@@ -1303,7 +1373,6 @@ class TestP5CodexRolloutModelEvidence(unittest.TestCase):
             home = Path(kwargs["env"]["CODEX_HOME"])
             state["homes"].append(home)
             state["env"] = dict(kwargs["env"])
-            state["copied"] = sorted(p.name for p in home.iterdir())
             if write_rollout:
                 write_fake_rollout(home, FAKE_THREAD_ID, rollout_model)
             if rotate:
@@ -1319,12 +1388,10 @@ class TestP5CodexRolloutModelEvidence(unittest.TestCase):
             )
             return sp.CompletedProcess(cmd, 0, out, "")
 
-        tr = codex_session.CodexQuotaTransport(
-            env, runner_fn=fake_run, which_fn=lambda name: "C:\\node.exe"
-        )
+        tr = codex_session.CodexQuotaTransport(env, runner_fn=fake_run)
         return tr, state, real_home
 
-    def test_transport_reads_only_new_isolated_rollout_and_deletes_home(self):
+    def test_transport_reads_only_new_rollout_and_preserves_native_home(self):
         import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -1335,18 +1402,21 @@ class TestP5CodexRolloutModelEvidence(unittest.TestCase):
             parsed = json.loads(raw.decode("ascii"))
             ev = parsed["rollout_model_evidence"]
             self.assertEqual(ev["status"], "FOUND")
-            self.assertEqual(ev["turn_context_models"], ["gpt-5.5"])
+            self.assertEqual(ev["turn_context_models"], ["gpt-6.3-astra"])
             self.assertEqual(ev["thread_id"], FAKE_THREAD_ID)
-            self.assertEqual(parsed["pinned_model"], "gpt-5.5")
-            self.assertEqual(state["copied"], ["auth.json"])
-            self.assertFalse(state["homes"][0].exists())
+            self.assertEqual(parsed["model_selection"], "codex_auto")
+            self.assertNotIn("pinned_model", parsed)
+            self.assertEqual(state["homes"][0], real_home)
+            self.assertTrue(real_home.exists())
             for k in ("OPENAI_API_KEY", "PGPASSWORD", "SSLKEYLOGFILE"):
                 self.assertNotIn(k, state["env"])
             cmd = state["cmds"][1]
             self.assertNotIn("--ephemeral", cmd)
-            self.assertEqual(cmd[cmd.index("--model") + 1], "gpt-5.5")
+            self.assertNotIn("--model", cmd)
+            self.assertNotIn("-m", cmd)
+            self.assertFalse(any("model_reasoning_effort" in arg or "--effort" in arg for arg in cmd))
             doc, *_ = auth.inspect_codex_response(raw)
-            self.assertEqual(doc["model"], "gpt-5.5")
+            self.assertEqual(doc["model"], "gpt-6.3-astra")
             # Real home untouched, old history not read.
             self.assertIn(AUTH_SENTINEL, (real_home / "auth.json").read_text())
 
@@ -1354,11 +1424,11 @@ class TestP5CodexRolloutModelEvidence(unittest.TestCase):
         import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
-            tr, state, _ = self._transport_fixture(tmp, rollout_model="gpt-6-astra")
+            tr, state, _ = self._transport_fixture(tmp, rollout_model="gpt-5.5")
             raw = tr.call(auth.build_scenario_body("R01", "openai"))
             with self.assertRaises(auth.Stop) as ctx:
                 auth.inspect_codex_response(raw)
-            self.assertEqual(ctx.exception.args[0], "MODEL_MISMATCH")
+            self.assertEqual(ctx.exception.args[0], "MODEL_NOT_ALLOWLISTED")
         with tempfile.TemporaryDirectory() as tmp:
             tr, state, _ = self._transport_fixture(tmp, write_rollout=False)
             raw = tr.call(auth.build_scenario_body("R01", "openai"))
@@ -1367,32 +1437,112 @@ class TestP5CodexRolloutModelEvidence(unittest.TestCase):
                 auth.inspect_codex_response(raw)
             self.assertEqual(ctx.exception.args[0], "CODEX_ROLLOUT_MISSING")
 
-    def test_auth_not_leaked_and_rotation_restored(self):
+    def test_native_login_never_opens_credentials_or_other_sessions(self):
+        import builtins
+        import os
         import tempfile
 
-        with tempfile.TemporaryDirectory() as tmp:
-            tr, state, real_home = self._transport_fixture(tmp, rotate=True)
-            raw = tr.call(auth.build_scenario_body("R01", "openai"))
-            text = raw.decode("ascii")
-            self.assertNotIn(AUTH_SENTINEL, text)
-            self.assertNotIn("refresh_token", text)
-            self.assertNotIn(str(real_home), text)
-            self.assertNotIn("secret-dir", text)
-            self.assertNotIn("ROLLOUT_FREE_TEXT_SENTINEL", text)
-            parsed = json.loads(text)
-            self.assertEqual(parsed["auth_restore_status"], "REFRESHED_RESTORED")
-            self.assertIn("R2", (real_home / "auth.json").read_text())
-            self.assertFalse(state["homes"][0].exists())
+        for timeout in (False, True):
+            with self.subTest(timeout=timeout), tempfile.TemporaryDirectory() as tmp:
+                tr, state, real_home = self._transport_fixture(tmp)
+                old = next((real_home / "sessions" / "2026").iterdir())
+                auth_path = real_home / "auth.json"
+                before = auth_path.read_bytes()
+                touched = []
 
-    def test_api_key_auth_file_refused(self):
+                real_open, real_os_open = builtins.open, os.open
+                real_listdir, real_scandir = os.listdir, os.scandir
+
+                def check(path):
+                    if isinstance(path, int):
+                        return
+                    p = os.fsdecode(os.fspath(path))
+                    name = os.path.basename(p)
+                    if name.startswith("auth.json") or os.path.abspath(p) == str(old):
+                        touched.append(p)
+                        raise AssertionError("forbidden file access: " + name)
+
+                def guarded_open(path, *args, **kwargs):
+                    check(path)
+                    return real_open(path, *args, **kwargs)
+
+                def guarded_os_open(path, flags, *args, **kwargs):
+                    check(path)
+                    return real_os_open(path, flags, *args, **kwargs)
+
+                def guarded_listdir(path="."):
+                    if str(path).startswith(str(real_home)):
+                        touched.append(str(path))
+                        raise AssertionError("forbidden session listing")
+                    return real_listdir(path)
+
+                def guarded_scandir(path="."):
+                    if str(path).startswith(str(real_home)):
+                        touched.append(str(path))
+                        raise AssertionError("forbidden session listing")
+                    return real_scandir(path)
+
+                import io
+                import subprocess as sp
+                if timeout:
+                    original = tr._runner_fn
+
+                    def timed(cmd, **kwargs):
+                        if "login" in cmd:
+                            return original(cmd, **kwargs)
+                        raise sp.TimeoutExpired(cmd, 85)
+
+                    tr._runner_fn = timed
+
+                with mock.patch("builtins.open", guarded_open), \
+                     mock.patch("io.open", guarded_open), \
+                     mock.patch("os.open", guarded_os_open), \
+                     mock.patch("os.listdir", guarded_listdir), \
+                     mock.patch("os.scandir", guarded_scandir):
+                    tr.preflight_chatgpt_login()
+                    tr.preflight_session_recording()
+                    if timeout:
+                        with self.assertRaises(auth.Stop) as ctx:
+                            tr.call(auth.build_scenario_body("R01", "openai"))
+                        self.assertEqual(ctx.exception.args[0], "CODEX_TIMEOUT")
+                    else:
+                        raw = tr.call(auth.build_scenario_body("R01", "openai"))
+                        text = raw.decode("ascii")
+                        for secret in (AUTH_SENTINEL, "refresh_token", str(real_home),
+                                       "secret-dir", "ROLLOUT_FREE_TEXT_SENTINEL"):
+                            self.assertNotIn(secret, text)
+
+                self.assertEqual(touched, [])
+                self.assertEqual(auth_path.read_bytes(), before)
+                self.assertTrue(old.exists())
+
+        for name in ("p5_authority.py", "p5_codex_session.py", "p5_codex_preflight.py", "p5_runner.py"):
+            src = (CANDIDATE / name).read_text(encoding="utf-8")
+            for forbidden in ("auth.json", "read_chatgpt_auth_file", "restore_rotated_auth",
+                              "write_private_file", "p5-codex-home-"):
+                self.assertNotIn(forbidden, src, (name, forbidden))
+
+    def test_arbitrary_codex_home_and_path_are_refused(self):
         import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
             tr, state, real_home = self._transport_fixture(tmp)
-            (real_home / "auth.json").write_text(json.dumps({"OPENAI_API_KEY": "sk-x", "tokens": None}))
+            env = {
+                "LOCALAPPDATA": str(Path(tmp) / "LocalAppData"),
+                "USERPROFILE": str(real_home.parent),
+                "SYSTEMROOT": "C:\\Windows",
+                "CODEX_HOME": str(Path(tmp) / "other"),
+            }
             with self.assertRaises(auth.Stop) as ctx:
-                tr.preflight_session_recording()
-            self.assertEqual(ctx.exception.args[0], "CODEX_AUTH_NOT_CHATGPT")
+                codex_session.CodexQuotaTransport(env)
+            self.assertEqual(ctx.exception.args[0], "CODEX_HOME_OVERRIDE_REFUSED")
+
+            env.pop("CODEX_HOME")
+            env["PATH"] = str(Path(tmp) / "untrusted")
+            env["UNTRUSTED_OVERRIDE"] = "x"
+            tr2 = codex_session.CodexQuotaTransport(env)
+            self.assertNotIn("untrusted", tr2.clean_env["PATH"])
+            self.assertNotIn("UNTRUSTED_OVERRIDE", tr2.clean_env)
 
 
 class TestP5CodexPreflight(unittest.TestCase):
@@ -1404,14 +1554,14 @@ class TestP5CodexPreflight(unittest.TestCase):
         marker, result = preflight.run_preflight(make_preflight_env(), transport=tr)
         self.assertEqual(marker, "CODEX_PREFLIGHT_PASS")
         self.assertEqual(tr.calls, 1)
-        self.assertEqual(result["model_recorded"], "gpt-5.5")
+        self.assertEqual(result["model_recorded"], "gpt-6.3-astra")
         self.assertEqual(result["output_tokens"], 9)
         for k in ("neon_used", "deepseek_used", "permit_used", "reservation_used"):
             self.assertIs(result[k], False)
 
     def test_preflight_model_failures(self):
         for kw, code in (
-            ({ "rollout_models": ["gpt-6-astra"]}, "MODEL_MISMATCH"),
+            ({ "rollout_models": ["gpt-5.5"]}, "MODEL_NOT_ALLOWLISTED"),
             ({"rollout": "missing"}, "CODEX_ROLLOUT_MISSING"),
             ({"include_model": False}, "CODEX_MODEL_UNREPORTED"),
         ):
@@ -1420,7 +1570,7 @@ class TestP5CodexPreflight(unittest.TestCase):
                 preflight.run_preflight(make_preflight_env(), transport=tr)
             self.assertEqual(ctx.exception.args[0], code)
             self.assertEqual(tr.calls, 1)
-        self.assertEqual(preflight.CODE_MAP["MODEL_MISMATCH"], "CODEX_MODEL_MISMATCH")
+        self.assertEqual(preflight.CODE_MAP["MODEL_NOT_ALLOWLISTED"], "MODEL_NOT_ALLOWLISTED")
         self.assertEqual(preflight.CODE_MAP["CODEX_ROLLOUT_MISSING"], "CODEX_MODEL_UNREPORTED")
         self.assertEqual(preflight.CODE_MAP["CODEX_TIMEOUT"], "CODEX_TIMEOUT")
         self.assertEqual(preflight.CODE_MAP["CODEX_EXIT_NONZERO"], "CODEX_QUOTA_OR_AUTH_FAIL")
@@ -1475,3 +1625,497 @@ class TestP5CodexPreflight(unittest.TestCase):
         h = hashlib.sha256((CANDIDATE / "p5_codex_session.py").read_bytes()).hexdigest()
         self.assertIn(h, wf[: wf.index("  codex_preflight_lab:")])
         self.assertIn("inputs.mode == 'p5_run'", wf)
+
+
+def _stdout_reroute(source, target):
+    return {
+        "type": "item.completed",
+        "item": {"type": "error", "message": f"model rerouted: {source} -> {target} (HighRiskCyberActivity)"},
+    }
+
+
+def _simulate_run(mutator=None, durable=None):
+    durable = durable or FakeDurableP5Authority()
+    if durable.permit is None:
+        durable.install_permit(make_envelope())
+    calls, events = [], []
+
+    def post(provider, body):
+        raw, tag = make_any_response(provider, body, seq=len(calls) + 1)
+        calls.append(provider)
+        if mutator is not None:
+            raw = mutator(provider, raw, len(calls) - 1)
+        return raw
+
+    with _tempfile.TemporaryDirectory() as tmp:
+        try:
+            receipt = runner.run(
+                make_env(),
+                now_fn=lambda: VALID_NOW,
+                post_fn=post,
+                durable_authority=durable,
+                report_fn=lambda m, o: events.append((m, o)),
+                receipt_dir=tmp,
+            )
+            return receipt, None, durable, calls, events
+        except auth.Stop as exc:
+            return None, exc.args[0], durable, calls, events
+
+
+class TestP5AutomaticModelAndCliVersion(unittest.TestCase):
+    def test_every_allowlisted_model_is_recorded(self):
+        expected = {
+            "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol",
+            "gpt-6.1-terra", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna",
+        }
+        self.assertEqual(set(auth.CODEX_MODEL_ALLOWLIST), expected)
+        for model in sorted(expected):
+            with self.subTest(model=model):
+                doc, _, _, cost = auth.inspect_codex_response(make_codex_envelope({}, model=model))
+                self.assertEqual(doc["model_initial"], model)
+                self.assertEqual(doc["model_effective"], model)
+                self.assertIs(doc["rerouted"], False)
+                self.assertEqual(cost, 0)
+                self.assertEqual(doc["codex_backend_model_attestation"], "NOT_ATTESTED")
+
+    def test_nonallowlisted_and_missing_models_stop(self):
+        for field in ("turn_context_models", "session_configured_models",
+                      "token_usage_record_models", "other_models"):
+            for bad, code in (("gpt-5.5", "MODEL_NOT_ALLOWLISTED"),
+                              ("gpt-5.6-sol", "MODEL_NOT_ALLOWLISTED"),
+                              (None, "CODEX_MODEL_UNREPORTED")):
+                with self.subTest(field=field, bad=bad):
+                    env = json.loads(make_codex_envelope({}))
+                    env["rollout_model_evidence"][field] = [bad]
+                    with self.assertRaises(auth.Stop) as ctx:
+                        auth.inspect_codex_response(auth.canonical_json(env))
+                    self.assertEqual(ctx.exception.args[0], code)
+
+    def test_allowed_reroute_is_recorded_in_durable_evidence_and_stdout(self):
+        def reroute(provider, raw, idx):
+            if provider != "openai":
+                return raw
+            env = json.loads(raw)
+            events = [json.loads(line) for line in env["stdout"].splitlines()]
+            events.insert(2, _stdout_reroute("gpt-6.3-astra", "gpt-6.2-sol"))
+            env["stdout"] = "\n".join(json.dumps(e) for e in events)
+            return auth.canonical_json(env)
+
+        receipt, error, durable, calls, events = _simulate_run(reroute)
+        self.assertIsNone(error)
+        self.assertEqual(len(calls), 21)
+        gpt = [e for e in durable.call_evidence if e["provider"] == "openai"]
+        self.assertEqual(len(gpt), 11)
+        for e in gpt:
+            self.assertEqual(e["model_initial"], "gpt-6.3-astra")
+            self.assertEqual(e["model_effective"], "gpt-6.2-sol")
+            self.assertIs(e["rerouted"], True)
+            self.assertEqual(e["codex_cli_version"], "0.177.3")
+        public = [
+            o for m, o in events
+            if m in ("P5_L4_CALL_SETTLED", "P5_L4_DIALOGUE_TURN_SETTLED") and o["provider"] == "openai"
+        ]
+        self.assertEqual(len(public), 11)
+        self.assertTrue(all(o["model_effective"] == "gpt-6.2-sol" and o["rerouted"] for o in public))
+
+        doc, *_ = auth.inspect_codex_response(
+            make_codex_envelope({}, rerouted=True, reroute_to="gpt-6-luna")
+        )
+        self.assertEqual((doc["model_initial"], doc["model_effective"], doc["rerouted"]),
+                         ("gpt-6.3-astra", "gpt-6-luna", True))
+
+    def test_reroutes_outside_allowlist_or_malformed_stop(self):
+        cases = [
+            (make_codex_envelope({}, rerouted=True, reroute_to="gpt-5.5"), "MODEL_NOT_ALLOWLISTED"),
+            (make_codex_envelope({}, extra_events=[_stdout_reroute("gpt-6.3-astra", "gpt-5.2")]),
+             "MODEL_NOT_ALLOWLISTED"),
+            (make_codex_envelope({}, extra_events=[_stdout_reroute("gpt-5.2", "gpt-6.3-astra")]),
+             "MODEL_NOT_ALLOWLISTED"),
+            (make_codex_envelope({}, extra_events=[
+                {"type": "item.completed", "item": {"type": "error", "message": "model rerouted: broken"}}
+            ]), "CODEX_MODEL_REROUTED"),
+            (make_codex_envelope({}, extra_events=[_stdout_reroute("gpt-6-luna", "gpt-6.2-sol")]),
+             "CODEX_MODEL_REROUTED"),
+        ]
+        bare = json.loads(make_codex_envelope({}))
+        bare["rollout_model_evidence"]["model_rerouted"] = True
+        cases.append((auth.canonical_json(bare), "CODEX_MODEL_REROUTED"))
+        for raw, code in cases:
+            with self.subTest(code=code):
+                with self.assertRaises(auth.Stop) as ctx:
+                    auth.inspect_codex_response(raw)
+                self.assertEqual(ctx.exception.args[0], code)
+
+    def test_preflight_shows_effective_allowlisted_model(self):
+        tr = _FakeCodexTransport(make_codex_envelope(
+            {"preflight": "ok"}, model="gpt-6-luna", inp=120, out=9
+        ))
+        marker, result = preflight.run_preflight(make_preflight_env(), transport=tr)
+        self.assertEqual(marker, "CODEX_PREFLIGHT_PASS")
+        self.assertEqual(result["model_effective"], "gpt-6-luna")
+        self.assertEqual(result["codex_cli_version"], "0.177.3")
+        self.assertIs(result["paid_route_authorized"], False)
+
+    def test_cli_version_gate(self):
+        for version in ("0.177.2", "0.104.0", "0.99.99", "0.177.3-alpha.1"):
+            with self.subTest(version=version):
+                tr = _FakeCodexTransport(make_codex_envelope({"preflight": "ok"}))
+                tr.cli_version = version
+                with mock.patch.object(tr, "preflight_chatgpt_login") as login:
+                    with self.assertRaises(auth.Stop) as ctx:
+                        preflight.run_preflight(make_preflight_env(), transport=tr)
+                    login.assert_not_called()
+                self.assertEqual(ctx.exception.args[0], "CODEX_CLI_TOO_OLD")
+                self.assertEqual(tr.calls, 0)
+                self.assertEqual(preflight.CODE_MAP["CODEX_CLI_TOO_OLD"], "CODEX_CLI_TOO_OLD")
+        for version in (None, "", "arbitrary free text", 177):
+            with self.subTest(version=version):
+                tr = _FakeCodexTransport(make_codex_envelope({"preflight": "ok"}))
+                tr.cli_version = version
+                with self.assertRaises(auth.Stop) as ctx:
+                    preflight.run_preflight(make_preflight_env(), transport=tr)
+                self.assertEqual(ctx.exception.args[0], "CODEX_CLI_VERSION_UNKNOWN")
+                self.assertEqual(tr.calls, 0)
+        for version in ("0.177.3", "0.177.10", "0.180.0", "1.0.0"):
+            self.assertEqual(auth.require_supported_codex_cli(version), version)
+
+        with _tempfile.TemporaryDirectory() as tmp:
+            helper = TestP5CodexRolloutModelEvidence()
+            tr, state, real_home = helper._transport_fixture(tmp)
+            tr.cli_version = "0.177.2"
+            with self.assertRaises(auth.Stop) as ctx:
+                tr.call(auth.build_scenario_body("R01", "openai"))
+            self.assertEqual(ctx.exception.args[0], "CODEX_CLI_TOO_OLD")
+            self.assertEqual(state["cmds"], [])
+
+            durable = FakeDurableP5Authority()
+            durable.install_permit(make_envelope())
+            with self.assertRaises(auth.Stop) as ctx:
+                runner.run(
+                    make_env(), now_fn=lambda: VALID_NOW, codex_transport=tr,
+                    durable_authority=durable, report_fn=lambda m, o: None, receipt_dir=tmp,
+                )
+            self.assertEqual(ctx.exception.args[0], "CODEX_CLI_TOO_OLD")
+            self.assertIsNone(durable.reservation)
+
+
+class TestP5PaidRouteControls(unittest.TestCase):
+    def test_paid_route_disabled_and_preflight_default(self):
+        self.assertIs(DEFAULT_PAID_ROUTE_ENABLED, False)
+        with mock.patch.object(auth, "PAID_ROUTE_ENABLED", False):
+            _, error, durable, calls, _ = _simulate_run()
+        self.assertEqual(error, "P5_PAID_ROUTE_DISABLED")
+        self.assertEqual(calls, [])
+        self.assertIsNone(durable.reservation)
+        wf = (ROOT / ".github/workflows/general26-p5-supertest-l4-lab.yml").read_text(encoding="utf-8")
+        mode = wf[wf.index("      mode:"):wf.index("      prior_exposure_micro:")]
+        self.assertIn('default: "codex_preflight"', mode)
+        paid = wf[wf.index("  supertest_l4_lab:"):wf.index("  codex_preflight_lab:")]
+        condition = paid[:paid.index("    environment: lab")]
+        self.assertIn("&& false", condition)
+
+    def test_binary_hashes_are_bound_to_gate(self):
+        with _tempfile.TemporaryDirectory() as tmp:
+            tr, state, _ = TestP5CodexRolloutModelEvidence()._transport_fixture(tmp)
+            actual = tr.current_binaries()
+            plan = auth.compute_plan_sha256()
+            gate = auth.compute_owner_gate_sha256(SOURCE_SHA, plan, 0, binary_sha256=actual)
+
+            def env_for(values):
+                env = make_env(gate=gate)
+                env.update({
+                    "P5_NODE_SHA256": values["node_sha256"],
+                    "P5_CODEX_JS_SHA256": values["codex_js_sha256"],
+                    "P5_PYTHON_SHA256": values["python_sha256"],
+                })
+                return env
+
+            for key in auth.CODEX_BINARY_KEYS:
+                changed = dict(actual)
+                changed[key] = "f" * 64
+                durable = FakeDurableP5Authority()
+                durable.install_permit(make_envelope())
+                with self.subTest(key=key), self.assertRaises(auth.Stop) as ctx:
+                    runner.run(env_for(changed), now_fn=lambda: VALID_NOW, codex_transport=tr,
+                               durable_authority=durable, report_fn=lambda m, o: None, receipt_dir=tmp)
+                self.assertEqual(ctx.exception.args[0], "OWNER_GATE_MISMATCH")
+                self.assertIsNone(durable.reservation)
+
+            # The gate matches other hashes, but the installed binaries differ.
+            other_gate = auth.compute_owner_gate_sha256(SOURCE_SHA, plan, 0, binary_sha256=TEST_BINARIES)
+            env = env_for(TEST_BINARIES)
+            env["P5_OWNER_GATE_SHA256"] = other_gate
+            durable = FakeDurableP5Authority()
+            durable.install_permit(make_envelope())
+            with self.assertRaises(auth.Stop) as ctx:
+                runner.run(env, now_fn=lambda: VALID_NOW, codex_transport=tr,
+                           durable_authority=durable, report_fn=lambda m, o: None, receipt_dir=tmp)
+            self.assertEqual(ctx.exception.args[0], "CODEX_BINARY_MISMATCH")
+            self.assertEqual(state["cmds"], [])
+            self.assertIsNone(durable.reservation)
+
+            env = env_for(actual)
+            env["P5_NODE_SHA256"] = ""
+            with self.assertRaises(auth.Stop) as ctx:
+                runner.run(env, now_fn=lambda: VALID_NOW, codex_transport=tr,
+                           durable_authority=durable, report_fn=lambda m, o: None, receipt_dir=tmp)
+            self.assertEqual(ctx.exception.args[0], "CODEX_BINARY_PINS_REQUIRED")
+
+            marker, result = preflight.run_preflight(make_preflight_env(), transport=tr)
+            self.assertEqual(marker, "CODEX_PREFLIGHT_PASS")
+            line = marker + " " + json.dumps(result)
+            self.assertEqual(auth.binary_pins_from_preflight(line), actual)
+
+            Path(tr.codex_bin).write_text("// changed", encoding="utf-8")
+            with self.assertRaises(auth.Stop) as ctx:
+                tr.verify_binaries(actual)
+            self.assertEqual(ctx.exception.args[0], "CODEX_BINARY_MISMATCH")
+
+    def test_fence_checked_before_every_paid_post_and_loss_freezes(self):
+        durable = FakeDurableP5Authority()
+        durable.install_permit(make_envelope())
+        checks = []
+        original = durable.confirm_fence
+
+        def confirm(envelope):
+            checks.append(len(durable.call_evidence))
+            return original(envelope)
+
+        durable.confirm_fence = confirm
+        _, error, durable, calls, _ = _simulate_run(durable=durable)
+        self.assertIsNone(error)
+        self.assertEqual(checks, [i for i, p in enumerate(calls) if p == "deepseek"])
+        self.assertEqual(len(checks), 10)
+
+        for lost_at in (1, 2, 10):
+            with self.subTest(lost_at=lost_at):
+                durable = FakeDurableP5Authority()
+                durable.install_permit(make_envelope())
+                original = durable.confirm_fence
+                count = [0]
+
+                def lose(envelope, original=original, count=count, lost_at=lost_at):
+                    count[0] += 1
+                    state = original(envelope)
+                    if count[0] == lost_at:
+                        state["run_id"] = "999"
+                    return state
+
+                durable.confirm_fence = lose
+                _, error, durable, calls, _ = _simulate_run(durable=durable)
+                self.assertEqual(error, "DURABLE_FENCE_INVALID")
+                self.assertEqual(calls.count("deepseek"), lost_at - 1)
+                self.assertEqual(durable.reservation["status"], "UNCERTAIN_FROZEN")
+                self.assertEqual(durable.reservation["reserved_micro"], 50000)
+
+    def test_p2_custody_loader_verifies_sources(self):
+        import types
+        before = {k: sys.modules.get(k) for k in ("core", "p5_p2_tls_probe")}
+        with runner.load_p2_custody() as tls:
+            self.assertIsInstance(tls, types.ModuleType)
+            self.assertEqual(tls.AREA, runner.SIGNED_CLIENT_AREA)
+            self.assertEqual(tls.HOST_PIN, auth.HOST_PIN)
+        self.assertEqual(before, {k: sys.modules.get(k) for k in before})
+
+        name = "p5_p2_tls_probe"
+        bad = dict(runner.P2_CUSTODY_SOURCES)
+        bad[name] = (bad[name][0], "0" * 64)
+        with mock.patch.object(runner, "P2_CUSTODY_SOURCES", bad):
+            with self.assertRaises(auth.Stop) as ctx:
+                with runner.load_p2_custody():
+                    self.fail("unverified custody module loaded")
+        self.assertEqual(ctx.exception.args[0], "DRIVER_CUSTODY_REFUSED")
+
+
+class TestP5WorkflowLauncher(unittest.TestCase):
+    """Execute the actual workflow launcher scripts, redirecting only the fixed
+    Windows Python executable to the interpreter running this test."""
+
+    def _script(self, job):
+        import textwrap
+        wf = (ROOT / ".github/workflows/general26-p5-supertest-l4-lab.yml").read_text(encoding="utf-8")
+        start = wf.index("  " + job + ":")
+        begin = wf.index("        run: |\n", start) + len("        run: |\n")
+        lines = []
+        for line in wf[begin:].splitlines(keepends=True):
+            if line.strip() and not line.startswith(" " * 10):
+                break
+            lines.append(line)
+        return textwrap.dedent("".join(lines))
+
+    def _launch(self, job, *, tamper=False, forbidden=False):
+        import copy
+        import io
+        import os
+        import subprocess as sp
+        import textwrap
+
+        with _tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            root = base / "repo"
+            cand = root / "experimentos/general26/p5_supertest_l4_candidate"
+            cand.mkdir(parents=True)
+            script = self._script(job)
+            tree = ast.parse(script)
+            pins = None
+            for node in tree.body:
+                if isinstance(node, ast.Assign) and any(
+                    isinstance(t, ast.Name) and t.id == "PINS" for t in node.targets
+                ):
+                    pins = ast.literal_eval(node.value)
+            self.assertIsNotNone(pins)
+
+            # Replace only the main program with a probe that uses the real
+            # p5_runner.pop_secrets implementation over the delivered environment.
+            names = list(pins)
+            runner_src = (CANDIDATE / "p5_runner.py").read_bytes()
+            contents = {
+                "p5_authority.py": (CANDIDATE / "p5_authority.py").read_bytes(),
+                "p5_codex_session.py": (CANDIDATE / "p5_codex_session.py").read_bytes(),
+                "p5_runner.py": (
+                    b"import ast, hashlib, json, os, re, sys\n"
+                    + b"import p5_authority as auth\n"
+                    + ("SRC = " + repr(runner_src.decode("utf-8")) + "\n").encode()
+                    + b"tree = ast.parse(SRC)\n"
+                    + b"fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'pop_secrets')\n"
+                    + b"FORBIDDEN_ENV_KEYS = frozenset(('GENERAL_LAB_P5_OPENAI_API_KEY', 'OPENAI_API_KEY'))\n"
+                    + b"exec(compile(ast.Module(body=[fn], type_ignores=[]), 'pop_secrets', 'exec'))\n"
+                    + b"host, pw, key = pop_secrets(os.environ, require_db=False)\n"
+                    + b"print(json.dumps({'host': bool(host), 'password': bool(pw), 'key': bool(key),"
+                      b"'remaining': [k for k in auth.SECRETS if k in os.environ]}))\n"
+                ),
+                "p5_codex_preflight.py": (
+                    b"import json, os\n"
+                    b"print(json.dumps({'preflight': True, 'secrets': sorted(k for k in os.environ if k.startswith('GENERAL_LAB_'))}))\n"
+                ),
+            }
+            for name in names:
+                data = contents[name]
+                (cand / name).write_bytes(data)
+                script = script.replace(pins[name], hashlib.sha256(data).hexdigest())
+            if tamper:
+                (cand / names[0]).write_bytes(b"raise SystemExit('tampered')")
+
+            local = base / "local"
+            py = local / "GENERAL/operador-venv/Scripts/python.exe"
+            py.parent.mkdir(parents=True)
+            py.write_bytes(b"")
+            system = base / "windows"
+            (system / "System32").mkdir(parents=True)
+            profile = base / "profile"
+            profile.mkdir()
+            work = base / "work"
+            work.mkdir()
+            output = base / "out.json"
+
+            env = {
+                "RUNNER_NAME": "GENERAL-LAB-WINDOWS", "RUNNER_OS": "Windows",
+                "RUNNER_ARCH": "X64", "RUNNER_ENVIRONMENT": "self-hosted",
+                "LOCALAPPDATA": str(local), "SYSTEMROOT": str(system),
+                "USERPROFILE": str(profile), "GITHUB_WORKSPACE": str(root),
+                "RUNNER_TEMP": str(work), "PATH": str(base / "untrusted"),
+                "GENERAL_LAB_PGHOST": "synthetic-host",
+                "GENERAL_LAB_P5_ONCE_PASSWORD": "synthetic-password-123456",
+                "GENERAL_LAB_P5_DEEPSEEK_API_KEY": "synthetic-deepseek-key",
+            }
+            if job == "codex_preflight_lab" and not forbidden:
+                for k in ("GENERAL_LAB_PGHOST", "GENERAL_LAB_P5_ONCE_PASSWORD",
+                          "GENERAL_LAB_P5_DEEPSEEK_API_KEY"):
+                    env.pop(k)
+
+            context = dict(preflight.EXPECTED_ENV)
+            env.update(context)
+            launched = []
+            real_run = sp.run
+
+            def run_child(cmd, **kwargs):
+                self.assertEqual(cmd[0], str(py))
+                for key, value in context.items():
+                    self.assertEqual(kwargs["env"].get(key), value, key)
+                self.assertEqual(cmd[1:5], ["-I", "-B", "-S", "-c"])
+                self.assertFalse(any(k.startswith("GENERAL_LAB_") for k in kwargs["env"]))
+                proc = real_run([sys.executable] + cmd[1:], capture_output=True, **kwargs)
+                launched.append(proc)
+                return proc
+
+            import types
+            fake_subprocess = types.SimpleNamespace(run=run_child)
+            real_import = __import__
+
+            def importing(name, *args, **kwargs):
+                if name == "subprocess":
+                    return fake_subprocess
+                return real_import(name, *args, **kwargs)
+
+            import builtins
+            scope = {"__builtins__": dict(vars(builtins), __import__=importing)}
+            stdout = io.StringIO()
+            import contextlib
+            exit_code = None
+            with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(stdout):
+                try:
+                    exec(compile(script, "<workflow>", "exec"), scope)
+                except SystemExit as exc:
+                    exit_code = exc.code
+                leftover = [k for k in ("GENERAL_LAB_PGHOST", "GENERAL_LAB_P5_ONCE_PASSWORD",
+                                        "GENERAL_LAB_P5_DEEPSEEK_API_KEY") if k in os.environ]
+            result = {
+                "exit": exit_code,
+                "stdout": stdout.getvalue(),
+                "launched": len(launched),
+                "child": launched[0].stdout.decode() if launched else "",
+                "child_err": launched[0].stderr.decode() if launched else "",
+                "leftover": leftover,
+            }
+            return result
+
+    def test_paid_launcher_delivers_secrets_to_program_then_scrubs(self):
+        r = self._launch("supertest_l4_lab")
+        self.assertEqual(r["exit"], 0, r)
+        self.assertEqual(json.loads(r["child"]), {
+            "host": True, "password": True, "key": True, "remaining": []
+        })
+        self.assertEqual(r["leftover"], [])
+
+    def test_launcher_refuses_tampered_source(self):
+        for job in ("supertest_l4_lab", "codex_preflight_lab"):
+            with self.subTest(job=job):
+                r = self._launch(job, tamper=True)
+                self.assertEqual(r["exit"], 2)
+                self.assertEqual(r["launched"], 0)
+                self.assertIn("PIN_MISMATCH", r["stdout"])
+
+    def test_preflight_launcher_is_isolated(self):
+        r = self._launch("codex_preflight_lab")
+        self.assertEqual(r["exit"], 0, r)
+        self.assertEqual(json.loads(r["child"]), {"preflight": True, "secrets": []})
+        r = self._launch("codex_preflight_lab", forbidden=True)
+        self.assertEqual(r["exit"], 2)
+        self.assertEqual(r["launched"], 0)
+        self.assertIn("PREFLIGHT_SECRET_PRESENT", r["stdout"])
+
+
+class TestP5DriverFailureStopsBeforeDatabase(unittest.TestCase):
+    def test_driver_custody_failure_prevents_connection_and_admission(self):
+        with _tempfile.TemporaryDirectory() as tmp:
+            tr, state, _ = TestP5CodexRolloutModelEvidence()._transport_fixture(tmp)
+            py = Path(sys.executable).resolve()
+            with mock.patch.object(sys, "executable", str(py)):
+                actual = tr.current_binaries()
+            gate = auth.compute_owner_gate_sha256(
+                SOURCE_SHA, auth.compute_plan_sha256(), 0, binary_sha256=actual
+            )
+            env = make_env(gate=gate)
+            env.update({
+                "P5_NODE_SHA256": actual["node_sha256"],
+                "P5_CODEX_JS_SHA256": actual["codex_js_sha256"],
+                "P5_PYTHON_SHA256": actual["python_sha256"],
+            })
+            with mock.patch.object(runner, "pop_secrets", return_value=("host", "password", DEEPSEEK_KEY)), \
+                 mock.patch.object(runner, "NeonDurableAuthority") as db:
+                with self.assertRaises(auth.Stop) as ctx:
+                    runner.run(env, now_fn=lambda: VALID_NOW, codex_transport=tr,
+                               report_fn=lambda m, o: None, receipt_dir=tmp)
+                db.assert_not_called()
+            self.assertEqual(ctx.exception.args[0], "DRIVER_CUSTODY_REFUSED")
+            self.assertEqual(state["homes"], [])

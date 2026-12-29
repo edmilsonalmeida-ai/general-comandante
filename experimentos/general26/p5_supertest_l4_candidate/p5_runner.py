@@ -12,12 +12,11 @@ revoked to NOLOGIN atomically on admit_and_reserve):
 - GPT side: reuses the 2026-12-09 Codex CLI precedent (runs 48397570082 & 48404199484)
   via personal ChatGPT Plus login (forced_login_method="chatgpt", --sandbox read-only,
   --ignore-user-config, tools/web/plugins/hooks/MCP disabled) in a fresh temp
-  directory, with --model pinned and a fresh per-call CODEX_HOME (copy of the
-  ChatGPT auth.json only) so the persisted rollout records the model. Zero OpenAI API key, zero fallback, zero retries.
+  directory, Codex selecting the model with the native Codex login so the persisted rollout records the model. Zero OpenAI API key, zero fallback, zero retries.
 - DeepSeek side: stdlib HTTPS POST with GENERAL_LAB_P5_DEEPSEEK_API_KEY only.
 - Public stdout emits ONLY closed-vocabulary JSON + SHA-256 digests (no free text).
 """
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import ctypes
 from datetime import datetime, timezone
 import hashlib
@@ -30,6 +29,7 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import types
 import urllib.error
 import urllib.request
 
@@ -40,7 +40,6 @@ if "p5_authority" not in sys.modules:
 import p5_authority as auth
 import p5_codex_session as codex_session
 from p5_codex_session import (  # noqa: E402  (shared Codex path, also used by the preflight)
-    CODEX_STRIP_ENV_RE,
     CHATGPT_LOGIN_RE,
     CodexQuotaTransport,
     build_codex_base_cfg,
@@ -110,58 +109,171 @@ def supported_libpq(version):
     return type(version) is int and version == EXPECTED_WINDOWS_LIBPQ_VERSION
 
 
+# Unchanged P2 custody verifier from main. Bytes are verified before execution.
+P2_CUSTODY_SOURCES = {
+    "core.p2_windows_acl35": ("core/p2_windows_acl35.py", "c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f"),
+    "core.p2_windows_filesystem35": ("core/p2_windows_filesystem35.py", "9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25"),
+    "core.p2_windows_store35": ("core/p2_windows_store35.py", "a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4"),
+    "p5_p2_tls_probe": ("experimentos/general35/g4_signed_tls_candidate/tls_probe.py", "918c60d323f084e7eed1fe5ccc18adab17dba7e309174c298908e28d08930b0c"),
+}
+
+
+@contextmanager
+def load_p2_custody():
+    repo = Path(__file__).resolve().parents[3]
+    verified = {}
+    for name, (relative, digest) in P2_CUSTODY_SOURCES.items():
+        path = repo / relative
+        auth.req(path.is_file() and not path.is_symlink() and path.resolve(strict=True) == path,
+                 "DRIVER_CUSTODY_REFUSED")
+        raw = path.read_bytes()
+        auth.req(0 < len(raw) <= 131072 and hashlib.sha256(raw).hexdigest() == digest,
+                 "DRIVER_CUSTODY_REFUSED")
+        verified[name] = (path, raw)
+
+    names = ["core"] + list(verified)
+    previous = {name: sys.modules.get(name) for name in names}
+    try:
+        core = types.ModuleType("core")
+        core.__path__ = []
+        sys.modules["core"] = core
+        for name, (path, raw) in verified.items():
+            module = types.ModuleType(name)
+            module.__file__ = str(path)
+            sys.modules[name] = module
+            if name.startswith("core."):
+                setattr(core, name.split(".", 1)[1], module)
+            exec(compile(raw, str(path), "exec"), module.__dict__)
+        yield sys.modules["p5_p2_tls_probe"]
+    finally:
+        for name, module in previous.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
+
+
+def require_clean_driver_env():
+    for key in os.environ:
+        upper = key.upper()
+        auth.req(
+            not upper.startswith(("SSL_CERT_", "OPENSSL_", "PG", "PSYCOPG_"))
+            and upper != "SSLKEYLOGFILE",
+            "DRIVER_ENV_REFUSED",
+        )
+
+
+@contextmanager
+def p2_signed_client_custody(env):
+    """Same custody checks as the successful P2 run: policy, ACLs, manifest,
+    EnterpriseDB signatures and DLL locks held for the whole database session."""
+    stack = ExitStack()
+    try:
+        try:
+            auth.req(
+                sys.platform == "win32" and sys.flags.isolated and sys.flags.no_site
+                and sys.flags.dont_write_bytecode and sys.flags.optimize == 0,
+                "DRIVER_CUSTODY_REFUSED",
+            )
+            require_clean_driver_env()
+            tls = stack.enter_context(load_p2_custody())
+            auth.req(
+                tls.AREA == SIGNED_CLIENT_AREA and tls.HOST_PIN == auth.HOST_PIN
+                and env.get("LOCALAPPDATA") == os.environ.get("LOCALAPPDATA"),
+                "DRIVER_CUSTODY_REFUSED",
+            )
+            safe = {k: v for k, v in os.environ.items() if k.upper() in {
+                "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "USERPROFILE", "LOCALAPPDATA",
+                "TEMP", "TMP", "USERNAME", "COMPUTERNAME"}}
+            safe["PATH"] = str(Path(safe["SYSTEMROOT"]) / "System32")
+            policy = tls.enforced_policy(safe)
+            scope = stack.enter_context(tls.reopen_client_root())
+            snap = tls.tree_snapshot(scope)
+            digests = tls.tree_digests(scope, snap)
+            auth.req(tls.manifest_digest(digests) == tls.MANIFEST, "DRIVER_CUSTODY_REFUSED")
+            root = Path(env["LOCALAPPDATA"]) / SIGNED_CLIENT_AREA
+            auth.req(Path(scope.directory) == root, "DRIVER_CUSTODY_REFUSED")
+            client = root / "client"
+            dlls = list(client.iterdir())
+            auth.req(
+                len(dlls) == 28 and all(d.suffix.casefold() == ".dll" for d in dlls)
+                and (client / "libpq.dll").is_file(),
+                "DRIVER_CUSTODY_REFUSED",
+            )
+            tls.signatures(client, safe)
+            stack.enter_context(tls.hold_client_dlls(scope, dlls))
+            auth.req(tls.tree_snapshot(scope) == snap and tls.tree_digests(scope, snap) == digests,
+                     "DRIVER_CUSTODY_REFUSED")
+        except auth.Stop:
+            raise
+        except Exception:
+            raise auth.Stop("DRIVER_CUSTODY_REFUSED") from None
+        yield
+        try:
+            auth.req(tls.tree_snapshot(scope) == snap and tls.tree_digests(scope, snap) == digests,
+                     "DRIVER_CUSTODY_REFUSED")
+            auth.req(tls.enforced_policy(safe) == policy, "DRIVER_CUSTODY_REFUSED")
+        except auth.Stop:
+            raise
+        except Exception:
+            raise auth.Stop("DRIVER_CUSTODY_REFUSED") from None
+    finally:
+        stack.close()
+
+
 @contextmanager
 def verified_windows_driver(env):
-    """Load the P2-proven signed Windows libpq.dll + psycopg + certifi bundle."""
-    auth.req(sys.platform == "win32", "PLATFORM")
-    auth.req("psycopg" not in sys.modules, "DRIVER_REFUSED")
-    local = env.get("LOCALAPPDATA", "")
-    sysroot = env.get("SYSTEMROOT", "")
-    auth.req(bool(local) and bool(sysroot), "DRIVER_REFUSED")
-    root = Path(local) / SIGNED_CLIENT_AREA
-    client = root / "client"
-    site = root / "site"
-    auth.req(
-        client.is_dir()
-        and not client.is_symlink()
-        and site.is_dir()
-        and not site.is_symlink(),
-        "DRIVER_REFUSED",
-    )
-    sys.path.insert(0, str(site))
-    os.environ["PSYCOPG_IMPL"] = "python"
-    os.environ["PATH"] = str(client) + os.pathsep + str(Path(sysroot) / "System32")
-    with os.add_dll_directory(str(client)):
-        import certifi
-        import psycopg
-        from psycopg.pq import _pq_ctypes
-        from ctypes import wintypes
-
-        fn = ctypes.windll.kernel32.GetModuleFileNameW
-        fn.argtypes = (wintypes.HMODULE, wintypes.LPWSTR, wintypes.DWORD)
-        fn.restype = wintypes.DWORD
-        buf = ctypes.create_unicode_buffer(32768)
-        n = fn(_pq_ctypes.pq._handle, buf, len(buf))
-        ca = Path(certifi.where()).resolve(strict=True)
+    """Load the P2-proven signed Windows libpq.dll + psycopg + certifi bundle only
+    after, and while holding, the P2 custody verification."""
+    with p2_signed_client_custody(env):
+        auth.req(sys.platform == "win32", "PLATFORM")
+        auth.req("psycopg" not in sys.modules, "DRIVER_REFUSED")
+        local = env.get("LOCALAPPDATA", "")
+        sysroot = env.get("SYSTEMROOT", "")
+        auth.req(bool(local) and bool(sysroot), "DRIVER_REFUSED")
+        root = Path(local) / SIGNED_CLIENT_AREA
+        client = root / "client"
+        site = root / "site"
         auth.req(
-            0 < n < len(buf)
-            and Path(buf.value).resolve(strict=True) == client / "libpq.dll"
-            and ca == site / "certifi" / "cacert.pem"
-            and supported_libpq(psycopg.pq.version())
-            and psycopg.pq.__impl__ == "python"
-            and site in Path(psycopg.__file__).resolve(strict=True).parents,
+            client.is_dir()
+            and not client.is_symlink()
+            and site.is_dir()
+            and not site.is_symlink(),
             "DRIVER_REFUSED",
         )
-        ctx = ssl.create_default_context(cafile=str(ca))
-        auth.req(
-            ctx.verify_mode == ssl.CERT_REQUIRED
-            and ctx.check_hostname
-            and ctx.keylog_filename is None,
-            "CA_REFUSED",
-        )
-        os.environ["SSL_CERT_FILE"] = str(ca)
-        yield psycopg, ca
+        sys.path.insert(0, str(site))
+        os.environ["PSYCOPG_IMPL"] = "python"
+        os.environ["PATH"] = str(client) + os.pathsep + str(Path(sysroot) / "System32")
+        with os.add_dll_directory(str(client)):
+            import certifi
+            import psycopg
+            from psycopg.pq import _pq_ctypes
+            from ctypes import wintypes
 
+            fn = ctypes.windll.kernel32.GetModuleFileNameW
+            fn.argtypes = (wintypes.HMODULE, wintypes.LPWSTR, wintypes.DWORD)
+            fn.restype = wintypes.DWORD
+            buf = ctypes.create_unicode_buffer(32768)
+            n = fn(_pq_ctypes.pq._handle, buf, len(buf))
+            ca = Path(certifi.where()).resolve(strict=True)
+            auth.req(
+                0 < n < len(buf)
+                and Path(buf.value).resolve(strict=True) == client / "libpq.dll"
+                and ca == site / "certifi" / "cacert.pem"
+                and supported_libpq(psycopg.pq.version())
+                and psycopg.pq.__impl__ == "python"
+                and site in Path(psycopg.__file__).resolve(strict=True).parents,
+                "DRIVER_REFUSED",
+            )
+            ctx = ssl.create_default_context(cafile=str(ca))
+            auth.req(
+                ctx.verify_mode == ssl.CERT_REQUIRED
+                and ctx.check_hostname
+                and ctx.keylog_filename is None,
+                "CA_REFUSED",
+            )
+            os.environ["SSL_CERT_FILE"] = str(ca)
+            yield psycopg, ca
 
 def _classify_db_error(exc):
     diag = getattr(exc, "diag", None)
@@ -261,6 +373,13 @@ class NeonDurableAuthority:
                 evidence_canonical,
                 evidence_sha256,
             ),
+        )
+
+    def confirm_fence(self, envelope):
+        auth.req(self._session_fence is not None, "DURABLE_FENCE_INVALID")
+        return self._call_jsonb(
+            "SELECT general_p5_once.confirm_fence(%s,%s,%s)",
+            (envelope["permit_id"], envelope["envelope_sha256"], self._session_fence),
         )
 
     def settle_run(
@@ -416,9 +535,17 @@ def run(
     deepseek_key = ""
     owned_durable = None
     try:
+        auth.req(auth.PAID_ROUTE_ENABLED is True, "P5_PAID_ROUTE_DISABLED")
         run_id, sha, gate, prior_exposure = validate_context(target_env)
         auth.check_expiry(clock())
         host, db_pass, deepseek_key = pop_secrets(target_env, require_db=(durable_authority is None))
+        binary_sha256 = auth.validate_binary_pins(
+            {
+                "node_sha256": target_env.get("P5_NODE_SHA256", ""),
+                "codex_js_sha256": target_env.get("P5_CODEX_JS_SHA256", ""),
+                "python_sha256": target_env.get("P5_PYTHON_SHA256", ""),
+            }
+        )
 
         envelope = auth.build_authorization_envelope(
             run_id=run_id,
@@ -426,11 +553,15 @@ def run(
             owner_gate_sha256=gate,
             deepseek_key_sha256=auth.sha256_bytes(deepseek_key.encode("ascii")),
             prior_exposure_micro=prior_exposure,
+            binary_sha256=binary_sha256,
         )
 
         # Preflight Codex ChatGPT Plus login BEFORE touching Neon / consuming the permit.
         if post_fn is None:
             codex = codex_transport if codex_transport is not None else CodexQuotaTransport(target_env)
+            version = auth.require_supported_codex_cli(getattr(codex, "cli_version", None))
+            codex.verify_binaries(binary_sha256)
+            codex.expected_binaries = dict(binary_sha256)
             codex.preflight_chatgpt_login()
             codex.preflight_session_recording()
         else:
@@ -467,14 +598,28 @@ def run(
                 finally:
                     authority.close()
 
+        if post_fn is None:
+            report_fn(
+                "P5_L4_CODEX_CLI_VERSION",
+                {"codex_cli_version": version, "minimum_codex_cli_version": auth.CODEX_MIN_CLI_VERSION},
+            )
+
         if durable_authority is not None:
+            if post_fn is None:
+                codex.verify_binaries(binary_sha256)
             receipt = _execute_with(durable_authority, None)
         else:
             with verified_windows_driver(target_env) as (psycopg_mod, ca_path):
+                if post_fn is None:
+                    codex.verify_binaries(binary_sha256)
                 owned_durable = NeonDurableAuthority(
                     psycopg_mod, host=host, password=db_pass, ca_path=ca_path
                 )
-                receipt = _execute_with(owned_durable, ca_path)
+                try:
+                    receipt = _execute_with(owned_durable, ca_path)
+                finally:
+                    owned_durable.close()
+                    owned_durable = None
 
         receipt_path = out_root / "p5_supertest_l4_receipt.json"
         receipt_path.write_bytes(auth.canonical_json(receipt) + b"\n")
