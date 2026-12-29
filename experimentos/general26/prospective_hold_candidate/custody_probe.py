@@ -42,9 +42,16 @@ def _environment_names(names):
     need(len(names)==len(upper) and upper==SAFE_ENV)
 def _native_context():
     need(sys.platform=="win32" and sys.flags.isolated and sys.flags.dont_write_bytecode
-         and sys.flags.no_site and old._BOUND.get() is None)
+         and sys.flags.no_site and sys.flags.optimize==0 and sys.version_info[:2]==(3,11)
+         and old._BOUND.get() is None)
     # Names only; never read or load credential values.
     _environment_names(os.environ)
+    exe=Path(os.environ["LOCALAPPDATA"])/"Programs"/"Python"/"Python311"/"python.exe"
+    need(exe.is_absolute() and Path(sys.executable)==exe and exe.resolve(strict=True)==exe and exe.is_file())
+    # In-memory observation only, before any directory allocation or host path traversal.
+    db=sqlite3.connect(":memory:",isolation_level=None,timeout=2)
+    try:need(old._runtime(db)[:3]==RUNTIME)
+    finally:db.close()
 
 @contextmanager
 def _native_store(*,create):
