@@ -68,6 +68,7 @@ def inspect_native():
                     for path,expected,opts in refs:
                         with api.hold(path,"DIRECTORY_CHANGE") as parent:
                             probe.need(old._directory(api,parent,sid,volume,**opts)==expected)
+                    probe.need(api.token()==token and api.process_integrity()==integrity and api.local()==local)
                     out["observation"]="LEAF_ABSENT_TWICE";out["stage"]="DONE";return out
                 out["observation"]="LEAF_PRESENT"
             out["stage"]="LEAF_ACL"
@@ -101,6 +102,7 @@ def inspect_native():
                         with probe._connection(store,identity,readonly=True,runtime_prefix=probe.RUNTIME) as (db,actual):
                             probe.need(actual==runtime)
                             db.execute("BEGIN")
+                            probe.need(db.execute("PRAGMA user_version").fetchone()==(26,))
                             probe._check_record(db,raw,identity)
                         out["observation"]="ONE_CANONICAL_RECORD_OBSERVED_ONLY"
                         out["record_count"]=1
