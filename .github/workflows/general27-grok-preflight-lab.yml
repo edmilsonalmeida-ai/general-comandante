@@ -1,0 +1,293 @@
+name: GENERAL #27 Grok-only PREFLIGHT (Grok Build CLI, X subscription quota) LAB
+
+# LAB_ONLY. OPERATIONAL_GO=false. WRITE_ESCOLAR=NO_GO.
+# One Grok-only call: no Neon, no DeepSeek, no permit, no GitHub secret. Never dispatches itself.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "grok_preflight (only mode: one Grok-only call via the native Grok Build login; no Neon, no DeepSeek, no permit, no GitHub secret)"
+        required: false
+        default: "grok_preflight"
+        type: choice
+        options:
+          - grok_preflight
+
+permissions: {}
+
+concurrency:
+  group: general27-grok-preflight-lab
+  cancel-in-progress: false
+
+jobs:
+  grok_preflight_lab:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      && (inputs.mode == '' || inputs.mode == 'grok_preflight')
+      && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938'
+      && github.actor_id == '334182461'
+      && github.actor == github.repository_owner
+      && github.triggering_actor == github.actor
+      && github.run_attempt == '1'
+    environment: lab
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 10
+    steps:
+      # No checkout: like the proven P2/P5 launchers (#197), the preflight loads the pinned
+      # modules from the official codeload ZIP of the exact GITHUB_SHA.
+      - name: Grok-only preflight (one call, no Neon, no DeepSeek, no permit, no GitHub secret)
+        shell: python.exe -I -B -S {0}
+        env:
+          G27_MODE: grok_preflight
+        run: |
+          import base64, hashlib, io, json, os, pathlib, re, ssl, stat, subprocess, sys, urllib.request, zipfile
+
+          D = "experimentos/general27/grok_preflight/"
+          PINS = {
+              "grok_session.py": "83bb30860810ff2e9871a1e3b5f852ec6a4ebbf07d6efe646b5cf6a8b063a02a",
+              "grok_preflight.py": "24a00575c36df26640e3426a8b8d8f673865bf386f00638ba73aa47d1b67e3c5",
+          }
+          ORDER = ('grok_session.py', 'grok_preflight.py')
+          SECRETS = ("GENERAL_LAB_PGHOST", "GENERAL_LAB_P5_ONCE_PASSWORD", "GENERAL_LAB_P5_DEEPSEEK_API_KEY")
+          ALLOWED = {
+              "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "USERPROFILE", "LOCALAPPDATA", "APPDATA",
+              "PROGRAMDATA", "PROGRAMFILES", "TEMP", "TMP", "USERNAME", "COMPUTERNAME",
+              "HOMEDRIVE", "HOMEPATH", "COMSPEC", "RUNNER_NAME", "RUNNER_ENVIRONMENT",
+              "RUNNER_OS", "RUNNER_ARCH", "RUNNER_TEMP", "RUNNER_DEBUG", "GITHUB_REPOSITORY",
+              "GITHUB_REF", "GITHUB_EVENT_NAME", "GITHUB_RUN_ATTEMPT", "GITHUB_ACTOR",
+              "GITHUB_RUN_ID", "GITHUB_SHA", "GITHUB_WORKFLOW_SHA", "GITHUB_WORKFLOW_REF",
+              "GITHUB_REPOSITORY_OWNER", "GITHUB_REPOSITORY_ID", "GITHUB_ACTOR_ID", "GITHUB_TRIGGERING_ACTOR",
+              "GITHUB_ACTIONS", "G27_MODE", 
+          }
+          BOOTSTRAP = "import base64, hashlib, json, os, re, sys, types\nstop_marker = \"GROK_PREFLIGHT_STOP\"\nstage = \"INNER_BOOT_ENTER\"\ntry:\n    stage = \"INNER_PIPE_PARSE\"\n    data = json.loads(sys.stdin.buffer.read())\n    stop_marker = data.get(\"stop_marker\", stop_marker)\n    order = data[\"order\"]\n    main = order[-1]\n    modules = {}\n    for name in order:\n        stage = \"INNER_PIN_VERIFY\"\n        raw = base64.b64decode(data[\"sources\"][name])\n        if hashlib.sha256(raw).hexdigest() != data[\"pins\"][name]:\n            raise RuntimeError(\"LAUNCH_PIN_MISMATCH\")\n        modules[name] = raw\n    sys.path.insert(0, data[\"directory\"])\n    delivered = data.pop(\"delivered\")\n    for name in order:\n        mod_name = \"__main__\" if name == main else name[:-3]\n        module = types.ModuleType(mod_name)\n        module.__file__ = data[\"paths\"][name]\n        sys.modules[mod_name] = module\n        stage = \"INNER_MODULE_COMPILE\"\n        compiled = compile(modules[name], module.__file__, \"exec\")\n        if name == main:\n            # Deliver secrets only now; the program consumes them at its start.\n            os.environ.update(delivered)\n            delivered.clear()\n        stage = \"INNER_MODULE_EXEC\"\n        exec(compiled, module.__dict__)\nexcept SystemExit:\n    raise\nexcept BaseException as exc:\n    kinds = (FileNotFoundError, PermissionError, BrokenPipeError, TimeoutError, OSError,\n             KeyError, IndexError, TypeError, UnicodeError, ValueError, AttributeError,\n             NameError, ModuleNotFoundError, ImportError, SyntaxError, AssertionError,\n             MemoryError, RuntimeError, KeyboardInterrupt)\n    kind = \"UNKNOWN\"\n    for cls in kinds:\n        if type(exc) is cls:\n            kind = cls.__name__\n            break\n    if kind == \"UNKNOWN\":\n        for cls in kinds:\n            if isinstance(exc, cls):\n                kind = cls.__name__\n                break\n    code = \"LAUNCH_EXC_\" + kind\n    authority = sys.modules.get(\"grok_session\")\n    stop_type = getattr(authority, \"Stop\", None)\n    trusted_stop = isinstance(stop_type, type) and type(exc) is stop_type\n    if len(exc.args) == 1 and type(exc.args[0]) is str:\n        if type(exc) is RuntimeError and exc.args[0] == \"LAUNCH_PIN_MISMATCH\":\n            code = \"LAUNCH_PIN_MISMATCH\"\n        elif trusted_stop and re.fullmatch(r\"[A-Z0-9_]{3,60}\", exc.args[0]) is not None:\n            code = exc.args[0]\n    report = code + \" stage=\" + stage + \" exception=\" + kind\n    winerror = getattr(exc, \"winerror\", None) if isinstance(exc, OSError) else None\n    if type(winerror) is int and 0 <= winerror <= 2147483647:\n        report += \" winerror=\" + str(winerror)\n    print(stop_marker + \" \" + report, flush=True)\n    raise SystemExit(2)\nfinally:\n    for key in (\"GENERAL_LAB_PGHOST\", \"GENERAL_LAB_P5_ONCE_PASSWORD\", \"GENERAL_LAB_P5_DEEPSEEK_API_KEY\"):\n        os.environ.pop(key, None)\n"
+          class LaunchRefused(RuntimeError):
+              pass
+
+
+          def required_env(name):
+              value = os.environ.get(name)
+              if not value:
+                  raise LaunchRefused("LAUNCH_ENV_MISSING_" + name)
+              return value
+
+
+          def checked_path(path, missing, noncanonical):
+              if path.is_symlink():
+                  raise LaunchRefused(noncanonical)
+              try:
+                  resolved = path.resolve(strict=True)
+              except FileNotFoundError:
+                  raise LaunchRefused(missing) from None
+              if resolved != path:
+                  raise LaunchRefused(noncanonical)
+              return resolved
+
+
+          # Same source mechanism as the proven P2 launcher (no checkout): download the
+          # official codeload ZIP of the exact GITHUB_SHA, take only the closed list of
+          # pinned members, and verify each member's SHA-256. Nothing is read from the
+          # Windows working tree, and GITHUB_WORKSPACE is not used.
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  raise LaunchRefused("LAUNCH_SOURCE_REDIRECT")
+
+
+          def regular_member(info):
+              # The GitHub codeload ZIP stores regular files with create_system 0 and
+              # external_attr 0 (#187). Directories, symlinks and special types never qualify.
+              if info.is_dir() or info.flag_bits & 1 or info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                  return False
+              if info.create_system == 0:
+                  return info.external_attr == 0
+              return info.create_system == 3 and info.external_attr & 0xFFFF == 0 and stat.S_ISREG(info.external_attr >> 16)
+
+
+          def pinned_sources_by_sha():
+              global stage
+              stage = "OUTER_SOURCE_SHA"
+              sha = required_env("GITHUB_SHA")
+              if re.fullmatch("[a-f0-9]{40}", sha) is None or os.getenv("GITHUB_WORKFLOW_SHA") != sha:
+                  raise LaunchRefused("LAUNCH_SOURCE_SHA_REFUSED")
+              stage = "OUTER_SOURCE_DOWNLOAD"
+              context = ssl.create_default_context()
+              if not context.check_hostname or context.verify_mode != ssl.CERT_REQUIRED or context.keylog_filename is not None:
+                  raise LaunchRefused("LAUNCH_SOURCE_TLS_REFUSED")
+              context.minimum_version = ssl.TLSVersion.TLSv1_2
+              client = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(), urllib.request.HTTPSHandler(context=context))
+              url = "https://codeload.github.com/edmilsonalmeida-ai/general-comandante/zip/" + sha
+              try:
+                  with client.open(url, timeout=40) as response:
+                      if response.status != 200 or response.geturl() != url:
+                          raise LaunchRefused("LAUNCH_SOURCE_DOWNLOAD_REFUSED")
+                      archive = response.read(16777217)
+              except LaunchRefused:
+                  raise
+              except Exception:
+                  raise LaunchRefused("LAUNCH_SOURCE_DOWNLOAD_FAILED") from None
+              if not (0 < len(archive) <= 16777216):
+                  raise LaunchRefused("LAUNCH_SOURCE_ARCHIVE_SIZE")
+              stage = "OUTER_SOURCE_ARCHIVE"
+              prefix = "general-comandante-" + sha + "/" + D
+              members = {}
+              try:
+                  with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                      names = bundle.namelist()
+                      if len(names) >= 20000:
+                          raise LaunchRefused("LAUNCH_SOURCE_ARCHIVE_SIZE")
+                      for name in PINS:
+                          member = prefix + name
+                          count = names.count(member)
+                          if count == 0:
+                              raise LaunchRefused("LAUNCH_SOURCE_MISSING")
+                          if count != 1:
+                              raise LaunchRefused("LAUNCH_SOURCE_DUPLICATE")
+                          info = bundle.getinfo(member)
+                          if not regular_member(info):
+                              raise LaunchRefused("LAUNCH_SOURCE_NOT_REGULAR")
+                          if not (0 < info.file_size <= 131072):
+                              raise LaunchRefused("LAUNCH_PIN_MISMATCH")
+                          with bundle.open(info, "r") as handle:
+                              data = handle.read(131073)
+                          if len(data) != info.file_size:
+                              raise LaunchRefused("LAUNCH_SOURCE_NOT_REGULAR")
+                          members[name] = data
+              except LaunchRefused:
+                  raise
+              except Exception:
+                  raise LaunchRefused("LAUNCH_SOURCE_ARCHIVE_INVALID") from None
+              return members
+
+
+          EXCEPTION_TYPES = (
+              (FileNotFoundError, "FileNotFoundError"),
+              (PermissionError, "PermissionError"),
+              (FileExistsError, "FileExistsError"),
+              (IsADirectoryError, "IsADirectoryError"),
+              (NotADirectoryError, "NotADirectoryError"),
+              (BrokenPipeError, "BrokenPipeError"),
+              (TimeoutError, "TimeoutError"),
+              (OSError, "OSError"),
+              (KeyError, "KeyError"),
+              (IndexError, "IndexError"),
+              (TypeError, "TypeError"),
+              (UnicodeError, "UnicodeError"),
+              (ValueError, "ValueError"),
+              (AttributeError, "AttributeError"),
+              (NameError, "NameError"),
+              (ModuleNotFoundError, "ModuleNotFoundError"),
+              (ImportError, "ImportError"),
+              (SyntaxError, "SyntaxError"),
+              (AssertionError, "AssertionError"),
+              (MemoryError, "MemoryError"),
+              (RuntimeError, "RuntimeError"),
+              (KeyboardInterrupt, "KeyboardInterrupt"),
+          )
+
+
+          def failure_report(exc, stage):
+              kind = "UNKNOWN"
+              for cls, name in EXCEPTION_TYPES:
+                  if isinstance(exc, cls):
+                      kind = name
+                      break
+              code = "LAUNCH_EXC_" + kind
+              allowed = ("CONTEXT_REFUSED", "OPENAI_API_KEY_FORBIDDEN", "PREFLIGHT_SECRET_PRESENT",
+                         "ENVIRONMENT_REFUSED", "GROK_HOME_OVERRIDE_REFUSED", "GROK_API_KEY_PRESENT")
+              if type(exc) is LaunchRefused:
+                  code = exc.args[0]
+              elif type(exc) is RuntimeError and len(exc.args) == 1 and type(exc.args[0]) is str and exc.args[0] in allowed:
+                  code = exc.args[0]
+              report = code + " stage=" + stage + " exception=" + kind
+              winerror = getattr(exc, "winerror", None) if isinstance(exc, OSError) else None
+              if type(winerror) is int and 0 <= winerror <= 2147483647:
+                  report += " winerror=" + str(winerror)
+              return report
+
+
+          payload = None
+          stage = "OUTER_CONTEXT"
+          try:
+              if os.getenv("RUNNER_NAME") != "GENERAL-LAB-WINDOWS" or os.getenv("RUNNER_OS") != "Windows" or os.getenv("RUNNER_ARCH") != "X64" or os.getenv("RUNNER_ENVIRONMENT") != "self-hosted" or os.getenv("RUNNER_DEBUG") == "1":
+                  raise RuntimeError("CONTEXT_REFUSED")
+              for forbidden in ("XAI_API_KEY", "GROK_CODE_XAI_API_KEY"):
+                  if any(k.upper() == forbidden and v for k, v in os.environ.items()):
+                      raise RuntimeError("GROK_API_KEY_PRESENT")
+              for forbidden in ("GENERAL_LAB_P5_OPENAI_API_KEY", "OPENAI_API_KEY", "GENERAL_LAB_PGHOST",
+                                "GENERAL_LAB_P5_ONCE_PASSWORD", "GENERAL_LAB_P5_DEEPSEEK_API_KEY") + tuple(k for k in os.environ if k.upper().startswith("GENERAL_LAB_P2_")):
+                  if os.environ.get(forbidden):
+                      raise RuntimeError("PREFLIGHT_SECRET_PRESENT")
+              for key in os.environ:
+                  upper = key.upper()
+                  if upper.startswith(("SSL_CERT_", "OPENSSL_", "PG", "PSYCOPG_")) or upper in ("SSLKEYLOGFILE", "NODE_OPTIONS"):
+                      raise RuntimeError("ENVIRONMENT_REFUSED")
+              profile = required_env("USERPROFILE")
+              if os.environ.get("GROK_HOME") and pathlib.Path(os.environ["GROK_HOME"]) != pathlib.Path(profile) / ".grok":
+                  raise RuntimeError("GROK_HOME_OVERRIDE_REFUSED")
+              members = pinned_sources_by_sha()
+              sources, paths = {}, {}
+              # Logical repository paths only (never opened): the child receives the
+              # verified bytes over the pipe and uses these names for diagnostics.
+              directory = D.rstrip("/")
+              for name, expected_sha in PINS.items():
+                  stage = "OUTER_PIN_VERIFY"
+                  raw = members[name]
+                  if not (0 < len(raw) <= 131072) or hashlib.sha256(raw).hexdigest() != expected_sha:
+                      raise LaunchRefused("LAUNCH_PIN_MISMATCH")
+                  sources[name] = base64.b64encode(raw).decode("ascii")
+                  paths[name] = D + name
+              stage = "OUTER_FIXED_PYTHON"
+              py = pathlib.Path(required_env("LOCALAPPDATA")) / "GENERAL" / "operador-venv" / "Scripts" / "python.exe"
+              checked_path(py, "LAUNCH_VENV_MISSING", "LAUNCH_VENV_NONCANONICAL")
+              if not py.is_file():
+                  raise LaunchRefused("LAUNCH_VENV_MISSING")
+              stage = "OUTER_CLEAN_ENV"
+              child_env = {key.upper(): value for key, value in os.environ.items() if key.upper() in ALLOWED}
+              system = child_env.get("SYSTEMROOT", "")
+              if not system:
+                  raise LaunchRefused("LAUNCH_ENV_MISSING_SYSTEMROOT")
+              child_env["PATH"] = str(pathlib.Path(system) / "System32")
+              runner_temp = required_env("RUNNER_TEMP")
+              if not pathlib.Path(runner_temp).is_dir():
+                  raise LaunchRefused("LAUNCH_RUNNER_TEMP_MISSING")
+              stage = "OUTER_PIPE_ENCODE"
+              payload = json.dumps({
+                  "order": list(ORDER),
+                  "pins": PINS,
+                  "sources": sources,
+                  "paths": paths,
+                  "directory": str(directory),
+                  "delivered": {},
+                  "stop_marker": "GROK_PREFLIGHT_STOP",
+              }).encode("ascii")
+              for key in SECRETS:
+                  os.environ.pop(key, None)
+              # Always enter the fixed venv interpreter. Execute only the verified bytes;
+              # secrets travel over the private pipe and are consumed by the child program.
+              stage = "OUTER_CHILD_START"
+              result = subprocess.run(
+                  [str(py), "-I", "-B", "-S", "-c", BOOTSTRAP],
+                  input=payload,
+                  env=child_env,
+                  cwd=runner_temp,
+                  check=False,
+              )
+              payload = None
+              if result.returncode not in (0, 2):
+                  print("GROK_PREFLIGHT_STOP LAUNCH_CHILD_EXIT stage=OUTER_CHILD_EXIT exit=" + str(int(result.returncode)), flush=True)
+          except SystemExit:
+              raise
+          except BaseException as exc:
+              try:
+                  report = failure_report(exc, stage)
+              except BaseException:
+                  report = "LAUNCH_EXC_UNKNOWN"
+              print("GROK_PREFLIGHT_STOP " + report, flush=True)
+              raise SystemExit(2) from None
+          finally:
+              payload = None
+              for key in SECRETS:
+                  os.environ.pop(key, None)
+          raise SystemExit(result.returncode)
