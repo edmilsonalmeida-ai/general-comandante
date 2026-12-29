@@ -1,0 +1,89 @@
+name: GENERAL LAB P2 Windows producer public key
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: general35-local-readiness
+  cancel-in-progress: false
+
+jobs:
+  producer_key:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner && github.triggering_actor == github.actor
+      && github.run_attempt == '1'
+    environment: lab
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 4
+    steps:
+      - name: Create once or verify existing Windows producer and return public fields
+        shell: python.exe -I -B -S {0}
+        run: |
+          import hashlib, json, os, pathlib, re, subprocess, sys, tempfile, urllib.request
+
+          PINS = {
+              "core/p2_windows_acl35.py": "c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f",
+              "core/p2_windows_filesystem35.py": "9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25",
+              "core/p2_windows_store35.py": "a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4",
+              "experimentos/winbridge01/provision_keys_v2.py": "fd4bdf3e36f1d46c8c661c93fb8163fabfef45fd3876a8baa8c0868e383a0b04",
+              "scripts/general26_p2_producer_key.py": "2a8ae00a30e248fc3f3b0635b6c3d5b7f0243f37bf97b63326861981992cd04c",
+          }
+
+          def check(ok):
+              if not ok:
+                  raise ValueError("P2_STOP")
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  raise ValueError("P2_REDIRECT")
+
+          def run():
+              expected = {"RUNNER_NAME": "GENERAL-LAB-WINDOWS", "RUNNER_OS": "Windows",
+                          "RUNNER_ARCH": "X64", "RUNNER_ENVIRONMENT": "self-hosted",
+                          "COMPUTERNAME": "DESKTOP-17H2JDJ", "GITHUB_RUN_ATTEMPT": "1",
+                          "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/main",
+                          "GITHUB_REPOSITORY": "edmilsonalmeida-ai/general-comandante",
+                          "GITHUB_ACTOR": "edmilsonalmeida-ai", "GITHUB_TRIGGERING_ACTOR": "edmilsonalmeida-ai"}
+              check(all(os.getenv(k) == v for k, v in expected.items()))
+              check(os.getenv("RUNNER_DEBUG") != "1" and not os.getenv("SSLKEYLOGFILE"))
+              sha = os.environ["GITHUB_SHA"]
+              check(re.fullmatch("[0-9a-f]{40}", sha))
+              python = pathlib.Path(os.environ["LOCALAPPDATA"]) / "GENERAL/operador-venv/Scripts/python.exe"
+              check(python.is_file())
+              allow = {"SYSTEMROOT","WINDIR","SYSTEMDRIVE","USERPROFILE","LOCALAPPDATA","TEMP","TMP","USERNAME","COMPUTERNAME"}
+              env = {k: v for k, v in os.environ.items() if k.upper() in allow}
+              client = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+              with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as tmp:
+                  folder = pathlib.Path(tmp)
+                  for name, digest in PINS.items():
+                      url = f"https://raw.githubusercontent.com/edmilsonalmeida-ai/general-comandante/{sha}/{name}"
+                      with client.open(url, timeout=20) as response:
+                          check(response.status == 200 and response.geturl() == url)
+                          source = response.read(65537)
+                      check(len(source) <= 65536 and hashlib.sha256(source).hexdigest() == digest)
+                      path = folder / name
+                      path.parent.mkdir(parents=True, exist_ok=True)
+                      path.write_bytes(source)
+                  for package in ("core", "experimentos", "experimentos/winbridge01"):
+                      (folder / package / "__init__.py").touch()
+                  result = subprocess.run([str(python), "-I", "-B", str(folder / "scripts/general26_p2_producer_key.py")],
+                                          env=env, cwd=tmp, capture_output=True, timeout=40)
+                  if result.returncode:
+                      error = result.stdout.strip()
+                      if re.fullmatch(rb"P2_PRODUCER_STOP [A-Z_]{2,32}", error):
+                          raise SystemExit(error.decode("ascii"))
+                      raise SystemExit("P2_PRODUCER_STOP RUNTIME")
+                  record = json.loads(result.stdout)
+                  check(set(record) == {"status", "public_key_hex", "public_key_sha256"})
+                  check(record["status"] in ("CREATED", "REUSED"))
+                  pub = record["public_key_hex"]
+                  check(re.fullmatch("[0-9a-f]{64}", pub) and pub != "0" * 64)
+                  check(hashlib.sha256(bytes.fromhex(pub)).hexdigest() == record["public_key_sha256"])
+                  print(json.dumps(record, sort_keys=True))
+
+          try:
+              run()
+          except Exception:
+              raise SystemExit("P2_PRODUCER_STOP BOOTSTRAP") from None
