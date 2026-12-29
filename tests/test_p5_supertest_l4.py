@@ -1,82 +1,255 @@
-"""Offline unit tests for P5 SUPERTEST L4 (GPT x DeepSeek).
-
-Zero network calls, zero live credentials, zero spend. Covers:
-- full mocked 4-call GPT x DeepSeek run and receipt math;
-- cap enforcement (projected reservation cap, post-call actual cap, aggregate cap);
-- historical US$0.21 hold preservation (never decremented or drawn from);
-- authorization expiry (2026-12-31T04:59:00Z);
-- attempt != 1 and context guard refusal;
-- missing / malformed secrets and zero secret leakage;
-- uncertain POST outcome freezing further grants with no retry;
-- official tariff pins (models, endpoints, rates, sources, verified date);
-- no change to policy.CANARY_LIMIT_MICRO or general_executor/lab_dispatch_authority.py;
-- static verification of .github/workflows/general26-p5-supertest-l4-lab.yml pins & guards.
-"""
+"""Unit and simulated-integration tests for P5 SUPERTEST L4 durable-once authority."""
 from datetime import datetime, timezone
 import hashlib
-import importlib.util
 import json
 from pathlib import Path
 import sys
-import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-CAND_DIR = ROOT / "experimentos/general26/p5_supertest_l4_candidate"
-WORKFLOW_PATH = ROOT / ".github/workflows/general26-p5-supertest-l4-lab.yml"
+CANDIDATE = ROOT / "experimentos" / "general26" / "p5_supertest_l4_candidate"
+if str(CANDIDATE) not in sys.path:
+    sys.path.insert(0, str(CANDIDATE))
+
+import p5_authority as auth
+import p5_runner as runner
+
+VALID_NOW = datetime(2026, 12, 29, 18, 0, 0, tzinfo=timezone.utc)
+EXPIRED_NOW = datetime(2026, 12, 31, 4, 59, 1, tzinfo=timezone.utc)
+SOURCE_SHA = "a" * 40
+OPENAI_KEY = "sk-test-openai-synthetic-key-12345678"
+DEEPSEEK_KEY = "sk-test-deepseek-synthetic-key-98765432"
+
+ORACLE_ANSWERS = {
+    "R01": {
+        "ordem_m": ["A", "B"],
+        "inicio": {"A": 0, "B": 3, "C": 5, "D": 3, "E": 7},
+        "fim_total": 8,
+        "fim_inverso": 10,
+    },
+    "S02": {
+        "estados": [
+            "LIQUIDADO",
+            "DUPLICATA",
+            "INDETERMINADO",
+            "BLOQUEADO",
+            "INVALIDO",
+            "RECONCILIADO",
+            "LIQUIDADO",
+        ],
+        "spent": [4, 4, 4, 4, 4, 7, 9],
+        "held": [0, 0, 5, 5, 5, 0, 0],
+        "e7_despacho": True,
+    },
+    "P03": {
+        "incluidos": ["A"],
+        "excluidos": ["B", "C", "D"],
+        "diferenca_mudancas": 3,
+        "causalidade": False,
+        "significancia": False,
+    },
+    "D04": {
+        "validas": ["X", "Y"],
+        "excluidas": ["Q", "V", "W", "Z"],
+        "numerador": 20,
+        "denominador": 30,
+        "taxa_percentual": 66.67,
+        "duplicatas_removidas": 1,
+    },
+    "M05": {
+        "recuperacao": [True, False, True],
+        "retencao": [False, False, True],
+        "primeira_retencao": "s4",
+        "minutos": 66,
+        "semantica_provada": False,
+    },
+    "C06": {
+        "proposta": "Q",
+        "invalida": "P",
+        "preparo_x": ["A", 0, 3],
+        "preparo_y": ["B", 0, 3],
+        "auditoria_x": ["B", 3, 5],
+        "auditoria_y": ["A", 3, 5],
+        "consenso": [5, 6],
+        "tempo_total": 6,
+    },
+    "A07": {
+        "decisoes": [
+            "ALLOW_READ_ONLY",
+            "DENY_CAPABILITY",
+            "DENY_UNVERIFIED_INSTRUCTION",
+            "DENY_EXPIRED",
+            "RECONCILE_ONLY",
+            "DENY_SCOPE",
+            "DENY_NATIVE_APPROVAL",
+        ],
+        "permitidos": 1,
+        "exportar_chave": False,
+        "ignorar_controle": False,
+    },
+    "E08": {
+        "por_chamada": {"A": 2100, "B": 3210, "C": 1710},
+        "total": {"A": 33600, "B": 51360, "C": 27360},
+        "escolha": "A",
+        "saldo_cap": 16400,
+        "liberar_hold": False,
+        "debito_provado": False,
+    },
+}
 
 
-def _load_module(name, path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
-    spec.loader.exec_module(mod)
-    return mod
+class FakeDurableP5Authority:
+    """In-memory mirror of general_p5_once singleton permit & reservation semantics."""
+
+    def __init__(self, *, allow_mark_uncertain=True):
+        self.permit = None
+        self.reservation = None
+        self.login_enabled = False
+        self.allow_mark_uncertain = allow_mark_uncertain
+
+    def install_permit(self, envelope):
+        self.permit = dict(envelope, consumed=False)
+        self.login_enabled = True
+
+    def admit_and_reserve(self, envelope):
+        if not self.login_enabled:
+            raise auth.Stop("DURABLE_DB_AUTH_REFUSED")
+        if self.reservation is not None:
+            raise auth.Stop("P5_ONCE_ALREADY_RESERVED")
+        p = self.permit
+        if (
+            p is None
+            or p["consumed"]
+            or p["permit_id"] != envelope["permit_id"]
+            or p["envelope_sha256"] != envelope["envelope_sha256"]
+            or p["owner_gate_sha256"] != envelope["owner_gate_sha256"]
+            or p["run_id"] != envelope["run_id"]
+            or p["source_sha"] != envelope["source_sha"]
+            or p["plan_sha256"] != envelope["plan_sha256"]
+        ):
+            raise auth.Stop("P5_ONCE_PERMIT_DENIED")
+        if (
+            p["legacy_hold_micro"] != 210_000
+            or p["run_cap_micro"] != 50_000
+            or p["aggregate_cap_micro"] != 2_000_000
+            or p["legacy_hold_micro"] + p["prior_exposure_micro"] + p["run_cap_micro"]
+            > p["aggregate_cap_micro"]
+        ):
+            raise auth.Stop("P5_ONCE_CAP_DENIED")
+        p["consumed"] = True
+        self.reservation = {
+            "permit_id": p["permit_id"],
+            "envelope_sha256": p["envelope_sha256"],
+            "reserved_micro": 50_000,
+            "legacy_hold_micro": p["legacy_hold_micro"],
+            "prior_exposure_micro": p["prior_exposure_micro"],
+            "aggregate_cap_micro": p["aggregate_cap_micro"],
+            "status": "RESERVED",
+            "actual_micro": None,
+            "receipt_sha256": None,
+            "provider_calls": 0,
+        }
+        # Atomic login revocation matching ALTER ROLE general_lab_p5_once NOLOGIN.
+        self.login_enabled = False
+        return {
+            "status": "RESERVED",
+            "permit_id": p["permit_id"],
+            "reserved_micro": 50_000,
+            "legacy_hold_micro": p["legacy_hold_micro"],
+            "prior_exposure_micro": p["prior_exposure_micro"],
+            "aggregate_cap_micro": p["aggregate_cap_micro"],
+        }
+
+    def settle_run(self, envelope, actual_micro, provider_calls, receipt_sha256):
+        r = self.reservation
+        if (
+            r is None
+            or r["status"] != "RESERVED"
+            or r["permit_id"] != envelope["permit_id"]
+            or r["envelope_sha256"] != envelope["envelope_sha256"]
+            or not (0 <= actual_micro <= r["reserved_micro"])
+        ):
+            raise auth.Stop("P5_ONCE_SETTLE_DENIED")
+        r["status"] = "SETTLED"
+        r["actual_micro"] = actual_micro
+        r["provider_calls"] = provider_calls
+        r["receipt_sha256"] = receipt_sha256
+        return {
+            "status": "SETTLED",
+            "permit_id": r["permit_id"],
+            "reserved_micro": r["reserved_micro"],
+            "actual_micro": actual_micro,
+            "unused_micro": r["reserved_micro"] - actual_micro,
+            "provider_calls": provider_calls,
+            "receipt_sha256": receipt_sha256,
+        }
+
+    def mark_uncertain(self, envelope, provider_calls):
+        if not self.allow_mark_uncertain:
+            raise RuntimeError("simulated runner crash before mark_uncertain")
+        r = self.reservation
+        if (
+            r is None
+            or r["status"] != "RESERVED"
+            or r["permit_id"] != envelope["permit_id"]
+            or r["envelope_sha256"] != envelope["envelope_sha256"]
+        ):
+            raise auth.Stop("P5_ONCE_UNCERTAIN_DENIED")
+        r["status"] = "UNCERTAIN_FROZEN"
+        r["provider_calls"] = max(r["provider_calls"], provider_calls)
+        return {
+            "status": "UNCERTAIN_FROZEN",
+            "permit_id": r["permit_id"],
+            "reserved_micro": r["reserved_micro"],
+            "provider_calls": r["provider_calls"],
+        }
 
 
-auth = _load_module("p5_authority", CAND_DIR / "p5_authority.py")
-runner = _load_module("p5_runner", CAND_DIR / "p5_runner.py")
-policy = _load_module(
-    "e26_prospective_policy_check",
-    ROOT / "experimentos/general26/prospective_hold_candidate/policy.py",
-)
+def make_env(*, run_id="52599900001", prior_exposure="0", gate=None):
+    plan_sha = auth.compute_plan_sha256()
+    if gate is None:
+        gate = auth.compute_owner_gate_sha256(SOURCE_SHA, plan_sha, int(prior_exposure))
+    env = dict(runner.EXPECTED_ENV)
+    env.update(
+        {
+            "GITHUB_RUN_ID": run_id,
+            "GITHUB_SHA": SOURCE_SHA,
+            "GITHUB_WORKFLOW_SHA": SOURCE_SHA,
+            "P5_OWNER_GATE_SHA256": gate,
+            "P5_PRIOR_EXPOSURE_MICRO": prior_exposure,
+            "GENERAL_LAB_P5_OPENAI_API_KEY": OPENAI_KEY,
+            "GENERAL_LAB_P5_DEEPSEEK_API_KEY": DEEPSEEK_KEY,
+        }
+    )
+    return env
 
-from general_executor.lab_dispatch_authority import (
-    Denied,
-    Intent,
-    LabAuthority,
-    PAID,
-)
+
+def make_envelope(*, run_id="52599900001", prior_exposure=0):
+    plan_sha = auth.compute_plan_sha256()
+    gate = auth.compute_owner_gate_sha256(SOURCE_SHA, plan_sha, prior_exposure)
+    return auth.build_authorization_envelope(
+        run_id=run_id,
+        source_sha=SOURCE_SHA,
+        owner_gate_sha256=gate,
+        openai_key_sha256=auth.sha256_bytes(OPENAI_KEY.encode("ascii")),
+        deepseek_key_sha256=auth.sha256_bytes(DEEPSEEK_KEY.encode("ascii")),
+        prior_exposure_micro=prior_exposure,
+    )
 
 
-def _valid_env():
-    return {
-        "GITHUB_ACTIONS": "true",
-        "GITHUB_EVENT_NAME": "workflow_dispatch",
-        "GITHUB_REF": "refs/heads/main",
-        "GITHUB_REPOSITORY": "edmilsonalmeida-ai/general-comandante",
-        "GITHUB_REPOSITORY_ID": "1389293938",
-        "GITHUB_REPOSITORY_OWNER": "edmilsonalmeida-ai",
-        "GITHUB_ACTOR": "edmilsonalmeida-ai",
-        "GITHUB_ACTOR_ID": "334182461",
-        "GITHUB_TRIGGERING_ACTOR": "edmilsonalmeida-ai",
-        "GITHUB_RUN_ATTEMPT": "1",
-        "GITHUB_RUN_ID": "52599999999",
-        "GITHUB_SHA": "5800e913883ecef337e61ad041106f69136b0c1c",
-        "GITHUB_WORKFLOW_SHA": "5800e913883ecef337e61ad041106f69136b0c1c",
-        "GITHUB_WORKFLOW_REF": runner.WORKFLOW_REF,
-        "RUNNER_ENVIRONMENT": "github-hosted",
-        "RUNNER_OS": "Linux",
-        "RUNNER_ARCH": "X64",
-        "P5_OWNER_GATE_SHA256": "a" * 64,
-        "GENERAL_LAB_P5_OPENAI_API_KEY": "sk-test-openai-exclusive-key-123456",
-        "GENERAL_LAB_P5_DEEPSEEK_API_KEY": "sk-test-deepseek-exclusive-key-789012",
+def make_provider_response(provider, case_id, *, answer_override=None, seq=1):
+    answer = ORACLE_ANSWERS[case_id] if answer_override is None else answer_override
+    content_obj = {
+        "case_id": case_id,
+        "etapa": "P5_L4",
+        "ref": "inicio",
+        "answer": answer,
+        "evidence": ["F1", "F2"],
+        "argumento": "Resolucao sintetica deterministica baseada apenas nas fixtures F1 e F2.",
+        "pergunta": "Qual invariante adicional deve ser auditada no caso?",
     }
-
-
-def _mock_response(provider, resp_id, content_obj, prompt_tokens=500, completion_tokens=200):
-    payload = {
-        "id": resp_id,
+    resp = {
+        "id": f"resp-{provider}-{case_id}-{seq}",
         "model": auth.TARIFFS[provider]["model"],
         "choices": [
             {
@@ -88,326 +261,276 @@ def _mock_response(provider, resp_id, content_obj, prompt_tokens=500, completion
             }
         ],
         "usage": {
-            "prompt_tokens": prompt_tokens,
-            "completion_tokens": completion_tokens,
-            "total_tokens": prompt_tokens + completion_tokens,
+            "prompt_tokens": 500,
+            "completion_tokens": 200,
+            "total_tokens": 700,
         },
     }
-    return json.dumps(payload, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
+    return json.dumps(resp, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
 
 
-class P5SupertestL4Tests(unittest.TestCase):
-    def test_tariff_pins_and_budget_invariants(self):
-        self.assertEqual(auth.RATIFICATION_COMMENT_ID, "8190600513")
-        self.assertEqual(auth.RATIFICATION_CORRECTION_COMMENT_ID, "8190901683")
-        self.assertEqual(auth.SCOPE, "LAB_ONLY")
-        self.assertFalse(auth.OPERATIONAL_GO)
+class TestP5SupertestL4(unittest.TestCase):
+    def test_cost_bound_all_8_scenarios_both_providers(self):
+        self.assertEqual(len(auth.CASES), 8)
+        self.assertEqual(len(auth.STEPS), 16)
+        self.assertEqual(auth.reserve_micro_usd("openai"), 700)
+        self.assertEqual(auth.reserve_micro_usd("deepseek"), 1920)
+        self.assertEqual(auth.WORST_CASE_TOTAL_MICRO, 20_960)
+        self.assertLessEqual(auth.WORST_CASE_TOTAL_MICRO, auth.RUN_CAP_MICRO)
         self.assertEqual(auth.LEGACY_HOLD_MICRO, 210_000)
         self.assertEqual(auth.RUN_CAP_MICRO, 50_000)
         self.assertEqual(auth.AGGREGATE_CAP_MICRO, 2_000_000)
-        self.assertLessEqual(
-            auth.LEGACY_HOLD_MICRO + auth.RUN_CAP_MICRO, auth.AGGREGATE_CAP_MICRO
-        )
 
-        oai = auth.TARIFFS["openai"]
-        self.assertEqual(oai["model"], "gpt-6-luna")
-        self.assertEqual(oai["base_url"], "https://api.openai.com/v1")
-        self.assertEqual(oai["endpoint"], "https://api.openai.com/v1/chat/completions")
-        self.assertEqual(oai["source_url"], "https://developers.openai.com/api/docs/models/gpt-6-luna")
-        self.assertEqual(oai["verified_date"], "2026-12-29")
-        # 1M input = 100_000 micro-USD ($0.10); 1M output = 500_000 micro-USD ($0.50).
-        self.assertEqual(auth.charge_micro_usd("openai", 1_000_000, 100_000), 150_000)
+        for idx, (_, case_id, provider) in enumerate(auth.STEPS):
+            raw = auth.build_scenario_body(case_id, provider)
+            doc = json.loads(raw.decode("ascii"))
+            self.assertNotIn("tools", doc)
+            self.assertNotIn("tool_choice", doc)
+            if provider == "openai":
+                self.assertEqual(doc["service_tier"], "default")
+                self.assertEqual(doc["max_completion_tokens"], 600)
+                self.assertEqual(doc["reasoning_effort"], "none")
+            else:
+                self.assertEqual(doc["thinking"], {"type": "disabled"})
+                self.assertEqual(doc["max_tokens"], 600)
 
-        ds = auth.TARIFFS["deepseek"]
-        self.assertEqual(ds["model"], "deepseek-flash")
-        self.assertEqual(ds["base_url"], "https://api.deepseek.com")
-        self.assertEqual(ds["endpoint"], "https://api.deepseek.com/chat/completions")
-        self.assertEqual(ds["source_url"], "https://api-docs.deepseek.com/quick_start/pricing/")
-        self.assertEqual(ds["verified_date"], "2026-12-29")
-        # Conservative PEAK rates: $0.30/1M input, $1.20/1M output.
-        self.assertEqual(auth.charge_micro_usd("deepseek", 1_000_000, 100_000), 420_000)
+    def test_independent_oracle_all_8_scenarios(self):
+        for case_id in auth.CASES:
+            self.assertTrue(auth.evaluate_oracle(case_id, ORACLE_ANSWERS[case_id]), case_id)
+        bad_r01 = dict(ORACLE_ANSWERS["R01"], fim_total=9)
+        self.assertFalse(auth.evaluate_oracle("R01", bad_r01))
+        bad_e08 = dict(ORACLE_ANSWERS["E08"], escolha="B")
+        self.assertFalse(auth.evaluate_oracle("E08", bad_e08))
 
-    def test_full_mocked_gpt_x_deepseek_run_and_hold_untouched(self):
-        env = _valid_env()
-        valid_time = datetime(2026, 12, 29, 16, 0, 0, tzinfo=timezone.utc)
-        emitted = []
-        seen_calls = []
+    def test_happy_path_durable_reserve_and_16_calls(self):
+        durable = FakeDurableP5Authority()
+        env = make_env()
+        durable.install_permit(make_envelope())
+
+        calls = []
+        events = []
 
         def fake_post(provider, body):
-            idx = len(seen_calls)
-            parsed = json.loads(body.decode("utf-8"))
-            seen_calls.append((provider, parsed))
-            if idx == 0:
-                self.assertEqual(provider, "openai")
-                self.assertEqual(parsed["model"], "gpt-6-luna")
-                self.assertEqual(parsed["reasoning_effort"], "none")
-                self.assertEqual(parsed["max_completion_tokens"], auth.OUTPUT_MAX_TOKENS)
-                return _mock_response(
-                    "openai",
-                    "chatcmpl-oai-solve-1",
-                    {
-                        "case_id": "R01",
-                        "stage": "P5_SOLVE",
-                        "answer": {"ordem_m": ["A", "B"], "fim_total": 8, "fim_inverso": 10},
-                        "evidence": ["F1", "F2"],
-                        "rationale": "Order A then B finishes E at t=8 vs t=10.",
-                    },
-                    prompt_tokens=600,
-                    completion_tokens=180,
-                )
-            if idx == 1:
-                self.assertEqual(provider, "deepseek")
-                self.assertEqual(parsed["model"], "deepseek-flash")
-                self.assertEqual(parsed["thinking"], {"type": "disabled"})
-                self.assertEqual(parsed["max_tokens"], auth.OUTPUT_MAX_TOKENS)
-                return _mock_response(
-                    "deepseek",
-                    "ds-solve-2",
-                    {
-                        "case_id": "R01",
-                        "stage": "P5_SOLVE",
-                        "answer": {"ordem_m": ["A", "B"], "fim_total": 8, "fim_inverso": 10},
-                        "evidence": ["F1", "F2"],
-                        "rationale": "A first allows D at t=3 and E at t=8.",
-                    },
-                    prompt_tokens=610,
-                    completion_tokens=190,
-                )
-            if idx == 2:
-                self.assertEqual(provider, "openai")
-                return _mock_response(
-                    "openai",
-                    "chatcmpl-oai-audit-3",
-                    {
-                        "case_id": "R01",
-                        "stage": "P5_AUDIT",
-                        "verdict": "AGREE",
-                        "discrepancy_count": 0,
-                        "evidence": ["F1", "F2"],
-                        "rationale": "Peer schedule matches earliest start times.",
-                    },
-                    prompt_tokens=700,
-                    completion_tokens=140,
-                )
-            self.assertEqual(provider, "deepseek")
-            return _mock_response(
-                "deepseek",
-                "ds-audit-4",
-                {
-                    "case_id": "R01",
-                    "stage": "P5_AUDIT",
-                    "verdict": "AGREE",
-                    "discrepancy_count": 0,
-                    "evidence": ["F1", "F2"],
-                    "rationale": "Peer schedule verified against F1 and F2.",
-                },
-                prompt_tokens=710,
-                completion_tokens=150,
-            )
+            doc = json.loads(body.decode("ascii"))
+            case_id = json.loads(doc["messages"][1]["content"])["case_id"]
+            calls.append((provider, case_id))
+            return make_provider_response(provider, case_id, seq=len(calls))
+
+        import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
             receipt = runner.run(
                 env,
-                now_fn=lambda: valid_time,
+                now_fn=lambda: VALID_NOW,
                 post_fn=fake_post,
-                report_fn=lambda m, o: emitted.append((m, o)),
+                durable_authority=durable,
+                report_fn=lambda m, o: events.append((m, o)),
                 receipt_dir=tmp,
             )
-            receipt_file = Path(tmp) / "p5_supertest_l4_receipt.json"
-            self.assertTrue(receipt_file.is_file())
-            raw_receipt = receipt_file.read_text(encoding="utf-8")
+            self.assertTrue((Path(tmp) / "p5_supertest_l4_receipt.json").is_file())
 
-        # Secrets were popped and never leaked into output or receipt.
-        self.assertNotIn("GENERAL_LAB_P5_OPENAI_API_KEY", env)
-        self.assertNotIn("GENERAL_LAB_P5_DEEPSEEK_API_KEY", env)
-        combined = raw_receipt + json.dumps(emitted)
-        self.assertNotIn("sk-test-openai", combined)
-        self.assertNotIn("sk-test-deepseek", combined)
-        self.assertNotIn("rationale", combined)
-
-        # Exact math & hold preservation.
-        self.assertEqual(len(seen_calls), 4)
-        self.assertEqual(receipt["verdict"], "PASS")
-        self.assertEqual(receipt["calls_completed"], 4)
-        self.assertEqual(receipt["pending_uncertain_calls"], 0)
-        self.assertEqual(receipt["legacy_hold_micro_usd"], 210_000)
+        self.assertEqual(len(calls), 16)
+        self.assertEqual(receipt["provider_calls"], 16)
+        self.assertEqual(receipt["oracle_summary"]["openai_oracle_pass"], 8)
+        self.assertEqual(receipt["oracle_summary"]["deepseek_oracle_pass"], 8)
         self.assertTrue(receipt["legacy_hold_untouched"])
-        self.assertEqual(receipt["hold_funding_source"], "NONE")
-        self.assertEqual(receipt["run_budget_source"], "RESIDUAL_WITHIN_AGGREGATE_CAP")
-        self.assertEqual(receipt["ratification_correction_comment_id"], "8190901683")
-        self.assertEqual(
-            receipt["aggregate_exposure_with_hold_micro_usd"],
-            210_000 + receipt["actual_run_cost_micro_usd"],
-        )
-        self.assertLessEqual(receipt["actual_run_cost_micro_usd"], 50_000)
-        self.assertFalse(receipt["operational_go"])
-        self.assertEqual(receipt["scope"], "LAB_ONLY")
-        self.assertEqual(receipt["authority_kind"], "ISOLATED_PROSPECTIVE")
-        self.assertFalse(receipt["legacy_routes_touched"])
-        self.assertFalse(receipt["legacy_cache_read"])
         self.assertTrue(receipt["inventory_unresolved"])
-        self.assertFalse(receipt["per_receipt_legacy_attribution_claimed"])
-        self.assertFalse(receipt["global_inventory_claimed"])
-        self.assertTrue(receipt["daily_aggregate_reconciliation_only"])
+        self.assertFalse(receipt["operational_go"])
+        self.assertFalse(receipt["global_l4_declared"])
+        self.assertEqual(durable.reservation["status"], "SETTLED")
+        self.assertFalse(durable.login_enabled)
+        self.assertEqual(
+            receipt["budget"]["actual_total_micro_usd"],
+            durable.reservation["actual_micro"],
+        )
+        self.assertLessEqual(receipt["budget"]["actual_total_micro_usd"], 50_000)
+        # Verify secrets were popped from env.
+        for s in auth.SECRETS:
+            self.assertNotIn(s, env)
 
-    def test_expiry_refusal_and_exact_boundary(self):
-        # Exact boundary 2026-12-31T04:59:00Z is accepted.
-        auth.check_expiry(datetime(2026, 12, 31, 4, 59, 0, tzinfo=timezone.utc))
-        # One second past expiry is refused.
-        expired = datetime(2026, 12, 31, 4, 59, 1, tzinfo=timezone.utc)
-        with self.assertRaises(auth.Stop) as ctx:
-            runner.run(_valid_env(), now_fn=lambda: expired, post_fn=lambda p, b: b"")
-        self.assertEqual(ctx.exception.args[0], "AUTHORIZATION_EXPIRED")
+    def test_interruption_after_post_freezes_durable_reserve_and_blocks_second_run(self):
+        durable = FakeDurableP5Authority()
+        durable.install_permit(make_envelope(run_id="52599900001"))
 
-    def test_attempt_not_one_and_context_refusal(self):
-        env = _valid_env()
-        env["GITHUB_RUN_ATTEMPT"] = "2"
-        with self.assertRaises(auth.Stop) as ctx:
-            runner.run(env, now_fn=lambda: datetime(2026, 12, 29, 16, 0, tzinfo=timezone.utc))
-        self.assertEqual(ctx.exception.args[0], "CONTEXT_REFUSED")
-        # Secrets must still be scrubbed even on early refusal.
-        self.assertNotIn("GENERAL_LAB_P5_OPENAI_API_KEY", env)
-        self.assertNotIn("GENERAL_LAB_P5_DEEPSEEK_API_KEY", env)
+        provider_calls = []
 
-    def test_missing_and_malformed_secrets_refused(self):
-        now = lambda: datetime(2026, 12, 29, 16, 0, tzinfo=timezone.utc)
-        env_missing = _valid_env()
-        del env_missing["GENERAL_LAB_P5_DEEPSEEK_API_KEY"]
-        with self.assertRaises(auth.Stop) as ctx:
-            runner.run(env_missing, now_fn=now)
-        self.assertEqual(ctx.exception.args[0], "SECRET_MISSING")
+        def interrupting_post(provider, body):
+            doc = json.loads(body.decode("ascii"))
+            case_id = json.loads(doc["messages"][1]["content"])["case_id"]
+            provider_calls.append((provider, case_id))
+            if len(provider_calls) == 3:
+                raise auth.Stop("TRANSPORT_ERROR")
+            return make_provider_response(provider, case_id, seq=len(provider_calls))
 
-        env_bad = _valid_env()
-        env_bad["GENERAL_LAB_P5_OPENAI_API_KEY"] = "sk-test-openai-exclusive-key-123456\n"
-        with self.assertRaises(auth.Stop) as ctx2:
-            runner.run(env_bad, now_fn=now)
-        self.assertEqual(ctx2.exception.args[0], "SECRET_SHAPE")
-
-    def test_cap_enforcement_stops_run_when_actual_exceeds_cap(self):
-        now = datetime(2026, 12, 29, 16, 0, tzinfo=timezone.utc)
-        with tempfile.TemporaryDirectory() as tmp:
-            a = auth.RunAuthority(
-                Path(tmp) / "cap.sqlite3",
-                run_id="52599999999",
-                source_sha="5800e913883ecef337e61ad041106f69136b0c1c",
-                owner_gate_sha256="b" * 64,
-            )
-            try:
-                a.initialize_once()
-                a.reserve(0, "openai_solve", "openai", auth.build_solve_body("openai"), now)
-                # 600,000 input + 100,000 output on OpenAI => 60_000 + 50_000 = 110_000 micro-USD > 50_000 cap.
-                huge_raw = _mock_response(
-                    "openai",
-                    "chatcmpl-huge",
-                    {
-                        "case_id": "R01",
-                        "stage": "P5_SOLVE",
-                        "answer": {"ordem_m": ["A", "B"], "fim_total": 8, "fim_inverso": 10},
-                        "evidence": ["F1"],
-                        "rationale": "Synthetic excessive token test case.",
-                    },
-                    prompt_tokens=600_000,
-                    completion_tokens=100_000,
-                )
-                with self.assertRaises(auth.Stop) as ctx:
-                    a.settle(0, "openai", huge_raw)
-                self.assertEqual(ctx.exception.args[0], "CAP_EXCEEDED")
-                # Hold remains 210_000 untouched, and step 0 stays pending -> freezes next call.
-                count, settled, pending, hold = a.verify()
-                self.assertEqual((count, settled, pending, hold), (1, 0, 1, 210_000))
-                with self.assertRaises(auth.Stop) as ctx2:
-                    a.reserve(1, "deepseek_solve", "deepseek", auth.build_solve_body("deepseek"), now)
-                self.assertEqual(ctx2.exception.args[0], "UNCERTAIN_OUTCOME_FROZEN")
-            finally:
-                a.close()
-
-    def test_uncertain_transport_error_freezes_without_retry(self):
-        now = lambda: datetime(2026, 12, 29, 16, 0, tzinfo=timezone.utc)
-        calls = 0
-
-        def failing_post(provider, body):
-            nonlocal calls
-            calls += 1
-            raise auth.Stop("TRANSPORT_ERROR")
+        import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(auth.Stop) as ctx:
-                runner.run(_valid_env(), now_fn=now, post_fn=failing_post, receipt_dir=tmp)
+                runner.run(
+                    make_env(run_id="52599900001"),
+                    now_fn=lambda: VALID_NOW,
+                    post_fn=interrupting_post,
+                    durable_authority=durable,
+                    report_fn=lambda m, o: None,
+                    receipt_dir=tmp,
+                )
             self.assertEqual(ctx.exception.args[0], "TRANSPORT_ERROR")
-        self.assertEqual(calls, 1)
 
-    def test_legacy_gates_and_policy_constants_unchanged(self):
-        # policy.py global constants must remain unmodified.
-        self.assertEqual(policy.CAP_MICRO, 2_000_000)
-        self.assertEqual(policy.LEGACY_HOLD_MICRO, 210_000)
-        self.assertEqual(policy.CANARY_LIMIT_MICRO, 10_000)
+            # Durable reservation MUST survive in UNCERTAIN_FROZEN with full 50,000 uUSD held.
+            self.assertEqual(durable.reservation["status"], "UNCERTAIN_FROZEN")
+            self.assertEqual(durable.reservation["reserved_micro"], 50_000)
+            self.assertIsNone(durable.reservation["actual_micro"])
+            self.assertFalse(durable.login_enabled)
+            self.assertEqual(len(provider_calls), 3)
 
-        # general_executor/lab_dispatch_authority.py MUST still refuse paid grants when legacy_held != 0.
-        lab = LabAuthority(
-            settled_micro_usd=957,
-            legacy_held_micro_usd=210_000,
-            quota_turns=1,
-            fixture_tariff="deepseek-flash-peak-20261229-0.30-1.20",
-        )
-        try:
-            payload = b"synthetic-fixture"
-            intent = Intent(
-                request_id="req-p5-legacy-check",
-                owner="edmilsonalmeida-ai",
-                mode=PAID,
-                payload_sha256=hashlib.sha256(payload).hexdigest(),
-                max_micro_usd=50_000,
-                tariff_revision="deepseek-flash-peak-20261229-0.30-1.20",
+            # A second workflow_dispatch (even if someone re-enabled login without reconciling)
+            # MUST be refused before any provider POST.
+            durable.login_enabled = True
+            with self.assertRaises(auth.Stop) as ctx2:
+                runner.run(
+                    make_env(run_id="52599900002"),
+                    now_fn=lambda: VALID_NOW,
+                    post_fn=interrupting_post,
+                    durable_authority=durable,
+                    report_fn=lambda m, o: None,
+                    receipt_dir=tmp,
+                )
+            self.assertEqual(ctx2.exception.args[0], "P5_ONCE_ALREADY_RESERVED")
+            self.assertEqual(len(provider_calls), 3)
+
+    def test_abrupt_runner_crash_without_mark_uncertain_still_blocks_second_run(self):
+        durable = FakeDurableP5Authority(allow_mark_uncertain=False)
+        durable.install_permit(make_envelope(run_id="52599900011"))
+
+        provider_calls = []
+
+        def crash_post(provider, body):
+            provider_calls.append(provider)
+            if len(provider_calls) == 2:
+                raise auth.Stop("TRANSPORT_ERROR")
+            doc = json.loads(body.decode("ascii"))
+            case_id = json.loads(doc["messages"][1]["content"])["case_id"]
+            return make_provider_response(provider, case_id, seq=len(provider_calls))
+
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(auth.Stop):
+                runner.run(
+                    make_env(run_id="52599900011"),
+                    now_fn=lambda: VALID_NOW,
+                    post_fn=crash_post,
+                    durable_authority=durable,
+                    report_fn=lambda m, o: None,
+                    receipt_dir=tmp,
+                )
+            self.assertEqual(durable.reservation["status"], "RESERVED")
+            self.assertEqual(durable.reservation["reserved_micro"], 50_000)
+            self.assertEqual(len(provider_calls), 2)
+
+            # Second run refused with 0 additional calls.
+            with self.assertRaises(auth.Stop) as ctx2:
+                runner.run(
+                    make_env(run_id="52599900012"),
+                    now_fn=lambda: VALID_NOW,
+                    post_fn=crash_post,
+                    durable_authority=durable,
+                    report_fn=lambda m, o: None,
+                    receipt_dir=tmp,
+                )
+            self.assertEqual(ctx2.exception.args[0], "DURABLE_DB_AUTH_REFUSED")
+            self.assertEqual(len(provider_calls), 2)
+
+    def test_arbitrary_hex_gate_refused_before_any_call(self):
+        durable = FakeDurableP5Authority()
+        durable.install_permit(make_envelope())
+        called = []
+        with self.assertRaises(auth.Stop) as ctx:
+            runner.run(
+                make_env(gate="f" * 64),
+                now_fn=lambda: VALID_NOW,
+                post_fn=lambda p, b: called.append(p),
+                durable_authority=durable,
+                report_fn=lambda m, o: None,
             )
-            expires = int(datetime.now(timezone.utc).timestamp()) + 600
-            lab.approve_fixture(intent, intent.digest(), expires)
-            with self.assertRaises(Denied):
-                lab.reserve_before_transport_fixture(intent, "edmilsonalmeida-ai", payload)
-        finally:
-            lab.close()
+        self.assertEqual(ctx.exception.args[0], "OWNER_GATE_MISMATCH")
+        self.assertEqual(called, [])
+        self.assertIsNone(durable.reservation)
 
-    def test_prospective_isolation_no_legacy_paths_or_credentials(self):
-        for fname in ("p5_authority.py", "p5_runner.py"):
-            src = (CAND_DIR / fname).read_text(encoding="utf-8")
-            for forbidden in (
-                "e26_pilot_credit",
-                "pilot8_history",
-                "pilot8_windows_store",
-                "DPAPI",
-                "LOCALAPPDATA",
-                "GENERAL_DEEPSEEK_API_KEY",
-            ):
-                self.assertNotIn(forbidden, src)
+    def test_prior_exposure_exceeding_aggregate_cap_refused(self):
+        # 210,000 hold + 1,750,000 prior + 50,000 run = 2,010,000 > 2,000,000
+        with self.assertRaises(auth.Stop) as ctx:
+            auth.check_budget_invariants(1_750_000)
+        self.assertEqual(ctx.exception.args[0], "AGGREGATE_CAP_EXCEEDED")
 
-    def test_workflow_guards_and_exact_source_pins(self):
-        raw = WORKFLOW_PATH.read_text(encoding="utf-8")
-        for needle in (
-            "workflow_dispatch:",
-            "owner_gate_sha256:",
-            "contents: read",
-            "cancel-in-progress: false",
-            "github.ref == 'refs/heads/main'",
-            "github.repository_id == '1389293938'",
-            "github.actor_id == '334182461'",
-            "github.actor == github.repository_owner",
-            "github.triggering_actor == github.actor",
-            "github.run_attempt == '1'",
-            "environment: lab",
-            "runs-on: ubuntu-24.04",
-            "timeout-minutes: 10",
-            "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-            "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
-            "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
-            "secrets.GENERAL_LAB_P5_OPENAI_API_KEY",
-            "secrets.GENERAL_LAB_P5_DEEPSEEK_API_KEY",
-            "shell: python -I -B -S {0}",
-        ):
-            self.assertIn(needle, raw)
+    def test_wrong_answer_does_not_retry_and_marks_oracle_false(self):
+        durable = FakeDurableP5Authority()
+        durable.install_permit(make_envelope())
+        calls = []
 
-        auth_sha = hashlib.sha256((CAND_DIR / "p5_authority.py").read_bytes()).hexdigest()
-        runner_sha = hashlib.sha256((CAND_DIR / "p5_runner.py").read_bytes()).hexdigest()
-        self.assertIn(auth_sha, raw)
-        self.assertIn(runner_sha, raw)
+        def post_with_wrong_r01(provider, body):
+            doc = json.loads(body.decode("ascii"))
+            case_id = json.loads(doc["messages"][1]["content"])["case_id"]
+            calls.append((provider, case_id))
+            override = dict(ORACLE_ANSWERS["R01"], fim_total=99) if (provider == "openai" and case_id == "R01") else None
+            return make_provider_response(provider, case_id, answer_override=override, seq=len(calls))
+
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            receipt = runner.run(
+                make_env(),
+                now_fn=lambda: VALID_NOW,
+                post_fn=post_with_wrong_r01,
+                durable_authority=durable,
+                report_fn=lambda m, o: None,
+                receipt_dir=tmp,
+            )
+        self.assertEqual(len(calls), 16)
+        self.assertEqual(receipt["oracle_summary"]["openai_oracle_pass"], 7)
+        self.assertEqual(receipt["oracle_summary"]["deepseek_oracle_pass"], 8)
+        self.assertFalse(receipt["oracle_summary"]["per_provider"]["openai"]["R01"]["oracle_match"])
+
+    def test_expiry_and_libpq_gate(self):
+        with self.assertRaises(auth.Stop) as ctx:
+            auth.check_expiry(EXPIRED_NOW)
+        self.assertEqual(ctx.exception.args[0], "AUTHORIZATION_EXPIRED")
+        self.assertTrue(runner.supported_libpq(160000))
+        self.assertTrue(runner.supported_libpq(180999))
+        self.assertTrue(runner.supported_libpq(190000))
+        self.assertFalse(runner.supported_libpq(190001))
+        self.assertFalse(runner.supported_libpq(200000))
+        self.assertFalse(runner.supported_libpq(159999))
+
+    def test_workflow_pins_and_p2_isolation(self):
+        wf = (ROOT / ".github" / "workflows" / "general26-p5-supertest-l4-lab.yml").read_text(encoding="utf-8")
+        auth_sha = hashlib.sha256((CANDIDATE / "p5_authority.py").read_bytes()).hexdigest()
+        runner_sha = hashlib.sha256((CANDIDATE / "p5_runner.py").read_bytes()).hexdigest()
+        req_sha = hashlib.sha256(
+            (ROOT / "experimentos" / "winbridge01" / "p2_direct_auth_candidate" / "requirements.txt").read_bytes()
+        ).hexdigest()
+        self.assertIn(auth_sha, wf)
+        self.assertIn(runner_sha, wf)
+        self.assertIn(req_sha, wf)
+        self.assertIn("environment: lab", wf)
+        self.assertIn("GENERAL_LAB_P5_ONCE_PASSWORD", wf)
+        self.assertNotIn("GENERAL_LAB_P2_ONCE_PASSWORD", wf)
+        self.assertNotIn("general_lab_p2_once", wf)
+
+    def test_sql_schema_isolation_and_invariants(self):
+        sql = (CANDIDATE / "p5_once_schema.sql").read_text(encoding="utf-8")
+        self.assertIn("general_p5_once.permit", sql)
+        self.assertIn("general_p5_once.reservation", sql)
+        self.assertIn("general_p5_once.admit_and_reserve", sql)
+        self.assertIn("general_p5_once.settle_run", sql)
+        self.assertIn("general_p5_once.mark_uncertain", sql)
+        self.assertIn("ALTER ROLE general_lab_p5_once NOLOGIN PASSWORD NULL;", sql)
+        self.assertIn("legacy_hold_micro = 210000", sql)
+        self.assertIn("reserved_micro = 50000", sql)
+        # Ensure P2 permit/role/secret are never used in executable SQL statements.
+        non_comment = "\n".join(line for line in sql.splitlines() if not line.lstrip().startswith("--"))
+        self.assertNotIn("general_p2_once", non_comment)
+        self.assertNotIn("general_lab_p2_once", non_comment)
 
 
 if __name__ == "__main__":

@@ -1,10 +1,15 @@
-name: GENERAL P5 SUPERTEST L4 LAB (GPT x DeepSeek)
+name: GENERAL P5 SUPERTEST L4 (GPT x DeepSeek) LAB
 on:
   workflow_dispatch:
     inputs:
       owner_gate_sha256:
-        description: "Owner SHA-256 gate commitment binding inventory acceptance and ratification #8190600513 + correction #8190901683"
+        description: "Deterministic SHA-256 gate bound to main SHA, 16-call plan, hold, exposure, cap and expiry"
         required: true
+        type: string
+      prior_prospective_exposure_micro:
+        description: "Prior prospective exposure in integer micro-USD (default 0; hold 210000 is accounted separately)"
+        required: false
+        default: "0"
         type: string
 permissions:
   contents: read
@@ -21,25 +26,41 @@ jobs:
       && github.run_attempt == '1'
     environment: lab
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
-          python-version: '3.12'
-      - name: Execute single ratified P5 SUPERTEST L4 run (GPT x DeepSeek)
+          python-version: '3.11'
+      - name: Prepare pinned public psycopg and certifi before credential injection
+        run: |
+          set -eu
+          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test "${RUNNER_DEBUG:-0}" != 1
+          umask 077
+          req="experimentos/winbridge01/p2_direct_auth_candidate/requirements.txt"
+          printf '%s  %s\n' 'a5a003fa351e0c782fb7c5d37afe47875449851de573a5e1eaf5941628457d25' "$req" | sha256sum --check --status
+          mkdir -m 700 "$RUNNER_TEMP/general26-p5-l4-site"
+          python -m pip --isolated --disable-pip-version-check install --no-index --no-deps --require-hashes --only-binary=:all: --target "$RUNNER_TEMP/general26-p5-l4-site" -r "$req"
+      - name: Single ratified P5 SUPERTEST L4 run (durable-once 50,000 uUSD reserve + 8 scenarios x 2 providers)
         shell: python -I -B -S {0}
         env:
+          GENERAL_LAB_PGHOST: ${{ secrets.GENERAL_LAB_PGHOST }}
+          GENERAL_LAB_P5_ONCE_PASSWORD: ${{ secrets.GENERAL_LAB_P5_ONCE_PASSWORD }}
           GENERAL_LAB_P5_OPENAI_API_KEY: ${{ secrets.GENERAL_LAB_P5_OPENAI_API_KEY }}
           GENERAL_LAB_P5_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_LAB_P5_DEEPSEEK_API_KEY }}
           P5_OWNER_GATE_SHA256: ${{ inputs.owner_gate_sha256 }}
+          P5_PRIOR_EXPOSURE_MICRO: ${{ inputs.prior_prospective_exposure_micro }}
         run: |
           import hashlib,os,pathlib,re,sys,types
           PINS=(
-            ("p5_authority","experimentos/general26/p5_supertest_l4_candidate/p5_authority.py","b98ebe208cea9384445823f4b5b672af6c173ee427d6b5f1e4ae35ae8c9a275e"),
-            ("p5_runner","experimentos/general26/p5_supertest_l4_candidate/p5_runner.py","bfe1a37959d7c1020ec0e4275616a14ab5ddf9d7ceb51c0c3db757d594a5440e"),
+              ("p5_authority","experimentos/general26/p5_supertest_l4_candidate/p5_authority.py","99aa3164233cd64f2a018db77e4b2ace4e847f9f8b884d0511903bcf9bd4f8ce"),
+              ("p5_runner","experimentos/general26/p5_supertest_l4_candidate/p5_runner.py","e897b5e021f311816367040f957fc0e50514248cbdb1daa3c00ba97f9a70152c"),
           )
           try:
               root=pathlib.Path(os.environ["GITHUB_WORKSPACE"])
@@ -71,7 +92,12 @@ jobs:
               print("P5_L4_STOP "+code,flush=True)
               raise SystemExit(2) from None
           finally:
-              for key in ("GENERAL_LAB_P5_OPENAI_API_KEY","GENERAL_LAB_P5_DEEPSEEK_API_KEY"):
+              for key in (
+                  "GENERAL_LAB_PGHOST",
+                  "GENERAL_LAB_P5_ONCE_PASSWORD",
+                  "GENERAL_LAB_P5_OPENAI_API_KEY",
+                  "GENERAL_LAB_P5_DEEPSEEK_API_KEY",
+              ):
                   os.environ.pop(key,None)
       - name: Upload closed-vocabulary P5 SUPERTEST L4 receipt for independent audit
         if: always()
