@@ -18,8 +18,8 @@
   "scripts/general26_handoff_lab.py": "3fb3bd0a2c913b4e8c9cda94d4a9e39d416638a3dc53de02e9578c487c898e38",
   "scripts/general26_p2_producer_key.py": "2a8ae00a30e248fc3f3b0635b6c3d5b7f0243f37bf97b63326861981992cd04c",
   "experimentos/winbridge01/p2_diag_integration_candidate/diagnostic.py": "b854eb8175f376d47a6f5c7af99df116ad0ae86e9d72bdd36ae19fea3ce9abe0",
-  "experimentos/winbridge01/p2_diag_integration_candidate/producer_lease_v2.py": "f213658896d54e976a376989e82e05c34283f29ec8daa9bf792650206a79c671",
-  "experimentos/winbridge01/p2_diag_integration_candidate/p2_handoff_real_v2.py.example": "381e996e9709ddaaf8855ee0d6dc807bd3932ab288f3aa0e38017a27208b859d",
+  "experimentos/winbridge01/p2_diag_integration_candidate/producer_lease_v2.py": "49301c277d508494e28452fa9517d9a11f37c9c3ab2d052d99f431d564d6e4b2",
+  "experimentos/winbridge01/p2_diag_integration_candidate/p2_handoff_real_v2.py.example": "baa2d634df97ac44427f34a013a7dd4ab13e2ea34fd3b6e53a521cfa3a5901d0",
   "experimentos/winbridge01/p2_stage_candidate/preflight.py": "1833be20d75fde3eb500c5b1b81b4c9f00075b0da7638263796c193b7f8ac82d",
   "experimentos/winbridge01/p2_connection_comparator_candidate/comparator.py": "713961381dee03f76f8923b2af4d19192366d1061be75ad5f8125ef7d554502f",
   "experimentos/winbridge01/p2_temp_role_auth_candidate/auth_only.py": "7960452e17dcb473db26475595ef66c8d48376c129032901222a6b1e5dc5c06a"
