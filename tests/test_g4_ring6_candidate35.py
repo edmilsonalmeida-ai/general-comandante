@@ -63,4 +63,54 @@ class Ring6(unittest.TestCase):
         for key,value in (("url",transport.target_url("vigia")),("status",302),("raw_base64","?"),("encoding","gzip")):
             bad={**row,key:value}
             with self.assertRaises(Exception):transport.parse(canonical(bad)+b"\n",role)
+
+class Ring6HostEnvelope(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import textwrap,hashlib,re
+        source=textwrap.dedent((B/"workflow.yml").read_text(encoding="utf-8").split("        run: |\n",1)[1])
+        tree=ast.parse(source)
+        cls.tree=tree
+        names={"FILES","SOURCE_MAP","PIN","ROLES","FIRST_PIN","STAGES"}
+        funcs={"check","validate_role","validate_batch","parse"}
+        body=[n for n in tree.body if (isinstance(n,ast.Assign) and isinstance(n.targets[0],ast.Name) and n.targets[0].id in names) or (isinstance(n,ast.FunctionDef) and n.name in funcs)]
+        cls.ns={"json":json,"re":re}
+        exec(compile(ast.Module(body=body,type_ignores=[]),"<fixture>","exec"),cls.ns)
+        cls.records=[]; before=cls.ns["FIRST_PIN"]
+        for n,(role,op,code) in enumerate(cls.ns["ROLES"],1):
+            h=hashlib.sha256(str(n).encode()).hexdigest()
+            item=dict(status="G4_RING6_ROLE_NATIVE_MATCH",ordinal=n,role=role,operation=op,municipality=code,
+                before_snapshot_sha256=before,actual_public_get_calls=1,actor_plugin_grant=False,broker_receipts_new=4,
+                new_sessions=1,new_memory_refs=2,provider_calls=0,paid_usd=0,semantic_learning_proven=False,operational_go=False,
+                prior_historical_preserved=77,prior_gen2_preserved=271+4*(n-1),actual_actor_channel_verified=True,native_durable_fence_verified=True)
+            item.update({k:h for k in ("final_snapshot_sha256","raw_sha256","normalized_sha256","journal_identity_sha256","journal_chain_sha256","review_sha256","approval_transport_sha256")})
+            cls.records.append(item);before=h
+        cls.batch=dict(status="G4_RING6_BATCH_NATIVE_MATCH",completed_roles=[r[0] for r in cls.ns["ROLES"]],actual_public_get_calls=6,
+          broker_receipts_new=24,new_sessions=6,new_memory_refs=12,final_snapshot_sha256=before,lease_released=True,
+          prior_historical_preserved=77,prior_gen2_preserved=271,provider_calls=0,paid_usd=0,operational_go=False,semantic_learning_proven=False)
+    def proc(self,records,batch,rc=0,stderr=b""):
+        from types import SimpleNamespace
+        lines=[json.dumps(x).encode() for x in records]
+        lines.append(batch if isinstance(batch,bytes) else json.dumps(batch).encode())
+        return SimpleNamespace(stdout=b"\n".join(lines)+b"\n",stderr=stderr,returncode=rc)
+    def test_full_chain_and_exact_source_package(self):
+        import hashlib
+        self.assertEqual(self.ns["parse"](self.proc(self.records,self.batch)),(self.records,self.batch,None))
+        files=self.ns["FILES"];mapping=self.ns["SOURCE_MAP"]
+        self.assertEqual(len(files),102)
+        self.assertEqual(len(set(mapping.get(p,p) for p in files)),102)
+        pin=hashlib.sha256(b"".join(hashlib.sha256((ROOT/mapping.get(p,p)).read_bytes()).digest() for p in files)).hexdigest()
+        self.assertEqual(pin,self.ns["PIN"])
+        for f in B.glob("*.py"):ast.parse(f.read_text(encoding="utf-8"))
+    def test_reject_wrong_role_order_chain_or_journal(self):
+        for k,v in (("role","forrageiras"),("ordinal",3),("before_snapshot_sha256","f"*64),("journal_identity_sha256",self.records[0]["journal_identity_sha256"]),("paid_usd",1),("municipality",1234567)):
+            bad=copy.deepcopy(self.records);bad[1][k]=v
+            with self.assertRaises(PermissionError):self.ns["parse"](self.proc(bad,self.batch))
+        with self.assertRaises(PermissionError):self.ns["parse"](self.proc(self.records[:5],self.batch))
+    def test_stop_preserves_only_validated_prefix(self):
+        stop=b"G4_RING6_STOP PILOT_EFFECT RECONCILE_READ_ONLY"
+        self.assertEqual(self.ns["parse"](self.proc(self.records[:2],stop,1)),(self.records[:2],None,"PILOT_EFFECT"))
+        self.assertEqual(self.ns["parse"](self.proc(self.records[:2],b"unexpected",1)),([],None,"CHILD_STOP"))
+        with self.assertRaises(PermissionError):self.ns["parse"](self.proc(self.records,self.batch,stderr=b"unexpected"))
+
 if __name__=="__main__":unittest.main()
