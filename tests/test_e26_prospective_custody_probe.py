@@ -93,9 +93,9 @@ class CustodyProbe(unittest.TestCase):
                 def commit(self):
                     self.db.commit()
                     raise RuntimeError("COMMIT_RETURN_LOST")
-            def open_db(uri,*a,**kw):
-                db=connect(uri,*a,**kw)
-                return LostCommit(db) if uri.endswith("?mode=rw") else db
+            def open_db(filename,*a,**kw):
+                db=connect(filename,*a,**kw)
+                return LostCommit(db) if str(filename).endswith("?mode=rw") else db
             with patch.object(m.sqlite3,"connect",side_effect=open_db):
                 with self.assertRaisesRegex(RuntimeError,"COMMIT_RETURN_LOST"):
                     m._record_once(store,runtime_prefix=runtime)
