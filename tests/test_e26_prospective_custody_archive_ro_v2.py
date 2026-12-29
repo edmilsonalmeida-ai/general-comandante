@@ -16,8 +16,9 @@ class ArchiveRO(unittest.TestCase):
         exec(compile(ast.Module(body=nodes,type_ignores=[]),"<offline archive contour>","exec"),self.ns)
         self.paths=self.ns["FILES"]
         self.fixture_sha="a"*40
-    def test_inactive_and_unchanged_after_parser(self):
-        self.assertFalse(ACTIVE.exists())
+    def test_exact_active_and_unchanged_after_parser(self):
+        self.assertTrue(ACTIVE.is_file())
+        self.assertEqual(ACTIVE.read_bytes(),T.read_bytes())
         old=(T.parent/"reconcile-ro.yml.example").read_text()
         new=T.read_text()
         self.assertEqual(old.split("          def clean_environment",1)[1].replace(
