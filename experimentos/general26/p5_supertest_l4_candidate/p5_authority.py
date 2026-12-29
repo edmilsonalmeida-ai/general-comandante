@@ -59,7 +59,25 @@ CODEX_CALL_TIMEOUT_SECONDS = 85
 CODEX_MODEL_ALLOWLIST_RE = re.compile(
     r"^(?:gpt-(?:5|6)(?:[.-][a-z0-9]+)*|codex(?:-[a-z0-9]+)+)\Z"
 )
+# Model pinned explicitly on every Codex call (--model). Exact closed allowlist:
+# the pinned model, every turn_context/session_configured model recorded by Codex in
+# its own rollout, must all be equal to this constant.
+CODEX_PINNED_MODEL = "gpt-5.5"
+CODEX_MODEL_ALLOWLIST = frozenset({CODEX_PINNED_MODEL})
+CODEX_MODEL_EVIDENCE_SOURCE = "CODEX_ROLLOUT_TURN_CONTEXT_MATCHED_TO_THREAD_ID"
 CODEX_ALLOWED_ITEM_TYPES = frozenset({"agent_message", "reasoning", "todo_list", "error"})
+CODEX_ALLOWED_EVENT_TYPES = frozenset(
+    {
+        "thread.started",
+        "turn.started",
+        "turn.completed",
+        "turn.failed",
+        "item.started",
+        "item.updated",
+        "item.completed",
+        "error",
+    }
+)
 UUID_RE = re.compile(r"^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\Z", re.I)
 CODEX_STDERR_MODEL_RE = re.compile(r"^model:\s*([A-Za-z0-9_.:-]+)\s*$", re.M)
 CODEX_REROUTE_RE = re.compile(r"model rerouted:\s*(\S+)\s*->\s*(\S+)", re.I)
@@ -808,6 +826,9 @@ def compute_plan_sha256():
                 "gpt_billing_evidence": GPT_BILLING_EVIDENCE,
                 "fallback_to_openai_api": FALLBACK_TO_OPENAI_API,
                 "codex_model_allowlist_regex": CODEX_MODEL_ALLOWLIST_RE.pattern,
+                "codex_pinned_model": CODEX_PINNED_MODEL,
+                "codex_model_allowlist": sorted(CODEX_MODEL_ALLOWLIST),
+                "codex_model_evidence_source": CODEX_MODEL_EVIDENCE_SOURCE,
                 "worst_case_total_micro_usd": WORST_CASE_TOTAL_MICRO,
                 "steps": plan_items,
                 "input_token_ceiling": INPUT_TOKEN_CEILING,
@@ -922,13 +943,55 @@ def build_authorization_envelope(
     }
 
 
+def _rollout_model_evidence(env_doc, session_id):
+    """Verify the model from Codex's own persisted session record (rollout JSONL).
+
+    `codex exec --json` events carry no model (ThreadStartedEvent only has thread_id;
+    TurnCompletedEvent only has usage), so the model is identified from the rollout
+    written under the per-call CODEX_HOME: turn_context.model (and
+    session_configured.model when present), matched to the thread_id emitted by
+    thread.started. Requires pinned == recorded == allowlisted, and no reroute.
+    """
+    req(env_doc.get("pinned_model") == CODEX_PINNED_MODEL, "CODEX_MODEL_PIN_MISMATCH")
+    ev = env_doc.get("rollout_model_evidence")
+    req(type(ev) is dict, "CODEX_ROLLOUT_MISSING")
+    status = ev.get("status")
+    req(status == "FOUND", "CODEX_ROLLOUT_MISSING")
+    req(
+        type(ev.get("thread_id")) is str and ev["thread_id"].lower() == session_id.lower(),
+        "CODEX_ROLLOUT_THREAD_MISMATCH",
+    )
+    req(ev.get("session_meta_count") == 1, "CODEX_SESSION_COUNT_INVALID")
+    meta_ids = ev.get("session_meta_ids")
+    req(
+        type(meta_ids) is list and session_id.lower() in [m.lower() for m in meta_ids if type(m) is str],
+        "CODEX_ROLLOUT_THREAD_MISMATCH",
+    )
+    req(ev.get("model_rerouted") is False, "CODEX_MODEL_REROUTED")
+    tc = ev.get("turn_context_models")
+    sc = ev.get("session_configured_models")
+    req(type(tc) is list and len(tc) > 0 and type(sc) is list, "CODEX_MODEL_UNREPORTED")
+    req(len(tc) == 1, "CODEX_TURN_COUNT_INVALID")
+    tur = ev.get("token_usage_record_models")
+    req(type(tur) is list, "CODEX_ROLLOUT_MISSING")
+    recorded = list(tc) + list(sc) + list(tur)
+    for model in recorded:
+        req(type(model) is str and 0 < len(model) <= 80, "CODEX_MODEL_UNREPORTED")
+        req(model in CODEX_MODEL_ALLOWLIST, "MODEL_MISMATCH")
+        req(model == CODEX_PINNED_MODEL, "MODEL_MISMATCH")
+    rollout_sha = ev.get("rollout_sha256")
+    req(type(rollout_sha) is str and HEX64.fullmatch(rollout_sha) is not None, "CODEX_ROLLOUT_MISSING")
+    return CODEX_PINNED_MODEL, rollout_sha
+
+
 def inspect_codex_response(raw):
     """Fail-closed parser for one Codex CLI (ChatGPT Plus quota) JSONL call.
 
     Requires: exit 0, valid UUID thread_id, no fatal error/turn.failed, no external tool
-    item types, explicit reported model in CODEX_MODEL_ALLOWLIST_RE, explicit integer
-    input/output token usage, and a valid agent_message JSON payload. Any omission stops
-    and freezes the durable reservation with zero fallback.
+    item types, pinned model == model recorded in Codex's own rollout == allowlisted
+    model, no model reroute, explicit integer input/output token usage, and a valid
+    agent_message JSON payload. Any omission stops and freezes the durable reservation
+    with zero fallback.
     """
     req(type(raw) is bytes and 0 < len(raw) <= MAX_RESPONSE_BYTES, "RESPONSE_INVALID")
     env_doc = strict_json(raw)
@@ -945,18 +1008,25 @@ def inspect_codex_response(raw):
         line = line.strip()
         if not line:
             continue
+        # Malformed or non-object lines are rejected (owner review 8192923379).
         try:
             ev = strict_json(line)
         except Stop:
-            continue
-        if type(ev) is dict:
-            events.append(ev)
+            raise Stop("CODEX_JSONL_MALFORMED") from None
+        req(type(ev) is dict and type(ev.get("type")) is str, "CODEX_JSONL_MALFORMED")
+        req(ev["type"] in CODEX_ALLOWED_EVENT_TYPES, "CODEX_EVENT_UNEXPECTED")
+        events.append(ev)
     req(len(events) > 0, "CODEX_JSONL_EMPTY")
+    # Exactly one session and exactly one terminal turn.
+    req(sum(1 for ev in events if ev["type"] == "thread.started") == 1, "CODEX_SESSION_COUNT_INVALID")
+    req(events[0]["type"] == "thread.started", "CODEX_SESSION_COUNT_INVALID")
+    req(sum(1 for ev in events if ev["type"] == "turn.started") == 1, "CODEX_TURN_COUNT_INVALID")
+    req(sum(1 for ev in events if ev["type"] == "turn.completed") == 1, "CODEX_TURN_COUNT_INVALID")
+    req(events[-1]["type"] == "turn.completed", "CODEX_TURN_COUNT_INVALID")
 
     session_id = None
     last_agent_text = None
     last_turn = None
-    reported_model = None
     seen_item_types = set()
 
     for ev in events:
@@ -969,15 +1039,6 @@ def inspect_codex_response(raw):
                 session_id = tid
         if etype == "turn.completed":
             last_turn = ev
-        for candidate in (
-            ev.get("model"),
-            ev.get("item", {}).get("model") if type(ev.get("item")) is dict else None,
-            ev.get("turn", {}).get("model") if type(ev.get("turn")) is dict else None,
-            ev.get("session", {}).get("model") if type(ev.get("session")) is dict else None,
-            ev.get("usage", {}).get("model") if type(ev.get("usage")) is dict else None,
-        ):
-            if type(candidate) is str and candidate.strip():
-                reported_model = candidate.strip()
 
         item = ev.get("item")
         if type(item) is dict and type(item.get("type")) is str:
@@ -986,21 +1047,12 @@ def inspect_codex_response(raw):
             if itype not in CODEX_ALLOWED_ITEM_TYPES:
                 raise Stop("CODEX_TOOL_USE_DETECTED")
             if itype == "error" and type(item.get("message")) is str:
-                m_rr = CODEX_REROUTE_RE.search(item["message"])
-                if m_rr is not None:
-                    rerouted_to = m_rr.group(2).strip()
-                    if CODEX_MODEL_ALLOWLIST_RE.fullmatch(rerouted_to) is None:
-                        raise Stop("CODEX_MODEL_REROUTED")
-                    reported_model = rerouted_to
+                if CODEX_REROUTE_RE.search(item["message"]) is not None:
+                    raise Stop("CODEX_MODEL_REROUTED")
             if etype == "item.completed" and itype == "agent_message":
                 txt = item.get("text")
                 if type(txt) is str:
                     last_agent_text = txt
-
-    if reported_model is None:
-        m_err = CODEX_STDERR_MODEL_RE.search(stderr)
-        if m_err is not None:
-            reported_model = m_err.group(1).strip()
 
     req(type(session_id) is str and UUID_RE.fullmatch(session_id) is not None, "CODEX_SESSION_MISSING")
     req(type(last_turn) is dict and type(last_turn.get("usage")) is dict, "CODEX_USAGE_UNREPORTED")
@@ -1011,8 +1063,7 @@ def inspect_codex_response(raw):
         type(inp) is int and 1 <= inp <= 1_000_000 and type(out) is int and 1 <= out <= 128_000,
         "CODEX_USAGE_UNREPORTED",
     )
-    req(type(reported_model) is str and 0 < len(reported_model) <= 80, "CODEX_MODEL_UNREPORTED")
-    req(CODEX_MODEL_ALLOWLIST_RE.fullmatch(reported_model) is not None, "MODEL_MISMATCH")
+    reported_model, rollout_sha = _rollout_model_evidence(env_doc, session_id)
     req(
         type(last_agent_text) is str and 0 < len(last_agent_text.encode("utf-8")) <= 1200,
         "ANSWER_INVALID",
@@ -1025,6 +1076,8 @@ def inspect_codex_response(raw):
         "gpt_billing_evidence": GPT_BILLING_EVIDENCE,
         "codex_cli_version": cli_ver if type(cli_ver) is str else None,
         "codex_item_types": sorted(seen_item_types),
+        "codex_rollout_sha256": rollout_sha,
+        "codex_model_evidence_source": CODEX_MODEL_EVIDENCE_SOURCE,
         "usage": {"prompt_tokens": inp, "completion_tokens": out},
         "choices": [
             {
@@ -1676,6 +1729,10 @@ def execute_supertest(authority, durable_authority, post_fn, *, envelope, now_fn
                 codex_session_id=doc["id"] if provider == "openai" else None,
                 codex_cli_version=doc.get("codex_cli_version") if provider == "openai" else None,
                 codex_item_types=doc.get("codex_item_types") if provider == "openai" else None,
+                codex_rollout_sha256=doc.get("codex_rollout_sha256") if provider == "openai" else None,
+                codex_model_evidence_source=(
+                    doc.get("codex_model_evidence_source") if provider == "openai" else None
+                ),
                 objective_projection=projection,
             )
             _record_evidence(durable_authority, envelope, idx, durable_call_ev)
@@ -1734,6 +1791,10 @@ def execute_supertest(authority, durable_authority, post_fn, *, envelope, now_fn
                 codex_session_id=doc["id"] if provider == "openai" else None,
                 codex_cli_version=doc.get("codex_cli_version") if provider == "openai" else None,
                 codex_item_types=doc.get("codex_item_types") if provider == "openai" else None,
+                codex_rollout_sha256=doc.get("codex_rollout_sha256") if provider == "openai" else None,
+                codex_model_evidence_source=(
+                    doc.get("codex_model_evidence_source") if provider == "openai" else None
+                ),
                 objective_projection=projected,
             )
             _record_evidence(durable_authority, envelope, idx, durable_turn_ev)

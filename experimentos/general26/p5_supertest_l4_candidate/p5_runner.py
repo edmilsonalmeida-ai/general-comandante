@@ -11,8 +11,9 @@ revoked to NOLOGIN atomically on admit_and_reserve):
   channel_binding=require, gssencmode=disable.
 - GPT side: reuses the 2026-12-09 Codex CLI precedent (runs 48397570082 & 48404199484)
   via personal ChatGPT Plus login (forced_login_method="chatgpt", --sandbox read-only,
-  --ephemeral, --ignore-user-config, tools/web/plugins/hooks/MCP disabled) in a fresh
-  temp directory. Zero OpenAI API key, zero fallback, zero retries.
+  --ignore-user-config, tools/web/plugins/hooks/MCP disabled) in a fresh temp
+  directory, with --model pinned and a fresh per-call CODEX_HOME (copy of the
+  ChatGPT auth.json only) so the persisted rollout records the model. Zero OpenAI API key, zero fallback, zero retries.
 - DeepSeek side: stdlib HTTPS POST with GENERAL_LAB_P5_DEEPSEEK_API_KEY only.
 - Public stdout emits ONLY closed-vocabulary JSON + SHA-256 digests (no free text).
 """
@@ -37,6 +38,17 @@ if "p5_authority" not in sys.modules:
     if _here not in sys.path:
         sys.path.insert(0, _here)
 import p5_authority as auth
+import p5_codex_session as codex_session
+from p5_codex_session import (  # noqa: E402  (shared Codex path, also used by the preflight)
+    CODEX_STRIP_ENV_RE,
+    CHATGPT_LOGIN_RE,
+    CodexQuotaTransport,
+    build_codex_base_cfg,
+    build_codex_exec_args,
+    clean_codex_env,
+    read_rollout_model_evidence,
+    resolve_codex_home,
+)
 
 SIGNED_CLIENT_AREA = "GENERAL-G4-SIGNED-CLIENT-18-7"
 EXPECTED_WINDOWS_LIBPQ_VERSION = 180007
@@ -62,14 +74,6 @@ EXPECTED_ENV = {
     "GITHUB_WORKFLOW_REF": WORKFLOW_REF,
 }
 FORBIDDEN_ENV_KEYS = frozenset(("GENERAL_LAB_P5_OPENAI_API_KEY", "OPENAI_API_KEY"))
-CODEX_STRIP_ENV_RE = re.compile(
-    r"(^.*_API_KEY$|^OPENAI_.*(KEY|TOKEN)$|^CODEX_.*(KEY|TOKEN)$|"
-    r"^(CODEX_)?OPENAI_BASE_URL$|^CHATGPT_BASE_URL$|^NODE_OPTIONS$|"
-    r"^GITHUB_TOKEN$|^GH_TOKEN$|^ACTIONS_.*TOKEN$|"
-    r"^GENERAL_LAB_.*|^PG.*|^PSYCOPG_.*|^P5_.*|^SSLKEYLOGFILE$)",
-    re.I,
-)
-CHATGPT_LOGIN_RE = re.compile(r"^Logged in (?:using|with) ChatGPT\b", re.I)
 KNOWN_DB_ERRORS = frozenset(
     (
         "P5_ONCE_SCOPE_DENIED",
@@ -294,153 +298,6 @@ class NeonDurableAuthority:
         )
 
 
-def clean_codex_env(env):
-    """Strip all API keys, tokens, DB/P5 vars, and base-URL overrides for Codex."""
-    return {k: v for k, v in env.items() if CODEX_STRIP_ENV_RE.search(k) is None}
-
-
-def build_codex_base_cfg():
-    """Exact 2026-12-09 ChatGPT login config flags (runs 48397570082 & 48404199484)."""
-    return [
-        "-c",
-        'forced_login_method="chatgpt"',
-        "-c",
-        'model_provider="openai"',
-        "-c",
-        'chatgpt_base_url="https://chatgpt.com/backend-api/"',
-    ]
-
-
-def build_codex_exec_args(node_exe, codex_bin, prompt_text):
-    """Exact 2026-12-09 read-only, no-tool, ephemeral Codex exec arguments."""
-    return [
-        str(node_exe),
-        str(codex_bin),
-        *build_codex_base_cfg(),
-        "--ask-for-approval",
-        "never",
-        "--sandbox",
-        "read-only",
-        "exec",
-        "--json",
-        "--ephemeral",
-        "--ignore-user-config",
-        "--skip-git-repo-check",
-        "-c",
-        'web_search="disabled"',
-        "-c",
-        "features.shell_tool=false",
-        "-c",
-        "features.plugins=false",
-        "-c",
-        "features.codex_hooks=false",
-        "-c",
-        "mcp_servers={}",
-        "-c",
-        'model_reasoning_effort="low"',
-        prompt_text,
-    ]
-
-
-class CodexQuotaTransport:
-    """Invokes the installed Windows Codex CLI via personal ChatGPT Plus login.
-
-    Never reads an OpenAI API key, never falls back to OpenAI API, never retries,
-    and always runs in an isolated temporary directory (never the repo checkout).
-    """
-
-    def __init__(self, env, *, runner_fn=subprocess.run, which_fn=shutil.which):
-        local = env.get("LOCALAPPDATA", "")
-        auth.req(bool(local), "CODEX_PROFILE_UNAVAILABLE")
-        pkg_dir = Path(local) / "GENERAL" / "tools" / "codex" / "node_modules" / "@openai" / "codex"
-        bin_path = pkg_dir / "bin" / "codex.js"
-        auth.req(bin_path.is_file() and not bin_path.is_symlink(), "CODEX_INSTALL_MISSING")
-        node = which_fn("node.exe") or which_fn("node")
-        if not node:
-            pf = env.get("ProgramFiles") or env.get("PROGRAMFILES") or ""
-            cand = Path(pf) / "nodejs" / "node.exe" if pf else None
-            if cand is not None and cand.is_file() and not cand.is_symlink():
-                node = str(cand)
-        auth.req(bool(node), "CODEX_NODE_UNAVAILABLE")
-        self.node_exe = str(node)
-        self.codex_bin = str(bin_path)
-        self.clean_env = clean_codex_env(env)
-        self._runner_fn = runner_fn
-        self.cli_version = None
-        pkg_json = pkg_dir / "package.json"
-        if pkg_json.is_file() and not pkg_json.is_symlink():
-            try:
-                parsed = json.loads(pkg_json.read_text(encoding="utf-8"))
-                if type(parsed) is dict and type(parsed.get("version")) is str:
-                    self.cli_version = parsed["version"][:64]
-            except Exception:
-                self.cli_version = None
-
-    def preflight_chatgpt_login(self):
-        """Confirm ChatGPT login BEFORE consuming the one-shot Neon permit."""
-        cmd = [self.node_exe, self.codex_bin, *build_codex_base_cfg(), "login", "status"]
-        try:
-            proc = self._runner_fn(
-                cmd,
-                env=self.clean_env,
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=25,
-                check=False,
-            )
-        except subprocess.TimeoutExpired:
-            raise auth.Stop("CODEX_LOGIN_TIMEOUT") from None
-        except OSError:
-            raise auth.Stop("CODEX_LOGIN_FAILED") from None
-        combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
-        ok = proc.returncode == 0 and any(
-            CHATGPT_LOGIN_RE.search(line.strip()) is not None for line in combined.splitlines()
-        )
-        auth.req(ok, "CODEX_CHATGPT_LOGIN_NOT_CONFIRMED")
-
-    def call(self, body_bytes):
-        """Execute one isolated, read-only, no-tool Codex call with no retries."""
-        doc = auth.strict_json(body_bytes)
-        auth.req(
-            type(doc) is dict
-            and doc.get("transport") == "codex_chatgpt_plus_quota"
-            and doc.get("fallback_to_openai_api") is False
-            and type(doc.get("system_prompt")) is str
-            and type(doc.get("user_content")) is str,
-            "CODEX_REQUEST_INVALID",
-        )
-        prompt_text = doc["system_prompt"] + "\n\n" + doc["user_content"]
-        with tempfile.TemporaryDirectory(prefix="p5-codex-") as scratch:
-            cmd = build_codex_exec_args(self.node_exe, self.codex_bin, prompt_text)
-            try:
-                proc = self._runner_fn(
-                    cmd,
-                    cwd=scratch,
-                    env=self.clean_env,
-                    stdin=subprocess.DEVNULL,
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    timeout=auth.CODEX_CALL_TIMEOUT_SECONDS,
-                    check=False,
-                )
-            except subprocess.TimeoutExpired:
-                raise auth.Stop("CODEX_TIMEOUT") from None
-            except OSError:
-                raise auth.Stop("CODEX_EXEC_FAILED") from None
-        return auth.canonical_json(
-            {
-                "returncode": int(proc.returncode),
-                "stdout": proc.stdout or "",
-                "stderr": proc.stderr or "",
-                "codex_cli_version": self.cli_version,
-            }
-        )
-
 
 def validate_context(env):
     auth.req(
@@ -575,6 +432,7 @@ def run(
         if post_fn is None:
             codex = codex_transport if codex_transport is not None else CodexQuotaTransport(target_env)
             codex.preflight_chatgpt_login()
+            codex.preflight_session_recording()
         else:
             codex = codex_transport
 

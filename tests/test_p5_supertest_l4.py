@@ -270,11 +270,40 @@ def make_envelope(*, run_id="52599900001", prior_exposure=0):
     )
 
 
+AUTH_SENTINEL = "AUTH_SENTINEL_TOKEN_DO_NOT_LEAK_424242"
+FAKE_THREAD_ID = "01a25c7c-0409-79b1-8c06-a6a46ea01ded"
+
+
+def write_fake_rollout(codex_home, thread_id, model, *, reroute=False):
+    cwd = "C:\\Users\\someone\\secret-dir"
+    day = Path(codex_home) / "sessions" / "2026" / "12" / "29"
+    day.mkdir(parents=True, exist_ok=True)
+    lines = [
+        {"timestamp": "2026-12-29T16:00:00Z", "type": "session_meta",
+         "payload": {"id": thread_id, "session_id": thread_id, "cwd": cwd,
+                      "originator": "codex_exec", "cli_version": "0.104.0", "model_provider": "openai"}},
+        {"timestamp": "2026-12-29T16:00:00Z", "type": "event_msg",
+         "payload": {"type": "session_configured", "session_id": thread_id, "thread_id": thread_id,
+                      "model": model, "model_provider_id": "openai"}},
+        {"timestamp": "2026-12-29T16:00:01Z", "type": "turn_context",
+         "payload": {"cwd": cwd, "model": model}},
+        {"timestamp": "2026-12-29T16:00:02Z", "type": "response_item",
+         "payload": {"type": "message", "text": "ROLLOUT_FREE_TEXT_SENTINEL"}},
+    ]
+    if reroute:
+        lines.append({"timestamp": "2026-12-29T16:00:03Z", "type": "event_msg",
+                      "payload": {"type": "model_reroute", "from_model": model,
+                                   "to_model": "gpt-5.2", "reason": "high_risk_cyber_activity"}})
+    path = day / f"rollout-2026-12-29T16-00-00-{thread_id}.jsonl"
+    path.write_text("\n".join(json.dumps(x) for x in lines) + "\n", encoding="utf-8")
+    return path
+
+
 def make_codex_envelope(
     content_obj,
     *,
     seq=1,
-    model="gpt-5.4",
+    model="gpt-5.5",
     inp=500,
     out=200,
     returncode=0,
@@ -282,16 +311,22 @@ def make_codex_envelope(
     include_usage=True,
     extra_events=None,
     stderr="",
+    pinned_model=None,
+    rollout="found",
+    rollout_models=None,
+    session_configured_models=(),
+    rerouted=False,
+    meta_id=None,
 ):
     h = hashlib.sha256(
         (json.dumps(content_obj, sort_keys=True, ensure_ascii=True) + f":{seq}").encode("ascii")
     ).hexdigest()
     sid = f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}"
+    # Upstream `codex exec --json` thread.started carries only thread_id (no model).
     ev_start = {"type": "thread.started", "thread_id": sid}
-    if include_model and model is not None:
-        ev_start["model"] = model
     events = [
         ev_start,
+        {"type": "turn.started"},
         {
             "type": "item.completed",
             "item": {
@@ -309,14 +344,44 @@ def make_codex_envelope(
     else:
         events.append({"type": "turn.completed"})
     stdout = "\n".join(json.dumps(e, ensure_ascii=True, separators=(",", ":")) for e in events)
-    return auth.canonical_json(
-        {
-            "returncode": returncode,
-            "stdout": stdout,
-            "stderr": stderr,
-            "codex_cli_version": "0.104.0",
+    if rollout_models is None:
+        rollout_models = [model] if (include_model and model is not None) else []
+    if rollout == "found":
+        evidence = {
+            "status": "FOUND",
+            "thread_id": sid,
+            "session_meta_ids": [meta_id or sid],
+            "turn_context_models": list(rollout_models),
+            "session_configured_models": list(session_configured_models),
+            "token_usage_record_models": [],
+            "session_meta_count": 1,
+            "model_rerouted": rerouted,
+            "rollout_sha256": hashlib.sha256(("rollout:" + sid).encode("ascii")).hexdigest(),
         }
-    )
+    elif rollout == "missing":
+        evidence = {
+            "status": "MISSING",
+            "thread_id": sid,
+            "session_meta_ids": [],
+            "turn_context_models": [],
+            "session_configured_models": [],
+            "token_usage_record_models": [],
+            "session_meta_count": 0,
+            "model_rerouted": False,
+            "rollout_sha256": None,
+        }
+    else:
+        evidence = None
+    env_obj = {
+        "returncode": returncode,
+        "stdout": stdout,
+        "stderr": stderr,
+        "codex_cli_version": "0.104.0",
+        "pinned_model": auth.CODEX_PINNED_MODEL if pinned_model is None else pinned_model,
+        "rollout_model_evidence": evidence,
+        "auth_restore_status": "UNCHANGED",
+    }
+    return auth.canonical_json(env_obj)
 
 
 def make_provider_response(provider, case_id, *, answer_override=None, seq=1):
@@ -1060,14 +1125,28 @@ class TestP5CodexQuotaAndSanitization(unittest.TestCase):
                 "GENERAL_LAB_PGHOST": "ep-secret.neon.tech",
                 "OPENAI_API_KEY": "sk-openai-secret-0123456789",
                 "GITHUB_TOKEN": "ghs_secret_token",
+                "USERPROFILE": str(Path(tmp) / "UserProfile"),
             }
+            real_home = Path(tmp) / "UserProfile" / ".codex"
+            real_home.mkdir(parents=True)
+            (real_home / "auth.json").write_text(
+                json.dumps({"auth_mode": "chatgpt", "tokens": {"access_token": AUTH_SENTINEL}}),
+                encoding="utf-8",
+            )
             seen = []
+            seen_homes = []
 
             def fake_run(cmd, **kwargs):
                 seen.append((cmd, kwargs))
                 if "login" in cmd:
                     return sp.CompletedProcess(cmd, 0, "Logged in using ChatGPT\n", "")
-                return sp.CompletedProcess(cmd, 0, '{"type":"thread.started","thread_id":"01a25c7c-0409-79b1-8c06-a6a46ea01ded","model":"gpt-5.4"}\n', "")
+                seen_homes.append(kwargs["env"]["CODEX_HOME"])
+                copied = sorted(x.name for x in Path(kwargs["env"]["CODEX_HOME"]).iterdir())
+                seen_homes.append(copied)
+                write_fake_rollout(kwargs["env"]["CODEX_HOME"], FAKE_THREAD_ID, "gpt-5.5")
+                return sp.CompletedProcess(
+                    cmd, 0, '{"type":"thread.started","thread_id":"' + FAKE_THREAD_ID + '"}\n', ""
+                )
 
             tr = runner.CodexQuotaTransport(env, runner_fn=fake_run, which_fn=lambda name: "C:\\Program Files\\nodejs\\node.exe")
             self.assertEqual(tr.cli_version, "0.104.0")
@@ -1080,13 +1159,20 @@ class TestP5CodexQuotaAndSanitization(unittest.TestCase):
             ):
                 self.assertNotIn(leaked, tr.clean_env)
             tr.preflight_chatgpt_login()
+            tr.preflight_session_recording()
             body = auth.build_scenario_body("R01", "openai")
             raw = tr.call(body)
             self.assertEqual(len(seen), 2)
             exec_cmd, exec_kw = seen[1]
             self.assertIn("--sandbox", exec_cmd)
             self.assertIn("read-only", exec_cmd)
-            self.assertIn("--ephemeral", exec_cmd)
+            self.assertNotIn("--ephemeral", exec_cmd)
+            self.assertEqual(exec_cmd[exec_cmd.index("--model") + 1], auth.CODEX_PINNED_MODEL)
+            self.assertLess(exec_cmd.index("--model"), exec_cmd.index("exec"))
+            temp_home = Path(seen_homes[0])
+            self.assertEqual(seen_homes[1], ["auth.json"])  # only the auth file is copied
+            self.assertNotEqual(temp_home.resolve(), real_home.resolve())
+            self.assertFalse(temp_home.exists())  # per-call CODEX_HOME deleted afterwards
             self.assertIn("--ignore-user-config", exec_cmd)
             self.assertIn("--skip-git-repo-check", exec_cmd)
             self.assertIn('web_search="disabled"', exec_cmd)
@@ -1101,3 +1187,291 @@ class TestP5CodexQuotaAndSanitization(unittest.TestCase):
         sql = (CANDIDATE / "p5_once_schema.sql").read_text(encoding="utf-8")
         self.assertIn("OR p_receipt_sha256 <> p_evidence_sha256", sql)
         self.assertIn("AND status IN ('SETTLED_PENDING_AUDIT', 'UNCERTAIN_FROZEN')", sql)
+
+
+import p5_codex_session as codex_session
+import p5_codex_preflight as preflight
+
+
+def make_preflight_env(**over):
+    env = dict(runner.EXPECTED_ENV)
+    env.update(
+        {
+            "GITHUB_RUN_ID": "52599900077",
+            "GITHUB_SHA": SOURCE_SHA,
+            "GITHUB_WORKFLOW_SHA": SOURCE_SHA,
+            "P5_MODE": "codex_preflight",
+        }
+    )
+    env.update(over)
+    return env
+
+
+class _FakeCodexTransport:
+    def __init__(self, raw=None, fail=None):
+        self.raw = raw
+        self.fail = fail
+        self.calls = 0
+        self.cli_version = "0.104.0"
+
+    def preflight_chatgpt_login(self):
+        pass
+
+    def preflight_session_recording(self):
+        pass
+
+    def call(self, body):
+        self.calls += 1
+        if self.fail is not None:
+            raise self.fail
+        return self.raw
+
+
+class TestP5CodexRolloutModelEvidence(unittest.TestCase):
+    def test_model_matched_from_rollout(self):
+        raw = make_codex_envelope({"case_id": "R01"})
+        doc, inp, out, cost = auth.inspect_codex_response(raw)
+        self.assertEqual(doc["model"], auth.CODEX_PINNED_MODEL)
+        self.assertEqual(doc["codex_model_evidence_source"], auth.CODEX_MODEL_EVIDENCE_SOURCE)
+        self.assertRegex(doc["codex_rollout_sha256"], r"^[a-f0-9]{64}$")
+        self.assertEqual(cost, 0)
+
+    def test_stdout_model_field_is_not_evidence(self):
+        # Even if a stdout event claimed another model, only the rollout counts.
+        raw = json.loads(make_codex_envelope({"case_id": "R01"}).decode("ascii"))
+        raw["stdout"] = raw["stdout"].replace(
+            '"type":"thread.started"', '"type":"thread.started","model":"gpt-6-astra"'
+        )
+        doc, *_ = auth.inspect_codex_response(auth.canonical_json(raw))
+        self.assertEqual(doc["model"], "gpt-5.5")
+
+    def _expect(self, raw, code):
+        with self.assertRaises(auth.Stop) as ctx:
+            auth.inspect_codex_response(raw)
+        self.assertEqual(ctx.exception.args[0], code)
+
+    def test_model_mismatch_freezes(self):
+        self._expect(make_codex_envelope({}, rollout_models=["gpt-6-astra"]), "MODEL_MISMATCH")
+        self._expect(
+            make_codex_envelope({}, session_configured_models=["gpt-5.4"]), "MODEL_MISMATCH"
+        )
+        self._expect(make_codex_envelope({}, pinned_model="gpt-5.4"), "CODEX_MODEL_PIN_MISMATCH")
+        self._expect(make_codex_envelope({}, rerouted=True), "CODEX_MODEL_REROUTED")
+
+    def test_missing_rollout_freezes(self):
+        self._expect(make_codex_envelope({}, rollout="missing"), "CODEX_ROLLOUT_MISSING")
+        self._expect(make_codex_envelope({}, rollout="absent"), "CODEX_ROLLOUT_MISSING")
+        self._expect(make_codex_envelope({}, include_model=False), "CODEX_MODEL_UNREPORTED")
+        other = "ffffffff-0409-79b1-8c06-a6a46ea01ded"
+        self._expect(make_codex_envelope({}, meta_id=other), "CODEX_ROLLOUT_THREAD_MISMATCH")
+
+    def test_malformed_or_unexpected_events_and_counts_rejected(self):
+        raw = json.loads(make_codex_envelope({}).decode("ascii"))
+        bad = dict(raw, stdout=raw["stdout"] + "\nnot json")
+        self._expect(auth.canonical_json(bad), "CODEX_JSONL_MALFORMED")
+        bad = dict(raw, stdout=raw["stdout"] + '\n{"type":"mystery.event"}')
+        self._expect(auth.canonical_json(bad), "CODEX_EVENT_UNEXPECTED")
+        bad = dict(raw, stdout=raw["stdout"] + "\n" + raw["stdout"].splitlines()[-1])
+        self._expect(auth.canonical_json(bad), "CODEX_TURN_COUNT_INVALID")
+
+    def _transport_fixture(self, tmp, *, rollout_model="gpt-5.5", write_rollout=True, rotate=False):
+        import subprocess as sp
+
+        local = Path(tmp) / "LocalAppData"
+        pkg = local / "GENERAL" / "tools" / "codex" / "node_modules" / "@openai" / "codex"
+        (pkg / "bin").mkdir(parents=True)
+        (pkg / "bin" / "codex.js").write_text("// stub", encoding="utf-8")
+        real_home = Path(tmp) / "UserProfile" / ".codex"
+        (real_home / "sessions" / "2026").mkdir(parents=True)
+        (real_home / "sessions" / "2026" / "rollout-old-ffffffff-0000-0000-0000-000000000000.jsonl").write_text("{}")
+        auth_doc = {"auth_mode": "chatgpt", "tokens": {"access_token": AUTH_SENTINEL, "refresh_token": "R1"}}
+        (real_home / "auth.json").write_text(json.dumps(auth_doc), encoding="utf-8")
+        env = {
+            "LOCALAPPDATA": str(local),
+            "USERPROFILE": str(Path(tmp) / "UserProfile"),
+            "OPENAI_API_KEY": "sk-openai-secret-0123456789",
+            "PGPASSWORD": "pg-secret",
+            "SSLKEYLOGFILE": "x",
+            "CODEX_HOME": str(real_home),
+        }
+        state = {"homes": [], "cmds": []}
+
+        def fake_run(cmd, **kwargs):
+            state["cmds"].append(cmd)
+            if "login" in cmd:
+                return sp.CompletedProcess(cmd, 0, "Logged in using ChatGPT\n", "")
+            home = Path(kwargs["env"]["CODEX_HOME"])
+            state["homes"].append(home)
+            state["env"] = dict(kwargs["env"])
+            state["copied"] = sorted(p.name for p in home.iterdir())
+            if write_rollout:
+                write_fake_rollout(home, FAKE_THREAD_ID, rollout_model)
+            if rotate:
+                (home / "auth.json").write_text(
+                    json.dumps({"auth_mode": "chatgpt", "tokens": {"access_token": AUTH_SENTINEL + "N", "refresh_token": "R2"}}),
+                    encoding="utf-8",
+                )
+            out = (
+                '{"type":"thread.started","thread_id":"' + FAKE_THREAD_ID + '"}\n'
+                '{"type":"turn.started"}\n'
+                '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"preflight\\":\\"ok\\"}"}}\n'
+                '{"type":"turn.completed","usage":{"input_tokens":120,"output_tokens":9}}\n'
+            )
+            return sp.CompletedProcess(cmd, 0, out, "")
+
+        tr = codex_session.CodexQuotaTransport(
+            env, runner_fn=fake_run, which_fn=lambda name: "C:\\node.exe"
+        )
+        return tr, state, real_home
+
+    def test_transport_reads_only_new_isolated_rollout_and_deletes_home(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tr, state, real_home = self._transport_fixture(tmp)
+            tr.preflight_chatgpt_login()
+            tr.preflight_session_recording()
+            raw = tr.call(auth.build_scenario_body("R01", "openai"))
+            parsed = json.loads(raw.decode("ascii"))
+            ev = parsed["rollout_model_evidence"]
+            self.assertEqual(ev["status"], "FOUND")
+            self.assertEqual(ev["turn_context_models"], ["gpt-5.5"])
+            self.assertEqual(ev["thread_id"], FAKE_THREAD_ID)
+            self.assertEqual(parsed["pinned_model"], "gpt-5.5")
+            self.assertEqual(state["copied"], ["auth.json"])
+            self.assertFalse(state["homes"][0].exists())
+            for k in ("OPENAI_API_KEY", "PGPASSWORD", "SSLKEYLOGFILE"):
+                self.assertNotIn(k, state["env"])
+            cmd = state["cmds"][1]
+            self.assertNotIn("--ephemeral", cmd)
+            self.assertEqual(cmd[cmd.index("--model") + 1], "gpt-5.5")
+            doc, *_ = auth.inspect_codex_response(raw)
+            self.assertEqual(doc["model"], "gpt-5.5")
+            # Real home untouched, old history not read.
+            self.assertIn(AUTH_SENTINEL, (real_home / "auth.json").read_text())
+
+    def test_transport_mismatch_and_missing_rollout_freeze(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tr, state, _ = self._transport_fixture(tmp, rollout_model="gpt-6-astra")
+            raw = tr.call(auth.build_scenario_body("R01", "openai"))
+            with self.assertRaises(auth.Stop) as ctx:
+                auth.inspect_codex_response(raw)
+            self.assertEqual(ctx.exception.args[0], "MODEL_MISMATCH")
+        with tempfile.TemporaryDirectory() as tmp:
+            tr, state, _ = self._transport_fixture(tmp, write_rollout=False)
+            raw = tr.call(auth.build_scenario_body("R01", "openai"))
+            self.assertEqual(json.loads(raw)["rollout_model_evidence"]["status"], "MISSING")
+            with self.assertRaises(auth.Stop) as ctx:
+                auth.inspect_codex_response(raw)
+            self.assertEqual(ctx.exception.args[0], "CODEX_ROLLOUT_MISSING")
+
+    def test_auth_not_leaked_and_rotation_restored(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tr, state, real_home = self._transport_fixture(tmp, rotate=True)
+            raw = tr.call(auth.build_scenario_body("R01", "openai"))
+            text = raw.decode("ascii")
+            self.assertNotIn(AUTH_SENTINEL, text)
+            self.assertNotIn("refresh_token", text)
+            self.assertNotIn(str(real_home), text)
+            self.assertNotIn("secret-dir", text)
+            self.assertNotIn("ROLLOUT_FREE_TEXT_SENTINEL", text)
+            parsed = json.loads(text)
+            self.assertEqual(parsed["auth_restore_status"], "REFRESHED_RESTORED")
+            self.assertIn("R2", (real_home / "auth.json").read_text())
+            self.assertFalse(state["homes"][0].exists())
+
+    def test_api_key_auth_file_refused(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tr, state, real_home = self._transport_fixture(tmp)
+            (real_home / "auth.json").write_text(json.dumps({"OPENAI_API_KEY": "sk-x", "tokens": None}))
+            with self.assertRaises(auth.Stop) as ctx:
+                tr.preflight_session_recording()
+            self.assertEqual(ctx.exception.args[0], "CODEX_AUTH_NOT_CHATGPT")
+
+
+class TestP5CodexPreflight(unittest.TestCase):
+    def _raw(self, **kw):
+        return make_codex_envelope({"preflight": "ok"}, inp=120, out=9, **kw)
+
+    def test_preflight_pass_single_call(self):
+        tr = _FakeCodexTransport(self._raw())
+        marker, result = preflight.run_preflight(make_preflight_env(), transport=tr)
+        self.assertEqual(marker, "CODEX_PREFLIGHT_PASS")
+        self.assertEqual(tr.calls, 1)
+        self.assertEqual(result["model_recorded"], "gpt-5.5")
+        self.assertEqual(result["output_tokens"], 9)
+        for k in ("neon_used", "deepseek_used", "permit_used", "reservation_used"):
+            self.assertIs(result[k], False)
+
+    def test_preflight_model_failures(self):
+        for kw, code in (
+            ({ "rollout_models": ["gpt-6-astra"]}, "MODEL_MISMATCH"),
+            ({"rollout": "missing"}, "CODEX_ROLLOUT_MISSING"),
+            ({"include_model": False}, "CODEX_MODEL_UNREPORTED"),
+        ):
+            tr = _FakeCodexTransport(self._raw(**kw))
+            with self.assertRaises(auth.Stop) as ctx:
+                preflight.run_preflight(make_preflight_env(), transport=tr)
+            self.assertEqual(ctx.exception.args[0], code)
+            self.assertEqual(tr.calls, 1)
+        self.assertEqual(preflight.CODE_MAP["MODEL_MISMATCH"], "CODEX_MODEL_MISMATCH")
+        self.assertEqual(preflight.CODE_MAP["CODEX_ROLLOUT_MISSING"], "CODEX_MODEL_UNREPORTED")
+        self.assertEqual(preflight.CODE_MAP["CODEX_TIMEOUT"], "CODEX_TIMEOUT")
+        self.assertEqual(preflight.CODE_MAP["CODEX_EXIT_NONZERO"], "CODEX_QUOTA_OR_AUTH_FAIL")
+
+    def test_preflight_refuses_secrets_and_wrong_mode(self):
+        for key in ("GENERAL_LAB_PGHOST", "GENERAL_LAB_P5_DEEPSEEK_API_KEY", "OPENAI_API_KEY", "GENERAL_LAB_P5_ONCE_PASSWORD"):
+            tr = _FakeCodexTransport(self._raw())
+            with self.assertRaises(auth.Stop) as ctx:
+                preflight.run_preflight(make_preflight_env(**{key: "x" * 20}), transport=tr)
+            self.assertEqual(ctx.exception.args[0], "PREFLIGHT_SECRET_PRESENT")
+            self.assertEqual(tr.calls, 0)
+        tr = _FakeCodexTransport(self._raw())
+        with self.assertRaises(auth.Stop) as ctx:
+            preflight.run_preflight(make_preflight_env(P5_MODE="p5_run"), transport=tr)
+        self.assertEqual(ctx.exception.args[0], "PREFLIGHT_MODE_REFUSED")
+
+    def test_preflight_cannot_reach_neon_or_deepseek(self):
+        import subprocess as sp
+
+        code = (
+            "import sys; sys.path.insert(0, %r); import p5_codex_preflight; "
+            "bad = [m for m in ('p5_runner', 'psycopg', 'sqlite3') if m in sys.modules and m != 'sqlite3']; "
+            "print(','.join(sorted(bad)))" % str(CANDIDATE)
+        )
+        proc = sp.run([sys.executable, "-I", "-c", code.replace("-I", "")], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.strip(), "")
+        for name in ("p5_codex_preflight.py", "p5_codex_session.py"):
+            src = (CANDIDATE / name).read_text(encoding="utf-8")
+            for forbidden in (
+                "import p5_runner",
+                "psycopg",
+                "general_p5_once",
+                "deepseek.com",
+                "urllib",
+                "admit_and_reserve",
+                "NeonDurableAuthority",
+            ):
+                self.assertNotIn(forbidden, src, (name, forbidden))
+
+    def test_workflow_preflight_job_has_no_secrets_and_lab_environment(self):
+        wf = (ROOT / ".github" / "workflows" / "general26-p5-supertest-l4-lab.yml").read_text(encoding="utf-8")
+        pre = wf[wf.index("  codex_preflight_lab:"):]
+        self.assertIn("inputs.mode == 'codex_preflight'", pre)
+        self.assertIn("environment: lab", pre)
+        self.assertIn("GENERAL-LAB-WINDOWS", pre)
+        self.assertNotIn("secrets.", pre)
+        self.assertNotIn("p5_runner.py", pre)
+        for name in ("p5_authority.py", "p5_codex_session.py", "p5_codex_preflight.py"):
+            h = hashlib.sha256((CANDIDATE / name).read_bytes()).hexdigest()
+            self.assertIn(h, pre)
+        h = hashlib.sha256((CANDIDATE / "p5_codex_session.py").read_bytes()).hexdigest()
+        self.assertIn(h, wf[: wf.index("  codex_preflight_lab:")])
+        self.assertIn("inputs.mode == 'p5_run'", wf)

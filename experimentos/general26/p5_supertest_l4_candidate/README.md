@@ -29,3 +29,16 @@ Single-run, owner-ratified LAB candidate for PR #195 (`general26-p5-supertest-l4
 1. `GENERAL_LAB_PGHOST`
 2. `GENERAL_LAB_P5_ONCE_PASSWORD`
 3. `GENERAL_LAB_P5_DEEPSEEK_API_KEY`
+
+## Model identification from Codex's own session record (owner review #195 comment 8192923379)
+- Upstream `codex exec --json` events carry no model: `thread.started` has only `thread_id`, `turn.completed` only `usage` (`openai/codex` `codex-rs/exec/src/exec_events.rs`). `--ephemeral` disables thread persistence (`codex-rs/core/src/session/session.rs`), so no rollout is written.
+- Change: every Codex call pins the model with `--model gpt-5.5` (closed allowlist `CODEX_MODEL_ALLOWLIST = {"gpt-5.5"}`), drops `--ephemeral`, and runs with a fresh per-call `CODEX_HOME` containing only a copy of the ChatGPT `auth.json` (default Codex credential store is `CODEX_HOME/auth.json`, `codex-rs/login/src/auth/storage.rs`, `codex-rs/config/src/types.rs`). Codex then writes `CODEX_HOME/sessions/YYYY/MM/DD/rollout-<ts>-<thread_id>.jsonl`.
+- Evidence: the rollout matching the `thread_id` from `thread.started`; `turn_context.model` (`TurnContextItem.model`), `session_configured.model` and `token_usage_record.model` when present; `session_meta` must identify the same thread; exactly one session and one terminal turn; malformed/unexpected JSONL events are rejected; any `model_reroute` is STOP. Required: pinned == recorded == allowlisted. Otherwise the reservation freezes (`CODEX_MODEL_UNREPORTED`, `CODEX_ROLLOUT_MISSING`, `MODEL_MISMATCH`, `CODEX_MODEL_REROUTED`, ...).
+- The temporary `CODEX_HOME` is deleted after each call. If Codex refreshed/rotated the ChatGPT tokens in the copy, the refreshed `auth.json` is copied back only if the real one is unchanged. Auth contents, rollout free text and paths never reach stdout or the receipt; only the rollout SHA-256 and closed enums are kept.
+- Shared code: `p5_codex_session.py` (no Neon, no DeepSeek) is used by both `p5_runner.py` and the preflight. The workflow launchers execute exactly the verified bytes of the pinned sources.
+
+## Codex-only preflight (`mode = codex_preflight`)
+- Separate job `codex_preflight_lab` on `GENERAL-LAB-WINDOWS`, `environment: lab` (owner approval), no secrets in the job. Refuses to run if any Neon/DeepSeek/OpenAI secret is present.
+- Exactly ONE Codex call with the same invocation path, flags, pinned model, temporary `CODEX_HOME` and 85 s timeout; fixed synthetic prompt asking only `{"preflight":"ok"}`; no retry, no fallback.
+- Output markers: `CODEX_PREFLIGHT_PASS`, `CODEX_MODEL_MISMATCH`, `CODEX_MODEL_UNREPORTED`, `CODEX_QUOTA_OR_AUTH_FAIL`, `CODEX_TIMEOUT`, `CODEX_PREFLIGHT_ANSWER_UNEXPECTED`, `CODEX_PREFLIGHT_STOP`, with hashes, model name and token counts. No Neon, no permit, no reservation.
+- It proves login + one successful quota call + recorded model. It cannot prove from Codex output that the account has no paid credits or auto-recharge; the owner checks that in the ChatGPT account.

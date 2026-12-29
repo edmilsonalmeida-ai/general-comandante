@@ -7,6 +7,14 @@ on:
         description: "Deterministic SHA-256 gate bound to commit, plan, hold (210000), cap (50000) and expiry"
         required: true
         type: string
+      mode:
+        description: "p5_run (default, real single P5 run) or codex_preflight (one Codex-only call: no Neon, no DeepSeek, no permit, no secrets)"
+        required: false
+        default: "p5_run"
+        type: choice
+        options:
+          - p5_run
+          - codex_preflight
       prior_exposure_micro:
         description: "Prior prospective exposure in micro-USD (integer >= 0, default 0)"
         required: false
@@ -30,6 +38,7 @@ jobs:
       && github.actor == github.repository_owner
       && github.triggering_actor == github.actor
       && github.run_attempt == '1'
+      && (inputs.mode == '' || inputs.mode == 'p5_run')
     environment: lab
     runs-on: [self-hosted, Windows, X64, general-lab]
     timeout-minutes: 25
@@ -49,10 +58,12 @@ jobs:
           GENERAL_LAB_P5_ONCE_PASSWORD: ${{ secrets.GENERAL_LAB_P5_ONCE_PASSWORD }}
           GENERAL_LAB_P5_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_LAB_P5_DEEPSEEK_API_KEY }}
         run: |
-          import hashlib, os, pathlib, re, subprocess, sys
+          import hashlib, os, pathlib, re, sys, types
+          D = "experimentos/general26/p5_supertest_l4_candidate/"
           PINS = {
-              "experimentos/general26/p5_supertest_l4_candidate/p5_authority.py": "3280b633ed71bd2efa6625b4ec59469a90575beb6cbdac2097fdb04d616c8200",
-              "experimentos/general26/p5_supertest_l4_candidate/p5_runner.py": "f02252ec85e1758cae9736d41a410770320cb1c3b36c8772214b06e80ee58f46",
+              "p5_authority.py": "d507e55c4a21e2c9b3173609f0657aca68751242e1db13639e4fc31f679f591d",
+              "p5_codex_session.py": "a9026666f745e0baac80da07aed0e38243678b0fda055b84b7b1500f0155cf68",
+              "p5_runner.py": "e73aee2c0dc010a15af099b8e6296d93b0d2a5591051c4b5fdbd0e9f5826df68",
           }
           env = None
           try:
@@ -62,30 +73,32 @@ jobs:
                   if os.environ.get(forbidden):
                       raise RuntimeError("OPENAI_API_KEY_FORBIDDEN")
               root = pathlib.Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
-              for rel, expected_sha in PINS.items():
-                  source = root / rel
+              verified = {}
+              for name, expected_sha in PINS.items():
+                  source = root / (D + name)
                   if source.resolve(strict=True) != source or not source.is_file() or source.is_symlink():
                       raise RuntimeError("LAUNCH_REFUSED")
                   raw = source.read_bytes()
                   if not (0 < len(raw) <= 131072) or hashlib.sha256(raw).hexdigest() != expected_sha:
                       raise RuntimeError("PIN_MISMATCH")
+                  verified[name] = (source, raw)
               local = pathlib.Path(os.environ["LOCALAPPDATA"]) / "GENERAL"
               py = local / "operador-venv" / "Scripts" / "python.exe"
-              if not py.is_file() or py.resolve(strict=True) != py:
+              if not py.is_file() or py.resolve(strict=True) != py or pathlib.Path(sys.executable).resolve() != py.resolve():
                   raise RuntimeError("LAUNCH_REFUSED")
               env = dict(os.environ)
               for key in ("GENERAL_LAB_PGHOST", "GENERAL_LAB_P5_ONCE_PASSWORD", "GENERAL_LAB_P5_DEEPSEEK_API_KEY"):
                   os.environ.pop(key, None)
-              runner = root / "experimentos/general26/p5_supertest_l4_candidate/p5_runner.py"
-              proc = subprocess.run(
-                  [str(py), "-I", "-B", "-S", str(runner)],
-                  cwd=os.environ["RUNNER_TEMP"],
-                  env=env,
-                  stdin=subprocess.DEVNULL,
-                  check=False,
-              )
-              if proc.returncode != 0:
-                  raise SystemExit(proc.returncode)
+              os.chdir(os.environ["RUNNER_TEMP"])
+              # Execute exactly the verified bytes (no reopening of mutable sources).
+              sys.path.insert(0, str(root / D.rstrip("/")))
+              for name in ("p5_authority.py", "p5_codex_session.py", "p5_runner.py"):
+                  source, raw = verified[name]
+                  mod_name = "__main__" if name == "p5_runner.py" else name[:-3]
+                  module = types.ModuleType(mod_name)
+                  module.__file__ = str(source)
+                  sys.modules[mod_name] = module
+                  exec(compile(raw, str(source), "exec"), module.__dict__)
           except SystemExit:
               raise
           except Exception as exc:
@@ -105,3 +118,75 @@ jobs:
           path: ${{ runner.temp }}/p5_supertest_l4_receipt.json
           if-no-files-found: ignore
           retention-days: 30
+
+  codex_preflight_lab:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      && inputs.mode == 'codex_preflight'
+      && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938'
+      && github.actor_id == '334182461'
+      && github.actor == github.repository_owner
+      && github.triggering_actor == github.actor
+      && github.run_attempt == '1'
+    environment: lab
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 10
+    steps:
+      - name: Checkout pinned main commit (no credentials persisted)
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Codex-only preflight (one call, no Neon, no DeepSeek, no permit, no secrets)
+        shell: python.exe -I -B -S {0}
+        env:
+          P5_MODE: codex_preflight
+        run: |
+          import hashlib, os, pathlib, re, sys, types
+          DIR = "experimentos/general26/p5_supertest_l4_candidate/"
+          PINS = {
+              "p5_authority.py": "d507e55c4a21e2c9b3173609f0657aca68751242e1db13639e4fc31f679f591d",
+              "p5_codex_session.py": "a9026666f745e0baac80da07aed0e38243678b0fda055b84b7b1500f0155cf68",
+              "p5_codex_preflight.py": "f213fb15d3577d916f5f82295777866f6b201117e4a23634b049053a621c5409",
+          }
+          FORBIDDEN = ("GENERAL_LAB_P5_OPENAI_API_KEY", "OPENAI_API_KEY", "GENERAL_LAB_PGHOST",
+                       "GENERAL_LAB_P5_ONCE_PASSWORD", "GENERAL_LAB_P5_DEEPSEEK_API_KEY")
+          try:
+              if os.getenv("RUNNER_NAME") != "GENERAL-LAB-WINDOWS" or os.getenv("RUNNER_OS") != "Windows" or os.getenv("RUNNER_ARCH") != "X64" or os.getenv("RUNNER_ENVIRONMENT") != "self-hosted" or os.getenv("RUNNER_DEBUG") == "1":
+                  raise RuntimeError("CONTEXT_REFUSED")
+              if os.environ.get("OPENAI_API_KEY") or os.environ.get("GENERAL_LAB_P5_OPENAI_API_KEY"):
+                  raise RuntimeError("OPENAI_API_KEY_FORBIDDEN")
+              for key in FORBIDDEN:
+                  if os.environ.get(key):
+                      raise RuntimeError("PREFLIGHT_SECRET_PRESENT")
+              root = pathlib.Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
+              verified = {}
+              for name, expected_sha in PINS.items():
+                  source = root / (DIR + name)
+                  if source.resolve(strict=True) != source or not source.is_file() or source.is_symlink():
+                      raise RuntimeError("LAUNCH_REFUSED")
+                  raw = source.read_bytes()
+                  if not (0 < len(raw) <= 131072) or hashlib.sha256(raw).hexdigest() != expected_sha:
+                      raise RuntimeError("PIN_MISMATCH")
+                  verified[name] = (source, raw)
+              local = pathlib.Path(os.environ["LOCALAPPDATA"]) / "GENERAL"
+              py = local / "operador-venv" / "Scripts" / "python.exe"
+              if not py.is_file() or py.resolve(strict=True) != py or pathlib.Path(sys.executable).resolve() != py.resolve():
+                  raise RuntimeError("LAUNCH_REFUSED")
+              # Execute exactly the verified bytes (no reopening of mutable sources).
+              sys.path.insert(0, str(root / DIR.rstrip("/")))
+              for name in ("p5_authority.py", "p5_codex_session.py", "p5_codex_preflight.py"):
+                  source, raw = verified[name]
+                  mod_name = "__main__" if name == "p5_codex_preflight.py" else name[:-3]
+                  module = types.ModuleType(mod_name)
+                  module.__file__ = str(source)
+                  sys.modules[mod_name] = module
+                  exec(compile(raw, str(source), "exec"), module.__dict__)
+          except SystemExit:
+              raise
+          except Exception as exc:
+              code = exc.args[0] if len(exc.args) == 1 and type(exc.args[0]) is str and re.fullmatch(r"[A-Z0-9_]{3,60}", exc.args[0]) else "LAUNCH_STOP"
+              print("CODEX_PREFLIGHT_STOP " + code, flush=True)
+              raise SystemExit(2) from None
