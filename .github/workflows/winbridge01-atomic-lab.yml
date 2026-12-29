@@ -1,0 +1,40 @@
+name: WINBRIDGE-01 V2 atomicity and access regression
+on:
+  pull_request:
+    types: [opened, synchronize]
+    branches: ['lab/winbridge01-receipt-contract-20261227']
+    paths:
+      - 'experimentos/winbridge01/**'
+      - '.github/workflows/winbridge01-atomic-lab.yml'
+permissions:
+  contents: read
+jobs:
+  atomic-lab:
+    if: >-
+      github.repository == 'edmilsonalmeida-ai/general-comandante' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'lab/rastro-v2-atomic-20261228' &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PIP_NO_CACHE_DIR: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Existing LAB dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements-fontes44.txt -r requirements-broker35.txt
+      - name: New database checks and affected MCP integration only
+        working-directory: experimentos/winbridge01
+        run: |
+          export PYTHONPATH="$GITHUB_WORKSPACE:$GITHUB_WORKSPACE/tests"
+          export GENERAL35_TEST_PG_BIN="$(pg_config --bindir)"
+          test -x "$GENERAL35_TEST_PG_BIN/initdb"
+          python -m unittest -v test_atomic_v2 test_broker_status.NativeStatus

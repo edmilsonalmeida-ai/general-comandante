@@ -1,0 +1,26 @@
+name: WINBRIDGE-01 disposable Windows DPAPI fixture
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'experimentos/winbridge01/check_dpapi_fixture.py'
+      - '.github/workflows/winbridge01-dpapi-fixture-ci.yml'
+permissions:
+  contents: read
+jobs:
+  dpapi-fixture:
+    if: github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install existing broker dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements-broker35.txt
+      - name: Disposable same-user proof of possession after process exit
+        run: python experimentos/winbridge01/check_dpapi_fixture.py
