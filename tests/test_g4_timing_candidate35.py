@@ -40,8 +40,9 @@ class TimingCandidate(unittest.TestCase):
         self.assertIn("cancel-in-progress: false",text)
         self.assertIn("github.run_attempt == '1'",text)
         self.assertIn("general35-g4-open-timing-lab.yml",text)
-        # The candidate must not be activated by this commit.
-        self.assertFalse((ROOT/".github/workflows/general35-g4-open-timing-lab.yml").exists())
+        # Only the byte-identical independently reviewed workflow may be promoted.
+        active=ROOT/".github/workflows/general35-g4-open-timing-lab.yml"
+        self.assertEqual(active.read_bytes(),(NEW/"workflow.yml").read_bytes())
     @unittest.skipUnless(sys.platform.startswith("linux"),"isolated disposable fixture")
     def test_timing_signed_open_no_effect(self):
         env={"PATH":os.environ.get("PATH",""),"LANG":"C.UTF-8"}
