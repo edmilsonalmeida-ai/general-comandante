@@ -1,0 +1,155 @@
+# INACTIVE TEMPLATE: do not install or dispatch without exact owner authorization.
+name: GENERAL E26 prospective custody reconciliation READ ONLY LAB
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: general35-local-readiness
+  cancel-in-progress: false
+jobs:
+  native_reconcile:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+      && github.run_attempt == '1'
+    environment: lab
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 5
+    steps:
+      - name: Inspect stopped custody leaf once without creation or recovery
+        shell: python.exe -I -B -S {0}
+        run: |
+          import base64,hashlib,io,json,os,pathlib,re,socket,ssl,stat,subprocess,sys,urllib.request,zipfile
+          FILES=["core/p2_windows_acl35.py","core/p2_windows_filesystem35.py","core/p2_windows_store35.py","experimentos/general26/prospective_hold_candidate/policy.py","experimentos/general26/prospective_hold_candidate/custody_probe.py","experimentos/general26/prospective_hold_candidate/reconcile_ro.py"]
+          FILE_PINS=["c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f","9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25","a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4","70ebee4b01dd0bbb1e5b7cbf5fb47a69224c08e5dc042eaff64f7d191ae8265d","f8946822106d9a6398e1d42f21c3b19a252029da2063c5e63323e760ce8e4ef5","8674687f6f5935dfbae8493268d25ffbb621b27055008b8818e9f506dd2be791"]
+          PACKAGE_PIN='12476339d15f1e0dc5d3756bcdcbee825ba3d538251884f4583c12f01e6d0150'
+          SAFE_ENV={"SYSTEMROOT","WINDIR","SYSTEMDRIVE","LOCALAPPDATA","USERPROFILE","TEMP","TMP","USERNAME","COMPUTERNAME","PATH"}
+          EXPECTED={"GITHUB_ACTIONS":"true","GITHUB_EVENT_NAME":"workflow_dispatch","GITHUB_REPOSITORY":"edmilsonalmeida-ai/general-comandante",
+                    "GITHUB_REPOSITORY_ID":"1389293938","GITHUB_ACTOR":"edmilsonalmeida-ai","GITHUB_ACTOR_ID":"334182461",
+                    "GITHUB_TRIGGERING_ACTOR":"edmilsonalmeida-ai","GITHUB_REPOSITORY_OWNER":"edmilsonalmeida-ai",
+                    "GITHUB_REF":"refs/heads/main","GITHUB_RUN_ATTEMPT":"1","RUNNER_NAME":"GENERAL-LAB-WINDOWS",
+                    "RUNNER_OS":"Windows","RUNNER_ENVIRONMENT":"self-hosted"}
+          WORKFLOW_REF="edmilsonalmeida-ai/general-comandante/.github/workflows/general26-prospective-policy-reconcile-ro-lab.yml@refs/heads/main"
+          def need(ok):
+              if not ok:raise PermissionError("PROSPECTIVE_POLICY_PROBE_STOP")
+          def unique(items):
+              out=dict(items);need(len(out)==len(items));return out
+          def canonical(v):return json.dumps(v,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")
+          def validate_marker(raw):
+              need(type(raw) is bytes and 0<len(raw)<=4096)
+              obj=json.loads(raw,object_pairs_hook=unique)
+              need(raw in (canonical(obj)+b"\n",canonical(obj)+b"\r\n"))
+              fixed={"independent_receipt_verified":False,"billing_reconciled":False,
+                     "financial_authority":False,"live_authorized":False,"provider_calls":0,
+                     "new_spend_micro":0,"target_writes":0,"create_retry_authorized":False}
+              variants={"status","stage","observation","runtime_version","runtime_version_match","runtime_source_match",
+                        "runtime_options_match","ancestor_acl_verified","leaf_acl_verified","file_acl_verified",
+                        "file_identity_stable","record_count","policy_sha256","store_identity_sha256"}
+              need(type(obj) is dict and set(obj)==set(fixed)|variants)
+              need(all(type(obj[k]) is type(v) and obj[k]==v for k,v in fixed.items()))
+              need(obj["status"] in ("P4_CUSTODY_RECONCILE_OBSERVED_ONLY","P4_CUSTODY_RECONCILE_STOP_RO"))
+              stages=("BOOTSTRAP","RUNTIME","TOKEN","PROFILE","ANCESTORS","LEAF_PRESENCE",
+                      "LEAF_ACL","INVENTORY","FILE_ACL","SQLITE_RO","RECHECK","DONE")
+              observations=("UNKNOWN","LEAF_ABSENT_TWICE","LEAF_PRESENT","LEAF_EMPTY",
+                  "PARTIAL_OR_UNKNOWN_INVENTORY","FILE_EMPTY","FILE_PRESENT_RUNTIME_MISMATCH","ONE_CANONICAL_RECORD_OBSERVED_ONLY")
+              need(obj["stage"] in stages and obj["observation"] in observations)
+              need((obj["status"]=="P4_CUSTODY_RECONCILE_OBSERVED_ONLY")== (obj["stage"]=="DONE"))
+              need(type(obj["runtime_version"]) is str and (obj["runtime_version"]=="UNKNOWN" or re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}",obj["runtime_version"])))
+              flags=("runtime_version_match","runtime_source_match","runtime_options_match","ancestor_acl_verified",
+                     "leaf_acl_verified","file_acl_verified","file_identity_stable")
+              need(all(type(obj[k]) is bool for k in flags))
+              one=obj["observation"]=="ONE_CANONICAL_RECORD_OBSERVED_ONLY"
+              need(type(obj["record_count"]) is int and obj["record_count"]==int(one))
+              need(not one or (obj["stage"]=="DONE" and all(obj[k] for k in flags)))
+              if obj["stage"]=="DONE":
+                  need(obj["runtime_version"]!="UNKNOWN" and obj["runtime_version_match"]==(obj["runtime_version"]=="3.45.1"))
+                  obs=obj["observation"]
+                  need(obs not in ("UNKNOWN","LEAF_PRESENT") and obj["ancestor_acl_verified"])
+                  leaf=obs!="LEAF_ABSENT_TWICE"
+                  file=obs in ("FILE_EMPTY","FILE_PRESENT_RUNTIME_MISMATCH","ONE_CANONICAL_RECORD_OBSERVED_ONLY")
+                  need(obj["leaf_acl_verified"] is leaf and obj["file_acl_verified"] is file and obj["file_identity_stable"] is file)
+                  if obs=="FILE_PRESENT_RUNTIME_MISMATCH":
+                      need(not all(obj[k] for k in flags[:3]))
+              for key in ("policy_sha256","store_identity_sha256"):
+                  value=obj[key]
+                  need((type(value) is str and re.fullmatch("[a-f0-9]{64}",value) and value!="0"*64) if one else value is None)
+              return obj
+          def checked_sources(raw,sha):
+              need(type(raw) is bytes and 0<len(raw)<=8388608 and len(FILES)==len(FILE_PINS)==6 and len(set(FILES))==6)
+              with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                  need(len(z.infolist())<4000)
+                  names=["general-comandante-"+sha+"/"+p for p in FILES]
+                  need(all(z.namelist().count(n)==1 and 0<z.getinfo(n).file_size<131072
+                           and stat.S_ISREG(z.getinfo(n).external_attr>>16) for n in names))
+                  sources=[z.read(n) for n in names]
+              observed=[hashlib.sha256(b).hexdigest() for b in sources]
+              need(observed==FILE_PINS and hashlib.sha256(b"".join(bytes.fromhex(p) for p in observed)).hexdigest()==PACKAGE_PIN)
+              return sources
+          def clean_environment(source):
+              # Read only fixed bootstrap names, never copy other variables.
+              need(all(k in source for k in SAFE_ENV))
+              out={k:source[k] for k in SAFE_ENV if k!="PATH"}
+              out["PATH"]=str(pathlib.Path(out["SYSTEMROOT"])/"System32")
+              need(set(out)==SAFE_ENV and all(type(x) is str and x for x in out.values()))
+              return out
+          class Direct(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a):raise PermissionError("PROSPECTIVE_POLICY_PROBE_REDIRECT")
+          stage="WRAPPER_BOOTSTRAP"
+          def run():
+              global stage
+              need(sys.platform=="win32" and sys.flags.isolated==1 and sys.flags.dont_write_bytecode==1 and sys.flags.no_site==1 and sys.flags.optimize==0 and sys.version_info[:2]==(3,11))
+              stage="WRAPPER_OWNER_HOST"
+              need(socket.gethostname()=="DESKTOP-17H2JDJ" and all(os.environ.get(k)==v for k,v in EXPECTED.items()))
+              need(os.environ.get("RUNNER_DEBUG")!="1")
+              sha=os.environ["GITHUB_SHA"];run_id=os.environ["GITHUB_RUN_ID"]
+              need(re.fullmatch("[a-f0-9]{40}",sha) and re.fullmatch("[1-9][0-9]{0,19}",run_id))
+              need(os.environ.get("GITHUB_WORKFLOW_SHA")==sha and os.environ.get("GITHUB_WORKFLOW_REF")==WORKFLOW_REF)
+              stage="WRAPPER_TRUST"
+              need(not any(k in os.environ for k in ("SSLKEYLOGFILE","SSL_CERT_FILE","SSL_CERT_DIR","REQUESTS_CA_BUNDLE","CURL_CA_BUNDLE")))
+              ctx=ssl.create_default_context();ctx.minimum_version=ssl.TLSVersion.TLSv1_2
+              need(ctx.check_hostname is True and ctx.verify_mode==ssl.CERT_REQUIRED and ctx.keylog_filename is None)
+              stage="WRAPPER_CODELOAD"
+              url="https://codeload.github.com/edmilsonalmeida-ai/general-comandante/zip/"+sha
+              opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),Direct(),urllib.request.HTTPSHandler(context=ctx))
+              with opener.open(url,timeout=30) as rsp:
+                  need(rsp.status==200 and rsp.geturl()==url)
+                  raw=rsp.read(8388609)
+              stage="WRAPPER_SOURCE_PINS"
+              sources=checked_sources(raw,sha)
+              stage="WRAPPER_INTERPRETER"
+              exe=pathlib.Path(os.environ["LOCALAPPDATA"])/"Programs"/"Python"/"Python311"/"python.exe"
+              need(pathlib.Path(sys.executable)==exe and exe.is_absolute() and exe.resolve(strict=True)==exe and exe.is_file())
+              stage="WRAPPER_CLEAN_ENV"
+              env=clean_environment(os.environ)
+              # In-memory source loader; no staging files or temporary extraction.
+              boot="""import base64, hashlib, json, sys, types
+          ps=("core","experimentos","experimentos.general26","experimentos.general26.prospective_hold_candidate")
+          for name in ps:
+              m=types.ModuleType(name);m.__path__=[];sys.modules[name]=m
+              if "." in name:setattr(sys.modules[name.rsplit(".",1)[0]],name.rsplit(".",1)[1],m)
+          names=("core.p2_windows_acl35","core.p2_windows_filesystem35","core.p2_windows_store35","experimentos.general26.prospective_hold_candidate.policy","experimentos.general26.prospective_hold_candidate.custody_probe","experimentos.general26.prospective_hold_candidate.reconcile_ro")
+          data=json.load(sys.stdin)
+          assert len(data)==len(names)==6
+          for name, item, pin in zip(names,data,["c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f","9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25","a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4","70ebee4b01dd0bbb1e5b7cbf5fb47a69224c08e5dc042eaff64f7d191ae8265d","f8946822106d9a6398e1d42f21c3b19a252029da2063c5e63323e760ce8e4ef5","8674687f6f5935dfbae8493268d25ffbb621b27055008b8818e9f506dd2be791"]):
+              raw=base64.b64decode(item,validate=True);assert hashlib.sha256(raw).hexdigest()==pin
+              m=types.ModuleType(name);m.__package__=name.rsplit(".",1)[0];sys.modules[name]=m
+              setattr(sys.modules[m.__package__],name.rsplit(".",1)[1],m)
+              exec(compile(raw,"<reviewed-source>","exec"),m.__dict__)
+          from experimentos.general26.prospective_hold_candidate.reconcile_ro import inspect_native
+          print(json.dumps(inspect_native(),sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False))
+          """
+              stage="WRAPPER_CHILD"
+              raw_input=canonical([base64.b64encode(b).decode("ascii") for b in sources])
+              proc=subprocess.run([str(exe),"-I","-B","-S","-c",boot],env=env,timeout=180,
+                                  input=raw_input,capture_output=True,check=False)
+              need(proc.returncode==0 and not proc.stderr)
+              stage="WRAPPER_MARKER"
+              marker=validate_marker(proc.stdout)
+              print(json.dumps({**marker,"source_sha":sha,"source_package_sha256":PACKAGE_PIN},sort_keys=True,separators=(",",":")),flush=True)
+              if marker["stage"]!="DONE":sys.exit(1)
+          if __name__=="__main__":
+              try:run()
+              except Exception:
+                  print("P4_CUSTODY_RECONCILE_STOP_RO stage="+stage,flush=True);sys.exit(1)
