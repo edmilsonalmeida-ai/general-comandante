@@ -48,7 +48,7 @@ jobs:
           persist-credentials: false
       - name: Produzir checkpoint assinado no Windows e interromper produtor
         id: produce
-        shell: pwsh
+        shell: powershell
         run: |
           $py = Join-Path $env:LOCALAPPDATA "GENERAL\operador-venv\Scripts\python.exe"
           if (-not (Test-Path $py)) { $py = "python" }
@@ -57,7 +57,7 @@ jobs:
           if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
           $jsonOut = & $py experimentos/winbridge01/p2_handoff_real_v2.py produce --folder $outDir --key-file $keyFile
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $obj = $jsonOut | ConvertFrom-Json
+          $obj = ($jsonOut -join [Environment]::NewLine) | ConvertFrom-Json
           if ($obj.producer_public_hex -ne "${{ inputs.producer_public_hex }}") {
             Write-Error "PRODUCER_PUBLIC_HEX_MISMATCH"
             exit 1
