@@ -2,13 +2,15 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { fetchTrialMetadata } from "./trial-metadata.js";
 import { fetchPubMedEvidence } from "./pubmed-metadata.js";
+import { fetchRefSnpMetadata } from "./refsnp-metadata.js";
+import { buildAuditBundle } from "./audit-bundle.js";
 import { normalizeTimeline } from "../../timeline-dates.js";
 
-const VERSION = "0.1.0";
+const VERSION = "0.2.0-lab.1";
 const NAME = "horus-anubs-workbench";
 const reply = (text, structuredContent = {}) => ({ content: [{ type: "text", text }], structuredContent });
 const syntheticOnly = value => {
-  if (value !== "synthetic") throw new Error("HÓRUS v0.1 is SANDBOX_ONLY. Real clinical/genomic data are blocked until private authentication and encrypted storage exist.");
+  if (value !== "synthetic") throw new Error("HÓRUS v0.2-lab is SANDBOX_ONLY. Real clinical/genomic data are blocked until private authentication and encrypted storage exist.");
 };
 
 const provenanceSchema = z.object({
@@ -59,10 +61,22 @@ const ngsOutputSchema = {
   planned_controls: z.array(z.string())
 };
 
+const auditBundleOutputSchema = {
+  mode: z.literal("SANDBOX_ONLY"),
+  stored: z.boolean(),
+  bibliographic_evidence: z.record(z.any()).nullable(),
+  registry_evidence: z.record(z.any()).nullable(),
+  reference_variants: z.array(z.record(z.any())).nullable(),
+  audit_flags: z.array(z.string()),
+  source_digests: z.record(z.string()),
+  provenance: provenanceSchema,
+  confidence: z.string()
+};
+
 export function buildServer() {
   const server = new McpServer(
     { name: NAME, version: VERSION },
-    { instructions: "HÓRUS ANUBS v0.1 is read-only/sandbox. Do not send real clinical/genomic data to timeline/host. Separate raw data, derived result, interpretation and hypothesis. Do not diagnose, declare trial eligibility, predict cure, or suggest ART interruption outside an approved supervised protocol." }
+    { instructions: "HÓRUS ANUBS v0.2-lab is read-only/sandbox. Do not send real clinical/genomic data to timeline/host/audit_bundle. Separate raw data, derived result, interpretation and hypothesis. Do not diagnose, declare trial eligibility, predict cure, or suggest ART interruption outside an approved supervised protocol." }
   );
 
   server.registerTool("horus.timeline", {
@@ -92,11 +106,11 @@ export function buildServer() {
 
   server.registerTool("horus.host", {
     title: "HÓRUS Host Genome",
-    description: "Look up explicitly synthetic rsIDs in public NCBI RefSNP metadata. No disease-risk or pharmacogenomic interpretation. Do not send real genomic data in v0.1.",
+    description: "Look up explicitly synthetic rsIDs in public NCBI Variation RefSNP metadata with explicit GRCh38/GRCh37 assembly and SPDI coordinates. No disease-risk or pharmacogenomic interpretation. Do not send real genomic data.",
     inputSchema: {
       data_classification: z.literal("synthetic"),
       variants: z.array(z.object({
-        rsid:z.string().regex(/^rs\d+$/i), genotype:z.string().min(1).max(32),
+        rsid:z.string().regex(/^rs[1-9]\d{0,11}$/i), genotype:z.string().min(1).max(32),
         gene:z.string().optional(), source:z.string().optional()
       })).min(1).max(20)
     },
@@ -106,23 +120,16 @@ export function buildServer() {
     syntheticOnly(data_classification);
     const results=[];
     for (const v of variants) {
-      const id=v.rsid.toLowerCase().replace("rs","");
       try {
-        const r=await fetch(`https://api.ncbi.nlm.nih.gov/variation/v0/refsnp/${encodeURIComponent(id)}`,
-          {headers:{"user-agent":"horus-anubs-v0.1 research-sandbox"}});
-        if(!r.ok){results.push({...v,ncbi_found:false,http_status:r.status});continue;}
-        const j=await r.json();
-        const ps=j?.primary_snapshot_data?.placements_with_allele||[];
-        const p=ps.find(x=>x?.is_ptlp)||ps[0]||null;
-        const spdi=p?.alleles?.[0]?.allele?.spdi||null;
-        results.push({...v,ncbi_found:true,refsnp_id:j?.refsnp_id?`rs${j.refsnp_id}`:v.rsid,
-          reference_accession:spdi?.seq_id||null,position_zero_based:Number.isInteger(spdi?.position)?spdi.position:null,
-          source_url:`https://www.ncbi.nlm.nih.gov/snp/${encodeURIComponent(v.rsid)}`});
-      } catch { results.push({...v,ncbi_found:false,error:"public_reference_lookup_failed"}); }
+        const meta=await fetchRefSnpMetadata(v.rsid);
+        results.push({...v,...meta});
+      } catch {
+        results.push({...v,ncbi_found:false,clinical_interpretation:"NOT_PROVIDED",error:"public_reference_lookup_failed"});
+      }
     }
-    return reply(`Checked ${results.length} synthetic variant(s). No clinical interpretation.`,{
+    return reply(`Checked ${results.length} synthetic variant(s) with explicit assembly/SPDI metadata. No clinical interpretation.`,{
       mode:"SANDBOX_ONLY",stored:false,results,
-      provenance:{source:"NCBI Variation RefSNP API",retrieved_at:new Date().toISOString(),method:"rsID metadata lookup"},
+      provenance:{source:"NCBI Variation RefSNP API",retrieved_at:new Date().toISOString(),method:"bounded rsID metadata lookup with explicit assembly & SPDI"},
       confidence:"reference_metadata_only"
     });
   });
@@ -144,7 +151,7 @@ export function buildServer() {
 
   server.registerTool("horus.evidence", {
     title:"HÓRUS Evidence",
-    description:"Search PubMed via NCBI E-utilities and return bibliographic metadata.",
+    description:"Search PubMed via NCBI E-utilities and return bibliographic metadata including ESummary editorial notices (errata, retractions, expressions of concern).",
     inputSchema:{query:z.string().min(2).max(500),limit:z.number().int().min(1).max(10).default(5)},
     outputSchema: evidenceOutputSchema,
     annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true}
@@ -154,13 +161,31 @@ export function buildServer() {
     return reply(n?`Retrieved ${n} PubMed record(s).`:"No PubMed records found.",result);
   });
 
+  server.registerTool("horus.audit_bundle", {
+    title:"HÓRUS Cross-Source Audit Bundle",
+    description:"Triangulate public PubMed (PMID or query), ClinicalTrials.gov (NCT ID or query), and optional synthetic RefSNP (rsID) into one provenance bundle with SHA-256 digests and automatic editorial/results audit flags. Strictly read-only; no clinical interpretation.",
+    inputSchema:{
+      pmid:z.string().regex(/^[1-9][0-9]{0,11}$/).optional(),
+      pubmed_query:z.string().min(2).max(500).optional(),
+      nct_id:z.string().regex(/^NCT\d{8}$/i).optional(),
+      trial_query:z.string().min(2).max(300).optional(),
+      rsid:z.string().regex(/^rs[1-9]\d{0,11}$/i).optional(),
+      data_classification:z.literal("synthetic").optional()
+    },
+    outputSchema: auditBundleOutputSchema,
+    annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true}
+  }, async (args)=>{
+    const bundle=await buildAuditBundle(args);
+    return reply(`Built cross-source audit bundle with ${bundle.audit_flags.length} flag(s). No data stored.`,bundle);
+  });
+
   server.registerTool("horus.ngs.status", {
     title:"HÓRUS NGS Bridge Status",
-    description:"Describe future NGS bridge. Real genomic files are disabled in v0.1.",
+    description:"Describe future NGS bridge. Real genomic files are disabled in v0.2-lab.",
     inputSchema:{},
     outputSchema: ngsOutputSchema,
     annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}
-  }, async()=>reply("NGS bridge scaffolded; real files disabled in v0.1.",{
+  }, async()=>reply("NGS bridge scaffolded; real files disabled in v0.2-lab.",{
     status:"SCAFFOLDED_NOT_CONNECTED",accepted_real_files:false,
     planned_inputs:["FASTQ","BAM/CRAM","VCF/gVCF"],
     planned_controls:["local execution","SHA-256","tool/reference versions","QC","explicit user authorization"]
@@ -168,5 +193,3 @@ export function buildServer() {
 
   return server;
 }
-
-

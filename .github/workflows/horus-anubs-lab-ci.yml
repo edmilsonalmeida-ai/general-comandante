@@ -1,0 +1,46 @@
+name: HORUS ANUBS LAB CI (Zero-Cost Offline Contracts)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "projects/horus-anubs-plugin/**"
+      - ".github/workflows/horus-anubs-lab-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  horus-lab-contracts:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/horus-anubs-plugin/sites-runtime
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: projects/horus-anubs-plugin/sites-runtime/package-lock.json
+
+      - name: Install dependencies safely (no lifecycle scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Build and validate ESM worker artifact
+        run: |
+          npm run build
+          npm run validate
+
+      - name: Run offline contract & revolution test suite (zero external network)
+        run: |
+          node --test \
+            tests/pubmed-metadata.test.mjs \
+            tests/pubmed-transport-audit.test.mjs \
+            tests/trial-metadata.test.mjs \
+            tests/trial-external-review.test.mjs \
+            tests/registry-handler-contract.test.mjs \
+            tests/revolution-v02.test.mjs
