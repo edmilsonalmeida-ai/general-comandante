@@ -1,4 +1,4 @@
-"""Offline contour tests of inactive YAML; no network, subprocess or Win32."""
+"""Offline contour tests of protected YAML; no network, subprocess or Win32."""
 import ast,hashlib,io,json,pathlib,re,stat,textwrap,unittest,zipfile
 from pathlib import Path
 from experimentos.general26.prospective_hold_candidate import custody_probe as probe
@@ -16,8 +16,9 @@ class Template(unittest.TestCase):
               or (isinstance(n,ast.FunctionDef) and n.name in defs)]
         self.ns=dict(hashlib=hashlib,io=io,json=json,pathlib=pathlib,re=re,stat=stat,zipfile=zipfile)
         exec(compile(ast.Module(body=body,type_ignores=[]),"<offline contour>","exec"),self.ns)
-    def test_template_inactive_fixed_owner_and_no_secrets(self):
-        self.assertFalse(ACTIVE.exists())
+    def test_template_exact_active_fixed_owner_and_no_secrets(self):
+        self.assertTrue(ACTIVE.is_file())
+        self.assertEqual(ACTIVE.read_bytes(),T.read_bytes())
         for term in ("workflow_dispatch:","permissions: {}","environment: lab","timeout-minutes: 5","github.run_attempt == '1'"):
             self.assertIn(term,self.source)
         self.assertNotIn("${{ secrets.",self.source);self.assertNotIn("actions/checkout@",self.source)
