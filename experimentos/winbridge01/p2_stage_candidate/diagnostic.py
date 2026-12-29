@@ -61,3 +61,24 @@ class PrivatePipe:
         if self.reader.is_alive():
             return "WORKER_PIPE_UNCERTAIN"
         return classify(self.raw)
+
+# Only these literal codes can cross the parent process boundary. Arbitrary
+# exception text (even uppercase text matching an old regex) is discarded.
+EARLY = frozenset(("CANDIDATE_INACTIVE", "PARENT_CONTEXT", "PARENT_POLICY",
+                   "PARENT_CLIENT_ROOT", "PARENT_MANIFEST", "PARENT_SIGNATURES",
+                   "PARENT_DLL_FENCE", "PARENT_PREFLIGHT"))
+RECONCILE = frozenset(("PARENT_WORKER", "PARENT_SPAWN", "PARENT_WAIT",
+    "PARENT_READY_CHECK", "PARENT_KILL", "PARENT_READBACK", "PARENT_POST_FENCE",
+    "WORKER_PIPE_INVALID", "WORKER_PIPE_UNCERTAIN", "WORKER_BOOT_UNOBSERVED",
+    "WORKER_STAGE_INVALID", "WORKER_READY_UNPROVEN")) | frozenset(
+    "WORKER_" + stage.value for stage in ORDER)
+
+def safe_stop(exc):
+    if type(exc) in (StageStop, PermissionError) and len(exc.args) == 1 \
+            and type(exc.args[0]) is str:
+        value = exc.args[0]
+        if value in EARLY:
+            return value
+        if value in RECONCILE:
+            return value + "_RECONCILE"
+    return "UNCLASSIFIED_RECONCILE"

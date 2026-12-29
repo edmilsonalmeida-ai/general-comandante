@@ -1,5 +1,8 @@
 """Offline tests on inactive candidate; no database, network, Windows or secrets."""
 import pathlib
+import hashlib
+import json
+import tempfile
 import subprocess
 import sys
 import unittest
@@ -16,7 +19,7 @@ import sys
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 sys.path[:0] = [sys.argv[1], str(Path(sys.argv[1]).parent), sys.argv[2]]
-from diagnostic import Stage, ORDER, emit, classify, PrivatePipe
+from diagnostic import Stage, ORDER, emit, classify, PrivatePipe, StageStop, safe_stop, RECONCILE
 import producer_lease_v2 as first
 assert Path(first.__file__).resolve().parent == Path(sys.argv[1])
 assert classify(b"") == "WORKER_BOOT_UNOBSERVED"
@@ -28,6 +31,12 @@ assert classify(b"BOOT\nCONTEXT\nKEY_SCOPE\nprivate exception") == "WORKER_PIPE_
 assert classify(b"BOOT\nBOOT\n") == "WORKER_PIPE_INVALID"
 assert classify(b"COMMIT_RETURNED\n") == "WORKER_PIPE_INVALID"
 assert classify(b"x"*1025) == "WORKER_PIPE_INVALID"
+for exc in (PermissionError("PASSWORD_UPPERCASE_SECRET"), StageStop("PASSWORD_UPPERCASE_SECRET"), RuntimeError("PASSWORD_UPPERCASE_SECRET"), StageStop("PARENT_SPAWN_RECONCILE")):
+    assert safe_stop(exc) == "UNCLASSIFIED_RECONCILE"
+for code in RECONCILE:
+    assert safe_stop(StageStop(code)) == code + "_RECONCILE"
+    assert len(safe_stop(StageStop(code))) <= 64
+assert safe_stop(StageStop("PARENT_POLICY")) == "PARENT_POLICY"
 try:
     emit("BOOT",raw)
 except PermissionError:
@@ -102,3 +111,47 @@ class InactiveDiagnosticTests(unittest.TestCase):
         self.assertIn("stdout=subprocess.PIPE", text)
         self.assertIn("stderr=subprocess.DEVNULL", text)
         self.assertIn("stage(Stage.READY)\n    pending.rename(ready)",text)
+
+    def test_exact_codeload_relocation_without_activation(self):
+        # Recreate exactly the currently used pinned source extraction layout,
+        # with a prospective replacement map only. Do not fetch or dispatch.
+        workflow=(ROOT/".github/workflows/general26-p2-handoff-real-v2-lab.yml").read_text()
+        pins=json.loads(workflow.split("PINS = ",1)[1].splitlines()[0])
+        self.assertEqual(len(pins),18)
+        prefix="experimentos/winbridge01/"
+        replacements={prefix+name:(CAND/name).read_bytes() for name in
+                      ("p2_handoff_real_v2.py","producer_lease_v2.py","diagnostic.py")}
+        self.assertNotIn(prefix+"diagnostic.py",pins)
+        for name, expected in pins.items():
+            self.assertEqual(hashlib.sha256((ROOT/name).read_bytes()).hexdigest(),expected)
+        prospective= dict(pins)
+        prospective.update({name:hashlib.sha256(raw).hexdigest()
+                            for name,raw in replacements.items()})
+        self.assertEqual(len(prospective),19)
+        expected_changes={prefix+"p2_handoff_real_v2.py",prefix+"producer_lease_v2.py",prefix+"diagnostic.py"}
+        self.assertEqual({name for name,digest in prospective.items() if pins.get(name)!=digest},expected_changes)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=pathlib.Path(tmp)
+            for name,digest in prospective.items():
+                raw=replacements.get(name)
+                if raw is None:
+                    raw=(ROOT/name).read_bytes()
+                self.assertLess(len(raw),131072)
+                self.assertEqual(hashlib.sha256(raw).hexdigest(),digest)
+                path=root/name
+                path.parent.mkdir(parents=True,exist_ok=True)
+                path.write_bytes(raw)
+            for pkg in ("core","scripts","experimentos","experimentos/winbridge01",
+                        "experimentos/general35","experimentos/general35/g4_signed_tls_candidate"):
+                (root/pkg/"__init__.py").touch(exist_ok=False)
+            target=root/prefix/"p2_handoff_real_v2.py"
+            # Import succeeds at actual production relative location, but CLI
+            # remains inactive even in the exact relocated layout.
+            result=subprocess.run([sys.executable,"-I","-B",str(target),"produce",
+                                   "--folder","unused","--key-file","unused"],
+                                  cwd=root,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE,timeout=30)
+            self.assertEqual(result.returncode,1,result.stderr.decode("utf-8","replace"))
+            self.assertEqual(result.stdout.strip(),b"P2_LAB_STOP CANDIDATE_INACTIVE")
+            self.assertEqual(result.stderr,b"")
+            self.assertFalse((root/"unused").exists())

@@ -34,9 +34,9 @@ if sys.platform == "win32" and sys.flags.no_site:
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-ROOT = Path(__file__).resolve().parents[3]
-WINBRIDGE = Path(__file__).resolve().parents[1]
 CANDIDATE = Path(__file__).resolve().parent
+WINBRIDGE = CANDIDATE.parent if CANDIDATE.name == 'p2_stage_candidate' else CANDIDATE
+ROOT = WINBRIDGE.parents[1]
 for p in (str(ROOT), str(WINBRIDGE), str(CANDIDATE)):
     if p not in sys.path:
         sys.path.insert(0, p)
@@ -50,7 +50,7 @@ from handoff_binding_v2 import (
 from lease_v2_candidate import LeaseAuthority, readback_handoff_v2
 from receipt_context_v2 import digest as receipt_digest, sign_receipt
 
-from diagnostic import Stage, StageStop, PrivatePipe, emit
+from diagnostic import Stage, StageStop, PrivatePipe, emit, safe_stop
 import producer_lease_v2 as first
 from producer_lease_v2 import PROD_HOST, PROD_WORKER, REC_HOST, REC_WORKER
 
@@ -549,6 +549,5 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except Exception as exc:
         # Never log server text, DSNs, paths, or a credential-bearing exception.
-        code = str(exc) if type(exc) in (PermissionError, StageStop) else ""
-        print("P2_LAB_STOP", code if re.fullmatch("[A-Z0-9_]{3,64}", code) else type(exc).__name__)
+        print("P2_LAB_STOP", safe_stop(exc))
         raise SystemExit(1) from None

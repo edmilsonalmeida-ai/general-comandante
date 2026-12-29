@@ -26,3 +26,11 @@ pelo proprietário sob transação exclusiva, comprovando zero job/lease/
 receipt/handoff e login desativado. Não reutilizar, sobrescrever,
 apagar ou reativar o permit histórico neste candidato. Nenhum retry
 automático, novo gasto, credencial, alteração de ACL ou grants.
+
+Todo código emitido pelo CLI passa por lista fechada (não regex sobre
+exception text). Falhas após tentativa de spawn e todos os marcadores
+privados, desconhecidos ou inválidos são RECONCILE; jamais indicam
+inexistência de efeito. A prova de relocação do pacote é somente local:
+18 pins atuais verificáveis, dois substituídos e um novo pin prospectivo
+(diagnostic.py), pacote de 19 fontes, CLI ainda desativado. Nenhuma mudança
+na extração/ativação do workflow corrente.
