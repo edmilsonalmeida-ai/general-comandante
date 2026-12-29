@@ -111,6 +111,45 @@ def verified_driver(site,mark):
     os.environ["SSL_CERT_FILE"]=str(ca)
     return psycopg,version
 
+ERROR_SHAPES=frozenset(("NOT_APPLICABLE","NON_PG","REDACTED","MALFORMED",
+                       "MULTILINE","SINGLE_UNKNOWN","SINGLE_ALLOWLIST"))
+STATE_SHAPES=frozenset(("ABSENT","RECOGNIZED","OTHER","UNAVAILABLE"))
+
+def error_shape(exc,auth,host,secret,category):
+    # Local shape only. Never emit text, length, addresses or unknown SQLSTATE.
+    try:
+        cls=getattr(sys.modules.get("psycopg"),"Error",None)
+        if not isinstance(cls,type) or not isinstance(exc,cls):
+            return "NON_PG","UNAVAILABLE"
+        state=getattr(exc,"sqlstate",None)
+        state_shape=("ABSENT" if state is None else "RECOGNIZED"
+                     if type(state) is str and state in auth.SQLSTATES-{"UNKNOWN"} else "OTHER")
+        msg=str(exc)
+        if not host or not secret or secret in msg:
+            return "REDACTED",state_shape
+        if len(msg)>2048 or not msg.isascii():
+            return "MALFORMED",state_shape
+        line=msg[:-2] if msg.endswith("\r\n") else msg[:-1] if msg.endswith("\n") else msg
+        if "\r" in line or "\n" in line:
+            return "MULTILINE",state_shape
+        if not line or any(ord(c)<32 or ord(c)==127 for c in line):
+            return "MALFORMED",state_shape
+        return ("SINGLE_UNKNOWN" if category=="UNKNOWN" else "SINGLE_ALLOWLIST"),state_shape
+    except BaseException:
+        return "MALFORMED","UNAVAILABLE"
+
+def stop_marker(phase,state,category,shape,state_shape,auth):
+    # Exact finite grammar, including for non-connection stages.
+    if phase not in PHASES: phase="CONTEXT"
+    if auth is None or state not in auth.SQLSTATES or category not in auth.CATEGORIES:
+        state=category="UNKNOWN"
+    if shape not in ERROR_SHAPES: shape="MALFORMED"
+    if state_shape not in STATE_SHAPES: state_shape="UNAVAILABLE"
+    out=("P2_DIRECT_AUTH_STOP "+phase+" SQLSTATE="+state+" CATEGORY="+category+
+         " ERROR_SHAPE="+shape+" SQLSTATE_SHAPE="+state_shape)
+    need(len(out)<=256 and out.isascii() and "\n" not in out and "\r" not in out)
+    return out
+
 def run(env):
     phase="CONTEXT";host=secret="";auth=None
     def mark(value):
@@ -131,11 +170,13 @@ def run(env):
         return 0,"P2_DIRECT_AUTH_MATCH libpq_version="+str(version)+" connection_api_calls=1 tls_context_verified=true closed=true application_sql=0 permit_calls=0"
     except BaseException as exc:
         state=category="UNKNOWN"
+        shape,state_shape="NOT_APPLICABLE","UNAVAILABLE"
         if phase=="CONNECT_BEGIN" and auth is not None:
             state,category=auth.error_fields(exc,host,secret)
             if state not in auth.SQLSTATES or category not in auth.CATEGORIES:
                 state=category="UNKNOWN"
-        return 1,"P2_DIRECT_AUTH_STOP "+phase+" SQLSTATE="+state+" CATEGORY="+category
+            shape,state_shape=error_shape(exc,auth,host,secret,category)
+        return 1,stop_marker(phase,state,category,shape,state_shape,auth)
     finally:
         host=secret=""
         for key in SECRETS: env.pop(key,None)
