@@ -1949,6 +1949,7 @@ class TestP5WorkflowLauncher(unittest.TestCase):
         import os
         import subprocess as sp
         import textwrap
+        import types
 
         with _tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp).resolve()
@@ -1994,7 +1995,47 @@ class TestP5WorkflowLauncher(unittest.TestCase):
                 (cand / name).write_bytes(data)
                 script = script.replace(pins[name], hashlib.sha256(data).hexdigest())
             if tamper:
-                (cand / names[0]).write_bytes(b"raise SystemExit('tampered')")
+                contents[names[0]] = b"raise SystemExit('tampered')"
+            # Serve the pinned modules the way the proven P2 launcher does: from the
+            # official codeload ZIP of the exact GITHUB_SHA (regular files carry
+            # create_system 0 and external_attr 0, see #187). No network in tests.
+            import zipfile
+            sha = "8c57cc0bbd10f97ff7e569e09883025805b6d4a1"
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as bundle:
+                for name in names:
+                    info = zipfile.ZipInfo("general-comandante-" + sha + "/experimentos/general26/p5_supertest_l4_candidate/" + name)
+                    info.compress_type = zipfile.ZIP_DEFLATED
+                    bundle.writestr(info, contents[name])
+                    info.create_system = 0
+                    info.external_attr = 0
+            archive = buffer.getvalue()
+            import urllib.request as ur
+
+            class FakeResponse:
+                status = 200
+
+                def __init__(self, url):
+                    self.url = url
+
+                def geturl(self):
+                    return self.url
+
+                def read(self, n=-1):
+                    return archive[:n]
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc):
+                    return False
+
+            fake_urllib = types.SimpleNamespace(
+                HTTPRedirectHandler=ur.HTTPRedirectHandler,
+                ProxyHandler=ur.ProxyHandler,
+                HTTPSHandler=ur.HTTPSHandler,
+                build_opener=lambda *handlers: types.SimpleNamespace(open=lambda url, timeout=None: FakeResponse(url)),
+            )
 
             local = base / "local"
             py = local / "GENERAL/operador-venv/Scripts/python.exe"
@@ -2014,6 +2055,7 @@ class TestP5WorkflowLauncher(unittest.TestCase):
                 "LOCALAPPDATA": str(local), "SYSTEMROOT": str(system),
                 "USERPROFILE": str(profile), "GITHUB_WORKSPACE": str(root),
                 "RUNNER_TEMP": str(work), "PATH": str(base / "untrusted"),
+                "GITHUB_SHA": sha, "GITHUB_WORKFLOW_SHA": sha,
                 "GENERAL_LAB_PGHOST": "synthetic-host",
                 "GENERAL_LAB_P5_ONCE_PASSWORD": "synthetic-password-123456",
                 "GENERAL_LAB_P5_DEEPSEEK_API_KEY": "synthetic-deepseek-key",
@@ -2038,13 +2080,14 @@ class TestP5WorkflowLauncher(unittest.TestCase):
                 launched.append(proc)
                 return proc
 
-            import types
             fake_subprocess = types.SimpleNamespace(run=run_child)
             real_import = __import__
 
             def importing(name, *args, **kwargs):
                 if name == "subprocess":
                     return fake_subprocess
+                if name == "urllib.request":
+                    return types.SimpleNamespace(request=fake_urllib)
                 return real_import(name, *args, **kwargs)
 
             import builtins

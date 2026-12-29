@@ -1,10 +1,14 @@
 
 """Offline regression tests for both P5 workflow launchers. No model, network or credentials."""
 import ast
+import base64
 import builtins
 import contextlib
 import hashlib
 import io
+import stat
+import urllib.request
+import zipfile
 import json
 import os
 from pathlib import Path, PureWindowsPath
@@ -24,6 +28,8 @@ JOBS = {
     "supertest_l4_lab": "P5_L4_STOP",
 }
 PRIVATE = r"C:\private-user\synthetic-secret-value"
+SHA = "8c57cc0bbd10f97ff7e569e09883025805b6d4a1"
+D = "experimentos/general26/p5_supertest_l4_candidate/"
 
 
 def script_for(job):
@@ -48,8 +54,26 @@ def constants(script):
 
 
 class TestP5LauncherDiagnostics(unittest.TestCase):
+    def build_archive(self, ctx, pins, job):
+        """Codeload-shaped ZIP of the pinned commit: regular files carry create_system 0
+        and external_attr 0 (#187)."""
+        buf = io.BytesIO()
+        prefix = "general-comandante-" + SHA + "/"
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr(prefix, b"")
+            for name in pins:
+                data = (CANDIDATE / name).read_bytes()
+                if name == list(pins)[-1]:
+                    data = ctx.main if ctx.main is not None else b"print('PROBE_OK')\n"
+                info = zipfile.ZipInfo(prefix + D + name)
+                info.compress_type = zipfile.ZIP_DEFLATED
+                z.writestr(info, data)
+                info.create_system = 0
+                info.external_attr = 0
+        return buf.getvalue()
+
     def launch(self, job="codex_preflight_lab", mutate=None, main=None, windows=False,
-               spawn_error=None, child_exit=None, corrupt_child=False):
+               spawn_error=None, child_exit=None, corrupt_child=False, archive=None):
         script = script_for(job)
         pins = constants(script)["PINS"]
         with tempfile.TemporaryDirectory() as tmp:
@@ -77,6 +101,7 @@ class TestP5LauncherDiagnostics(unittest.TestCase):
                 "LOCALAPPDATA": str(local), "SYSTEMROOT": str(base / "windows"),
                 "USERPROFILE": str(profile), "GITHUB_WORKSPACE": str(root),
                 "RUNNER_TEMP": str(temp), "P5_MODE": "codex_preflight",
+                "GITHUB_SHA": SHA, "GITHUB_WORKFLOW_SHA": SHA,
             }
             if job == "supertest_l4_lab":
                 env.update({
@@ -85,9 +110,40 @@ class TestP5LauncherDiagnostics(unittest.TestCase):
                     "GENERAL_LAB_P5_DEEPSEEK_API_KEY": "synthetic-deepseek-key",
                 })
             ctx = types.SimpleNamespace(base=base, root=root, cand=cand, py=py,
-                                        temp=temp, env=env, pins=pins, hooks={})
+                                        temp=temp, env=env, pins=pins, hooks={}, main=main)
             if mutate:
                 mutate(ctx)
+            served = archive(ctx, pins) if archive else self.build_archive(ctx, pins, job)
+            fetches = []
+
+            class FakeResponse:
+                status = 200
+
+                def __init__(self, url, body):
+                    self.url, self.body = url, body
+
+                def geturl(self):
+                    return self.url
+
+                def read(self, n=-1):
+                    return self.body[:n] if n is not None and n >= 0 else self.body
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc):
+                    return False
+
+            class FakeOpener:
+                def open(self, url, timeout=None):
+                    fetches.append(url)
+                    if isinstance(served, BaseException):
+                        raise served
+                    return FakeResponse(url, served)
+
+            def fake_build_opener(*handlers):
+                ctx.hooks["handlers"] = handlers
+                return FakeOpener()
 
             # Emulate Windows spelling: PureWindowsPath equality is case-insensitive
             # and accepts both separators. Files remain in a local temporary tree.
@@ -160,7 +216,7 @@ class TestP5LauncherDiagnostics(unittest.TestCase):
                     self.assertEqual(WinPath(kwargs["cwd"]).actual(), temp)
                     kwargs["cwd"] = str(temp)
                 payload = json.loads(kwargs["input"])
-                if windows:
+                if windows and payload["directory"].lower().startswith("c:"):
                     # The child runs on Linux in this test; map only filesystem paths.
                     payload["directory"] = str(WinPath(payload["directory"]).actual())
                     payload["paths"] = {k: str(WinPath(v).actual()) for k, v in payload["paths"].items()}
@@ -180,6 +236,13 @@ class TestP5LauncherDiagnostics(unittest.TestCase):
             def importing(name, *args, **kwargs):
                 if name == "subprocess":
                     return types.SimpleNamespace(run=run_child)
+                if name == "urllib.request":
+                    return types.SimpleNamespace(
+                        request=types.SimpleNamespace(
+                            HTTPRedirectHandler=urllib.request.HTTPRedirectHandler,
+                            ProxyHandler=urllib.request.ProxyHandler,
+                            HTTPSHandler=urllib.request.HTTPSHandler,
+                            build_opener=fake_build_opener))
                 if name == "pathlib" and windows:
                     return types.SimpleNamespace(Path=WinPath)
                 return real_import(name, *args, **kwargs)
@@ -218,12 +281,14 @@ class TestP5LauncherDiagnostics(unittest.TestCase):
                 leftover = [k for k in os.environ if k.startswith("GENERAL_LAB_")]
 
             child = captured[0].get("child") if captured else None
+            self.last_fetches = list(fetches)
             result = types.SimpleNamespace(
                 code=code, stdout=stdout.getvalue(), launched=len(captured),
                 child=child.stdout.decode() if child else "",
                 stderr=child.stderr.decode() if child else "",
                 leftover=leftover,
                 payload=captured[0].get("payload") if captured else None,
+                fetches=list(fetches),
                 root=root, base=base,
             )
             combined = result.stdout + result.child + result.stderr
@@ -241,17 +306,17 @@ class TestP5LauncherDiagnostics(unittest.TestCase):
             self.assertIn("stage=" + stage, output, r)
         self.assertNotIn("LAUNCH_STOP", output)
 
-    def test_windows_style_paths_and_crlf_checkout(self):
+    def test_windows_style_paths_load_from_codeload_sha(self):
         for job in JOBS:
             with self.subTest(job=job):
-                def crlf(c):
+                # The Windows working tree is absent or wrong: it must not matter.
+                def broken_worktree(c):
                     for name in c.pins:
-                        p = c.cand / name
-                        p.write_bytes(p.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
-                r = self.launch(job, crlf, windows=True, main=b"print('PROBE_OK')\n")
+                        (c.cand / name).unlink()
+                    c.env["GITHUB_WORKSPACE"] = str(c.base / "absent")
+                r = self.launch(job, broken_worktree, windows=True, main=b"print('PROBE_OK')\n")
                 self.assertEqual(r.code, 0, r)
                 self.assertEqual(r.child.strip(), "PROBE_OK")
-                import base64
                 for name, encoded in r.payload["sources"].items():
                     self.assertEqual(hashlib.sha256(base64.b64decode(encoded)).hexdigest(),
                                      r.payload["pins"][name])
@@ -261,10 +326,141 @@ class TestP5LauncherDiagnostics(unittest.TestCase):
             with self.subTest(job=job):
                 r = self.launch(job)
                 self.assertEqual((r.code, r.child.strip(), r.stdout), (0, "PROBE_OK", ""), r)
+                self.assertEqual(r.fetches, ["https://codeload.github.com/edmilsonalmeida-ai/general-comandante/zip/" + SHA])
+                self.assertEqual(r.payload["directory"], D.rstrip("/"))
+                for name in r.payload["order"]:
+                    self.assertEqual(r.payload["paths"][name], D + name)
+
+    def test_offline_noop_without_workspace_or_checkout(self):
+        # No GITHUB_WORKSPACE at all and no candidate files on disk: still loads by SHA.
+        def no_workspace(c):
+            c.env.pop("GITHUB_WORKSPACE")
+            import shutil
+            shutil.rmtree(c.root)
+        for job in JOBS:
+            with self.subTest(job=job):
+                r = self.launch(job, no_workspace)
+                self.assertEqual((r.code, r.child.strip()), (0, "PROBE_OK"), r)
+        wf = WF.read_text(encoding="utf-8")
+        pre = wf[wf.index("  codex_preflight_lab:"):]
+        self.assertNotIn("actions/checkout", pre)
+        for job in JOBS:
+            self.assertNotIn("GITHUB_WORKSPACE" + chr(34), script_for(job))
+            self.assertNotIn("OUTER_WORKTREE_READ", script_for(job))
+
+    def test_sha_binding_is_required_before_download(self):
+        cases = [
+            (lambda c: c.env.pop("GITHUB_SHA"), "LAUNCH_ENV_MISSING_GITHUB_SHA"),
+            (lambda c: c.env.update(GITHUB_SHA="main"), "LAUNCH_SOURCE_SHA_REFUSED"),
+            (lambda c: c.env.update(GITHUB_WORKFLOW_SHA="0" * 40), "LAUNCH_SOURCE_SHA_REFUSED"),
+            (lambda c: c.env.pop("GITHUB_WORKFLOW_SHA"), "LAUNCH_SOURCE_SHA_REFUSED"),
+        ]
+        for job in JOBS:
+            for mutate, code in cases:
+                with self.subTest(job=job, code=code):
+                    r = self.launch(job, mutate)
+                    self.assert_stop(r, job, code, "OUTER_SOURCE_SHA")
+                    self.assertEqual((r.fetches, r.launched), ([], 0))
+
+    def _rezip(self, ctx, pins, change):
+        original = self.build_archive(ctx, pins, None)
+        out = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(original)) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
+            for info in src.infolist():
+                data = src.read(info)
+                dst.writestr(info, data)
+                info.create_system, info.external_attr = 0, 0
+            change(dst, "general-comandante-" + SHA + "/" + D, list(pins))
+        return out.getvalue()
+
+    def test_archive_negative_cases_are_closed(self):
+        def missing(dst, prefix, pins):
+            pass
+
+        def drop_member(ctx, pins):
+            original = self.build_archive(ctx, pins, None)
+            out = io.BytesIO()
+            target = "general-comandante-" + SHA + "/" + D + list(pins)[0]
+            with zipfile.ZipFile(io.BytesIO(original)) as src, zipfile.ZipFile(out, "w") as dst:
+                for info in src.infolist():
+                    if info.filename != target:
+                        dst.writestr(info, src.read(info))
+            return out.getvalue()
+
+        def duplicate(ctx, pins):
+            def add(dst, prefix, names):
+                info = zipfile.ZipInfo(prefix + names[0])
+                info.create_system = 0
+                dst.writestr(info, (CANDIDATE / names[0]).read_bytes())
+            return self._rezip(ctx, pins, add)
+
+        def symlink(ctx, pins):
+            original = self.build_archive(ctx, pins, None)
+            out = io.BytesIO()
+            target = "general-comandante-" + SHA + "/" + D + list(pins)[0]
+            with zipfile.ZipFile(io.BytesIO(original)) as src, zipfile.ZipFile(out, "w") as dst:
+                for info in src.infolist():
+                    if info.filename == target:
+                        link = zipfile.ZipInfo(target)
+                        link.create_system = 3
+                        link.external_attr = (stat.S_IFLNK | 0o777) << 16
+                        dst.writestr(link, b"elsewhere.py")
+                    else:
+                        dst.writestr(info, src.read(info))
+            return out.getvalue()
+
+        def directory(ctx, pins):
+            original = self.build_archive(ctx, pins, None)
+            out = io.BytesIO()
+            target = "general-comandante-" + SHA + "/" + D + list(pins)[0]
+            with zipfile.ZipFile(io.BytesIO(original)) as src, zipfile.ZipFile(out, "w") as dst:
+                for info in src.infolist():
+                    if info.filename == target:
+                        d = zipfile.ZipInfo(target + "/")
+                        dst.writestr(d, b"")
+                    else:
+                        dst.writestr(info, src.read(info))
+            return out.getvalue()
+
+        def wrong_sha_prefix(ctx, pins):
+            return self.build_archive(ctx, pins, None).replace(
+                ("general-comandante-" + SHA).encode(), ("general-comandante-" + "f" * 40).encode())
+
+        def pin_mismatch(ctx, pins):
+            original = self.build_archive(ctx, pins, None)
+            out = io.BytesIO()
+            target = "general-comandante-" + SHA + "/" + D + list(pins)[0]
+            with zipfile.ZipFile(io.BytesIO(original)) as src, zipfile.ZipFile(out, "w") as dst:
+                for info in src.infolist():
+                    data = src.read(info)
+                    if info.filename == target:
+                        data = data + b"\n# changed\n"
+                    dst.writestr(info, data)
+                    info.create_system, info.external_attr = 0, 0
+            return out.getvalue()
+
+        cases = [
+            (drop_member, "LAUNCH_SOURCE_MISSING", "OUTER_SOURCE_ARCHIVE"),
+            (duplicate, "LAUNCH_SOURCE_DUPLICATE", "OUTER_SOURCE_ARCHIVE"),
+            (symlink, "LAUNCH_SOURCE_NOT_REGULAR", "OUTER_SOURCE_ARCHIVE"),
+            (directory, "LAUNCH_SOURCE_MISSING", "OUTER_SOURCE_ARCHIVE"),
+            (wrong_sha_prefix, "LAUNCH_SOURCE_MISSING", "OUTER_SOURCE_ARCHIVE"),
+            (pin_mismatch, "LAUNCH_PIN_MISMATCH", "OUTER_PIN_VERIFY"),
+            (lambda c, p: b"not a zip", "LAUNCH_SOURCE_ARCHIVE_INVALID", "OUTER_SOURCE_ARCHIVE"),
+            (lambda c, p: b"", "LAUNCH_SOURCE_ARCHIVE_SIZE", "OUTER_SOURCE_DOWNLOAD"),
+            (lambda c, p: OSError(PRIVATE), "LAUNCH_SOURCE_DOWNLOAD_FAILED", "OUTER_SOURCE_DOWNLOAD"),
+        ]
+        for job in JOBS:
+            for make, code, stage in cases:
+                with self.subTest(job=job, code=code, case=getattr(make, "__name__", "lambda")):
+                    r = self.launch(job, archive=make)
+                    self.assert_stop(r, job, code, stage)
+                    self.assertEqual(r.launched, 0)
+                    self.assertNotIn(PRIVATE, r.stdout)
 
     def test_missing_environment_variables(self):
         for job in JOBS:
-            for name in ("USERPROFILE", "GITHUB_WORKSPACE", "LOCALAPPDATA", "SYSTEMROOT", "RUNNER_TEMP"):
+            for name in ("USERPROFILE", "LOCALAPPDATA", "SYSTEMROOT", "RUNNER_TEMP"):
                 with self.subTest(job=job, name=name):
                     r = self.launch(job, lambda c, n=name: c.env.pop(n))
                     self.assert_stop(r, job, "LAUNCH_ENV_MISSING_" + name)
@@ -283,19 +479,10 @@ class TestP5LauncherDiagnostics(unittest.TestCase):
 
         first = lambda c: c.cand / next(iter(c.pins))
         cases = [
-            (lambda c: c.env.update(GITHUB_WORKSPACE=str(c.base / "absent")),
-             "LAUNCH_WORKSPACE_MISSING", "OUTER_WORKSPACE"),
-            (remove(first), "LAUNCH_SOURCE_MISSING", "OUTER_WORKTREE_READ"),
-            (lambda c: (first(c).unlink(), first(c).mkdir()),
-             "LAUNCH_SOURCE_NOT_FILE", "OUTER_WORKTREE_READ"),
-            (redirect(first, lambda c: c.base / "elsewhere.py"),
-             "LAUNCH_PATH_NONCANONICAL", "OUTER_WORKTREE_READ"),
             (remove(lambda c: c.py), "LAUNCH_VENV_MISSING", "OUTER_FIXED_PYTHON"),
             (redirect(lambda c: c.py, lambda c: c.base / "other-python.exe"),
              "LAUNCH_VENV_NONCANONICAL", "OUTER_FIXED_PYTHON"),
             (lambda c: c.temp.rmdir(), "LAUNCH_RUNNER_TEMP_MISSING", "OUTER_CLEAN_ENV"),
-            (lambda c: first(c).write_bytes(first(c).read_bytes() + b"\r\n# changed\r\n"),
-             "LAUNCH_PIN_MISMATCH", "OUTER_PIN_VERIFY"),
         ]
         for job in JOBS:
             for mutate, code, stage in cases:
@@ -305,32 +492,11 @@ class TestP5LauncherDiagnostics(unittest.TestCase):
                         self.assert_stop(r, job, code, stage)
                         self.assertEqual(r.launched, 0)
 
-    @unittest.skipUnless(hasattr(os, "symlink") and os.name != "nt", "requires POSIX symlinks")
-    def test_symlinks_are_refused(self):
-        def link(broken):
-            def mutate(c):
-                p = c.cand / next(iter(c.pins))
-                target = c.base / "target.py"
-                if not broken:
-                    target.write_bytes(p.read_bytes())
-                p.unlink()
-                p.symlink_to(target)
-            return mutate
-        for job in JOBS:
-            for broken in (False, True):
-                with self.subTest(job=job, broken=broken):
-                    r = self.launch(job, link(broken))
-                    self.assert_stop(r, job, "LAUNCH_PATH_NONCANONICAL")
-                    self.assertEqual(r.launched, 0)
-
     def test_os_errors_report_only_closed_codes(self):
         error = PermissionError(13, PRIVATE, PRIVATE)
         error.winerror = 5
         for job in JOBS:
             with self.subTest(job=job):
-                r = self.launch(job, lambda c: c.hooks.update(read_error=error))
-                self.assert_stop(r, job, "LAUNCH_EXC_PermissionError", "OUTER_WORKTREE_READ")
-                self.assertIn("winerror=5", r.stdout)
                 r = self.launch(job, spawn_error=error)
                 self.assert_stop(r, job, "LAUNCH_EXC_PermissionError", "OUTER_CHILD_START")
 
