@@ -30,6 +30,12 @@ JOBS = {
 PRIVATE = r"C:\private-user\synthetic-secret-value"
 SHA = "8c57cc0bbd10f97ff7e569e09883025805b6d4a1"
 D = "experimentos/general26/p5_supertest_l4_candidate/"
+CUSTODY_PATHS = (
+    "core/p2_windows_acl35.py",
+    "core/p2_windows_filesystem35.py",
+    "core/p2_windows_store35.py",
+    "experimentos/general35/g4_signed_tls_candidate/tls_probe.py",
+)
 
 
 def script_for(job):
@@ -68,6 +74,12 @@ class TestP5LauncherDiagnostics(unittest.TestCase):
                 info = zipfile.ZipInfo(prefix + D + name)
                 info.compress_type = zipfile.ZIP_DEFLATED
                 z.writestr(info, data)
+                info.create_system = 0
+                info.external_attr = 0
+            for relative in CUSTODY_PATHS:
+                info = zipfile.ZipInfo(prefix + relative)
+                info.compress_type = zipfile.ZIP_DEFLATED
+                z.writestr(info, (ROOT / relative).read_bytes())
                 info.create_system = 0
                 info.external_attr = 0
         return buf.getvalue()
@@ -533,7 +545,7 @@ class TestP5LauncherDiagnostics(unittest.TestCase):
         r = self.launch(mutate=lambda c: c.env.update(OPENAI_API_KEY="synthetic"))
         self.assert_stop(r, "codex_preflight_lab", "PREFLIGHT_SECRET_PRESENT", "OUTER_CONTEXT")
 
-    def test_pins_match_repository_and_paid_route_stays_disabled(self):
+    def test_pins_match_repository_and_paid_route_is_enabled(self):
         for job in JOBS:
             c = constants(script_for(job))
             for name, pin in c["PINS"].items():
@@ -542,11 +554,72 @@ class TestP5LauncherDiagnostics(unittest.TestCase):
                 self.assertLessEqual(len(raw), 131072)
         wf = WF.read_text(encoding="utf-8")
         paid = wf[wf.index("  supertest_l4_lab:"):wf.index("  codex_preflight_lab:")]
-        self.assertIn("&& false", paid[:paid.index("    environment: lab")])
+        self.assertNotIn("&& false", paid[:paid.index("    environment: lab")])
+        self.assertIn("inputs.mode == 'p5_run'", paid[:paid.index("    environment: lab")])
+        self.assertNotIn("actions/checkout", paid)
         self.assertNotIn("secrets.", wf[wf.index("  codex_preflight_lab:"):])
         sys.path.insert(0, str(CANDIDATE))
         import p5_authority
-        self.assertIs(p5_authority.PAID_ROUTE_ENABLED, False)
+        import p5_runner
+        self.assertIs(p5_authority.PAID_ROUTE_ENABLED, True)
+        custody = constants(script_for("supertest_l4_lab"))
+        self.assertNotIn("CUSTODY_PINS", custody)
+        launcher_custody = {}
+        for node in ast.parse(script_for("supertest_l4_lab")).body:
+            if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", None) == "CUSTODY_PINS":
+                launcher_custody = ast.literal_eval(node.value)
+        self.assertEqual({k: tuple(v) for k, v in p5_runner.P2_CUSTODY_SOURCES.items()}, launcher_custody)
+        for relative, pin in launcher_custody.values():
+            self.assertEqual(hashlib.sha256((ROOT / relative).read_bytes()).hexdigest(), pin)
+
+    def test_paid_launcher_delivers_pinned_custody_sources_without_checkout(self):
+        def no_checkout(c):
+            import shutil
+            shutil.rmtree(c.root)
+            c.env.pop("GITHUB_WORKSPACE", None)
+        probe = (
+            b"import sys, hashlib\n"
+            b"src = sys.modules['p5_custody_sources'].SOURCES\n"
+            b"print('CUSTODY', sorted(src), all(isinstance(v, bytes) for v in src.values()))\n"
+        )
+        r = self.launch("supertest_l4_lab", no_checkout, main=probe)
+        self.assertEqual(r.code, 0, r)
+        self.assertIn("CUSTODY ['core.p2_windows_acl35', 'core.p2_windows_filesystem35', 'core.p2_windows_store35', 'p5_p2_tls_probe'] True", r.child)
+        for relative in CUSTODY_PATHS:
+            self.assertIn(hashlib.sha256((ROOT / relative).read_bytes()).hexdigest(),
+                          [hashlib.sha256(base64.b64decode(v)).hexdigest() for v in r.payload["custody"].values()])
+
+    def test_paid_launcher_refuses_missing_or_changed_custody_source(self):
+        target = "general-comandante-" + SHA + "/core/p2_windows_acl35.py"
+
+        def drop(ctx, pins):
+            original = self.build_archive(ctx, pins, None)
+            out = io.BytesIO()
+            with zipfile.ZipFile(io.BytesIO(original)) as src, zipfile.ZipFile(out, "w") as dst:
+                for info in src.infolist():
+                    if info.filename != target:
+                        dst.writestr(info, src.read(info))
+                        info.create_system, info.external_attr = 0, 0
+            return out.getvalue()
+
+        def change(ctx, pins):
+            original = self.build_archive(ctx, pins, None)
+            out = io.BytesIO()
+            with zipfile.ZipFile(io.BytesIO(original)) as src, zipfile.ZipFile(out, "w") as dst:
+                for info in src.infolist():
+                    data = src.read(info)
+                    if info.filename == target:
+                        data += b"\n# changed\n"
+                    dst.writestr(info, data)
+                    info.create_system, info.external_attr = 0, 0
+            return out.getvalue()
+
+        r = self.launch("supertest_l4_lab", archive=drop)
+        self.assert_stop(r, "supertest_l4_lab", "LAUNCH_SOURCE_MISSING", "OUTER_SOURCE_ARCHIVE")
+        self.assertEqual(r.launched, 0)
+        r = self.launch("supertest_l4_lab", archive=change)
+        self.assert_stop(r, "supertest_l4_lab", "LAUNCH_PIN_MISMATCH", "OUTER_PIN_VERIFY")
+        self.assertEqual(r.launched, 0)
 
 
 if __name__ == "__main__":

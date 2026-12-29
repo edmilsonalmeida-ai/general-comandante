@@ -83,9 +83,10 @@ CODEX_MODEL_EVIDENCE_SOURCE = "CODEX_CLIENT_ROLLOUT_TURN_CONTEXT_MATCHED_TO_THRE
 # The rollout is written by the local Codex client. It does not attest the backend model.
 CODEX_BACKEND_MODEL_ATTESTATION = "NOT_ATTESTED"
 CODEX_BINARY_KEYS = ("node_sha256", "codex_js_sha256", "python_sha256")
-# The paid route stays unavailable until the owner homologates the authority gate
-# through a reviewed change. The Codex-only preflight is never such an authorization.
-PAID_ROUTE_ENABLED = False
+# The paid route is enabled by the owner's reviewed change after the Codex-only
+# preflight PASS. A preflight PASS alone is never a paid authorization: the owner
+# gate, permit, binary pins, custody, fence and reservation controls still apply.
+PAID_ROUTE_ENABLED = True
 CODEX_ALLOWED_ITEM_TYPES = frozenset({"agent_message", "reasoning", "todo_list", "error"})
 CODEX_ALLOWED_EVENT_TYPES = frozenset(
     {

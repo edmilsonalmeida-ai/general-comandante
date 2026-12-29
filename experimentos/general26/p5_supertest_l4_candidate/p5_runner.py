@@ -120,16 +120,19 @@ P2_CUSTODY_SOURCES = {
 
 @contextmanager
 def load_p2_custody():
-    repo = Path(__file__).resolve().parents[3]
+    # The workflow launcher delivers these sources, verified by SHA-256, from the
+    # codeload ZIP of the exact GITHUB_SHA. The Windows checkout is never read.
+    delivered = sys.modules.get("p5_custody_sources")
+    sources = getattr(delivered, "SOURCES", None)
+    auth.req(type(sources) is dict and set(sources) == set(P2_CUSTODY_SOURCES),
+             "DRIVER_CUSTODY_REFUSED")
     verified = {}
     for name, (relative, digest) in P2_CUSTODY_SOURCES.items():
-        path = repo / relative
-        auth.req(path.is_file() and not path.is_symlink() and path.resolve(strict=True) == path,
+        raw = sources[name]
+        auth.req(type(raw) is bytes and 0 < len(raw) <= 131072
+                 and hashlib.sha256(raw).hexdigest() == digest,
                  "DRIVER_CUSTODY_REFUSED")
-        raw = path.read_bytes()
-        auth.req(0 < len(raw) <= 131072 and hashlib.sha256(raw).hexdigest() == digest,
-                 "DRIVER_CUSTODY_REFUSED")
-        verified[name] = (path, raw)
+        verified[name] = (relative, raw)
 
     names = ["core"] + list(verified)
     previous = {name: sys.modules.get(name) for name in names}
@@ -137,13 +140,13 @@ def load_p2_custody():
         core = types.ModuleType("core")
         core.__path__ = []
         sys.modules["core"] = core
-        for name, (path, raw) in verified.items():
+        for name, (relative, raw) in verified.items():
             module = types.ModuleType(name)
-            module.__file__ = str(path)
+            module.__file__ = relative
             sys.modules[name] = module
             if name.startswith("core."):
                 setattr(core, name.split(".", 1)[1], module)
-            exec(compile(raw, str(path), "exec"), module.__dict__)
+            exec(compile(raw, relative, "exec"), module.__dict__)
         yield sys.modules["p5_p2_tls_probe"]
     finally:
         for name, module in previous.items():
