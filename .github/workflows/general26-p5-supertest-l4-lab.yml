@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       mode:
-        description: "codex_preflight (default, one Codex-only call: no Neon, no DeepSeek, no permit, no secrets) or p5_run (paid; disabled until owner homologation)"
+        description: "codex_preflight (default, one Codex-only call: no Neon, no DeepSeek, no permit, no secrets) or p5_run (paid single joint run; requires owner gate, permit and lab approval)"
         required: false
         default: "codex_preflight"
         type: choice
@@ -45,7 +45,8 @@ concurrency:
 
 jobs:
   supertest_l4_lab:
-    # PAID ROUTE DISABLED until the owner homologates the authority gate in a reviewed change.
+    # PAID ROUTE ENABLED by owner decision (preflight PASS on run 52609439998).
+    # Every authority control stays enforced by the owner gate, permit and runner.
     if: >-
       github.event_name == 'workflow_dispatch'
       && github.ref == 'refs/heads/main'
@@ -56,16 +57,13 @@ jobs:
       && github.triggering_actor == github.actor
       && github.run_attempt == '1'
       && inputs.mode == 'p5_run'
-      && false
     environment: lab
     runs-on: [self-hosted, Windows, X64, general-lab]
     timeout-minutes: 25
     steps:
-      - name: Checkout pinned main commit (no credentials persisted)
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          persist-credentials: false
-          fetch-depth: 1
+      # No checkout: like the preflight and the proven P2 launcher, the paid job
+      # loads the pinned modules and the four pinned P2 custody sources from the
+      # official codeload ZIP of the exact GITHUB_SHA.
       - name: Run single P5 SUPERTEST L4 (8 scenarios + 5-turn dialogue, Codex Plus quota + DeepSeek API)
         shell: python.exe -I -B -S {0}
         env:
@@ -83,11 +81,18 @@ jobs:
 
           D = "experimentos/general26/p5_supertest_l4_candidate/"
           PINS = {
-              "p5_authority.py": "4012bad5463c8cbbc135e952cadb6f1f97b8924cb1fa41f9f13ff16211a72f72",
+              "p5_authority.py": "bfa4ff9cdc67b0ec2511b71385bd93007a39548f05d86c36ba2cbb3db5eb101a",
               "p5_codex_session.py": "8becd9ac69e5b0d06a7f6710ec3e027cbb30dd0c30062e0920a4d6f285f7f684",
-              "p5_runner.py": "20f5ad69c0ff0f81bd2ea70527032261bc84104b0db5c16d747d00d880210856",
+              "p5_runner.py": "ceea415b6c68198931a2817963f96f8de7c52ed914f77e864f59e7eed7b13454",
           }
           ORDER = ('p5_authority.py', 'p5_codex_session.py', 'p5_runner.py')
+          # P2 signed-client custody sources (repository-relative paths), same pins as p5_runner.
+          CUSTODY_PINS = {
+              "core.p2_windows_acl35": ("core/p2_windows_acl35.py", "c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f"),
+              "core.p2_windows_filesystem35": ("core/p2_windows_filesystem35.py", "9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25"),
+              "core.p2_windows_store35": ("core/p2_windows_store35.py", "a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4"),
+              "p5_p2_tls_probe": ("experimentos/general35/g4_signed_tls_candidate/tls_probe.py", "918c60d323f084e7eed1fe5ccc18adab17dba7e309174c298908e28d08930b0c"),
+          }
           SECRETS = ("GENERAL_LAB_PGHOST", "GENERAL_LAB_P5_ONCE_PASSWORD", "GENERAL_LAB_P5_DEEPSEEK_API_KEY")
           ALLOWED = {
               "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "USERPROFILE", "LOCALAPPDATA", "APPDATA",
@@ -100,7 +105,7 @@ jobs:
               "GITHUB_ACTIONS", "P5_MODE", "P5_SUPERTEST_SCOPE", "P5_OWNER_GATE_SHA256",
               "P5_PRIOR_EXPOSURE_MICRO", "P5_NODE_SHA256", "P5_CODEX_JS_SHA256", "P5_PYTHON_SHA256",
           }
-          BOOTSTRAP = "import base64, hashlib, json, os, re, sys, types\nstop_marker = \"P5_L4_STOP\"\nstage = \"INNER_BOOT_ENTER\"\ntry:\n    stage = \"INNER_PIPE_PARSE\"\n    data = json.loads(sys.stdin.buffer.read())\n    stop_marker = data.get(\"stop_marker\", stop_marker)\n    order = data[\"order\"]\n    main = order[-1]\n    modules = {}\n    for name in order:\n        stage = \"INNER_PIN_VERIFY\"\n        raw = base64.b64decode(data[\"sources\"][name])\n        if hashlib.sha256(raw).hexdigest() != data[\"pins\"][name]:\n            raise RuntimeError(\"LAUNCH_PIN_MISMATCH\")\n        modules[name] = raw\n    sys.path.insert(0, data[\"directory\"])\n    delivered = data.pop(\"delivered\")\n    for name in order:\n        mod_name = \"__main__\" if name == main else name[:-3]\n        module = types.ModuleType(mod_name)\n        module.__file__ = data[\"paths\"][name]\n        sys.modules[mod_name] = module\n        stage = \"INNER_MODULE_COMPILE\"\n        compiled = compile(modules[name], module.__file__, \"exec\")\n        if name == main:\n            # Deliver secrets only now; the program consumes them at its start.\n            os.environ.update(delivered)\n            delivered.clear()\n        stage = \"INNER_MODULE_EXEC\"\n        exec(compiled, module.__dict__)\nexcept SystemExit:\n    raise\nexcept BaseException as exc:\n    kinds = (FileNotFoundError, PermissionError, BrokenPipeError, TimeoutError, OSError,\n             KeyError, IndexError, TypeError, UnicodeError, ValueError, AttributeError,\n             NameError, ModuleNotFoundError, ImportError, SyntaxError, AssertionError,\n             MemoryError, RuntimeError, KeyboardInterrupt)\n    kind = \"UNKNOWN\"\n    for cls in kinds:\n        if type(exc) is cls:\n            kind = cls.__name__\n            break\n    if kind == \"UNKNOWN\":\n        for cls in kinds:\n            if isinstance(exc, cls):\n                kind = cls.__name__\n                break\n    code = \"LAUNCH_EXC_\" + kind\n    authority = sys.modules.get(\"p5_authority\")\n    stop_type = getattr(authority, \"Stop\", None)\n    trusted_stop = isinstance(stop_type, type) and type(exc) is stop_type\n    if len(exc.args) == 1 and type(exc.args[0]) is str:\n        if type(exc) is RuntimeError and exc.args[0] == \"LAUNCH_PIN_MISMATCH\":\n            code = \"LAUNCH_PIN_MISMATCH\"\n        elif trusted_stop and re.fullmatch(r\"[A-Z0-9_]{3,60}\", exc.args[0]) is not None:\n            code = exc.args[0]\n    report = code + \" stage=\" + stage + \" exception=\" + kind\n    winerror = getattr(exc, \"winerror\", None) if isinstance(exc, OSError) else None\n    if type(winerror) is int and 0 <= winerror <= 2147483647:\n        report += \" winerror=\" + str(winerror)\n    print(stop_marker + \" \" + report, flush=True)\n    raise SystemExit(2)\nfinally:\n    for key in (\"GENERAL_LAB_PGHOST\", \"GENERAL_LAB_P5_ONCE_PASSWORD\", \"GENERAL_LAB_P5_DEEPSEEK_API_KEY\"):\n        os.environ.pop(key, None)\n"
+          BOOTSTRAP = "import base64, hashlib, json, os, re, sys, types\nstop_marker = \"P5_L4_STOP\"\nstage = \"INNER_BOOT_ENTER\"\ntry:\n    stage = \"INNER_PIPE_PARSE\"\n    data = json.loads(sys.stdin.buffer.read())\n    stop_marker = data.get(\"stop_marker\", stop_marker)\n    order = data[\"order\"]\n    main = order[-1]\n    modules = {}\n    for name in order:\n        stage = \"INNER_PIN_VERIFY\"\n        raw = base64.b64decode(data[\"sources\"][name])\n        if hashlib.sha256(raw).hexdigest() != data[\"pins\"][name]:\n            raise RuntimeError(\"LAUNCH_PIN_MISMATCH\")\n        modules[name] = raw\n    sys.path.insert(0, data[\"directory\"])\n    delivered = data.pop(\"delivered\")\n    # P2 custody sources verified by SHA from the codeload ZIP; never read from the checkout.\n    stage = \"INNER_CUSTODY_DELIVERY\"\n    custody_module = types.ModuleType(\"p5_custody_sources\")\n    custody_module.SOURCES = {name: base64.b64decode(value) for name, value in data[\"custody\"].items()}\n    sys.modules[\"p5_custody_sources\"] = custody_module\n    for name in order:\n        mod_name = \"__main__\" if name == main else name[:-3]\n        module = types.ModuleType(mod_name)\n        module.__file__ = data[\"paths\"][name]\n        sys.modules[mod_name] = module\n        stage = \"INNER_MODULE_COMPILE\"\n        compiled = compile(modules[name], module.__file__, \"exec\")\n        if name == main:\n            # Deliver secrets only now; the program consumes them at its start.\n            os.environ.update(delivered)\n            delivered.clear()\n        stage = \"INNER_MODULE_EXEC\"\n        exec(compiled, module.__dict__)\nexcept SystemExit:\n    raise\nexcept BaseException as exc:\n    kinds = (FileNotFoundError, PermissionError, BrokenPipeError, TimeoutError, OSError,\n             KeyError, IndexError, TypeError, UnicodeError, ValueError, AttributeError,\n             NameError, ModuleNotFoundError, ImportError, SyntaxError, AssertionError,\n             MemoryError, RuntimeError, KeyboardInterrupt)\n    kind = \"UNKNOWN\"\n    for cls in kinds:\n        if type(exc) is cls:\n            kind = cls.__name__\n            break\n    if kind == \"UNKNOWN\":\n        for cls in kinds:\n            if isinstance(exc, cls):\n                kind = cls.__name__\n                break\n    code = \"LAUNCH_EXC_\" + kind\n    authority = sys.modules.get(\"p5_authority\")\n    stop_type = getattr(authority, \"Stop\", None)\n    trusted_stop = isinstance(stop_type, type) and type(exc) is stop_type\n    if len(exc.args) == 1 and type(exc.args[0]) is str:\n        if type(exc) is RuntimeError and exc.args[0] == \"LAUNCH_PIN_MISMATCH\":\n            code = \"LAUNCH_PIN_MISMATCH\"\n        elif trusted_stop and re.fullmatch(r\"[A-Z0-9_]{3,60}\", exc.args[0]) is not None:\n            code = exc.args[0]\n    report = code + \" stage=\" + stage + \" exception=\" + kind\n    winerror = getattr(exc, \"winerror\", None) if isinstance(exc, OSError) else None\n    if type(winerror) is int and 0 <= winerror <= 2147483647:\n        report += \" winerror=\" + str(winerror)\n    print(stop_marker + \" \" + report, flush=True)\n    raise SystemExit(2)\nfinally:\n    for key in (\"GENERAL_LAB_PGHOST\", \"GENERAL_LAB_P5_ONCE_PASSWORD\", \"GENERAL_LAB_P5_DEEPSEEK_API_KEY\"):\n        os.environ.pop(key, None)\n"
           class LaunchRefused(RuntimeError):
               pass
 
@@ -168,15 +173,17 @@ jobs:
               if not (0 < len(archive) <= 16777216):
                   raise LaunchRefused("LAUNCH_SOURCE_ARCHIVE_SIZE")
               stage = "OUTER_SOURCE_ARCHIVE"
-              prefix = "general-comandante-" + sha + "/" + D
+              prefix = "general-comandante-" + sha + "/"
               members = {}
+              wanted = [(name, D + name) for name in PINS]
+              wanted += [(name, relative) for name, (relative, _) in CUSTODY_PINS.items()]
               try:
                   with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
                       names = bundle.namelist()
                       if len(names) >= 20000:
                           raise LaunchRefused("LAUNCH_SOURCE_ARCHIVE_SIZE")
-                      for name in PINS:
-                          member = prefix + name
+                      for name, relative in wanted:
+                          member = prefix + relative
                           count = names.count(member)
                           if count == 0:
                               raise LaunchRefused("LAUNCH_SOURCE_MISSING")
@@ -272,6 +279,12 @@ jobs:
                       raise LaunchRefused("LAUNCH_PIN_MISMATCH")
                   sources[name] = base64.b64encode(raw).decode("ascii")
                   paths[name] = D + name
+              custody = {}
+              for name, (relative, expected_sha) in CUSTODY_PINS.items():
+                  raw = members[name]
+                  if not (0 < len(raw) <= 131072) or hashlib.sha256(raw).hexdigest() != expected_sha:
+                      raise LaunchRefused("LAUNCH_PIN_MISMATCH")
+                  custody[name] = base64.b64encode(raw).decode("ascii")
               stage = "OUTER_FIXED_PYTHON"
               py = pathlib.Path(required_env("LOCALAPPDATA")) / "GENERAL" / "operador-venv" / "Scripts" / "python.exe"
               checked_path(py, "LAUNCH_VENV_MISSING", "LAUNCH_VENV_NONCANONICAL")
@@ -293,6 +306,7 @@ jobs:
                   "sources": sources,
                   "paths": paths,
                   "directory": str(directory),
+                  "custody": custody,
                   "delivered": {key: os.environ[key] for key in SECRETS if key in os.environ},
                   "stop_marker": "P5_L4_STOP",
               }).encode("ascii")
@@ -360,7 +374,7 @@ jobs:
 
           D = "experimentos/general26/p5_supertest_l4_candidate/"
           PINS = {
-              "p5_authority.py": "4012bad5463c8cbbc135e952cadb6f1f97b8924cb1fa41f9f13ff16211a72f72",
+              "p5_authority.py": "bfa4ff9cdc67b0ec2511b71385bd93007a39548f05d86c36ba2cbb3db5eb101a",
               "p5_codex_session.py": "8becd9ac69e5b0d06a7f6710ec3e027cbb30dd0c30062e0920a4d6f285f7f684",
               "p5_codex_preflight.py": "fe108dad28acfb6852959ba3fb2bdf11c2524f880f5abe361d6a6fce98f5be8a",
           }

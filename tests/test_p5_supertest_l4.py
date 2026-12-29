@@ -1800,8 +1800,8 @@ class TestP5AutomaticModelAndCliVersion(unittest.TestCase):
 
 
 class TestP5PaidRouteControls(unittest.TestCase):
-    def test_paid_route_disabled_and_preflight_default(self):
-        self.assertIs(DEFAULT_PAID_ROUTE_ENABLED, False)
+    def test_paid_route_enabled_and_preflight_default(self):
+        self.assertIs(DEFAULT_PAID_ROUTE_ENABLED, True)
         with mock.patch.object(auth, "PAID_ROUTE_ENABLED", False):
             _, error, durable, calls, _ = _simulate_run()
         self.assertEqual(error, "P5_PAID_ROUTE_DISABLED")
@@ -1812,7 +1812,8 @@ class TestP5PaidRouteControls(unittest.TestCase):
         self.assertIn('default: "codex_preflight"', mode)
         paid = wf[wf.index("  supertest_l4_lab:"):wf.index("  codex_preflight_lab:")]
         condition = paid[:paid.index("    environment: lab")]
-        self.assertIn("&& false", condition)
+        self.assertNotIn("&& false", condition)
+        self.assertIn("inputs.mode == 'p5_run'", condition)
 
     def test_binary_hashes_are_bound_to_gate(self):
         with _tempfile.TemporaryDirectory() as tmp:
@@ -1908,8 +1909,21 @@ class TestP5PaidRouteControls(unittest.TestCase):
                 self.assertEqual(durable.reservation["status"], "UNCERTAIN_FROZEN")
                 self.assertEqual(durable.reservation["reserved_micro"], 50000)
 
+    def _deliver_custody(self, sources=None):
+        import types
+        module = types.ModuleType("p5_custody_sources")
+        if sources is None:
+            sources = {name: (ROOT / relative).read_bytes()
+                       for name, (relative, _) in runner.P2_CUSTODY_SOURCES.items()}
+        module.SOURCES = sources
+        previous = sys.modules.get("p5_custody_sources")
+        sys.modules["p5_custody_sources"] = module
+        self.addCleanup(lambda: sys.modules.__setitem__("p5_custody_sources", previous)
+                        if previous is not None else sys.modules.pop("p5_custody_sources", None))
+
     def test_p2_custody_loader_verifies_sources(self):
         import types
+        self._deliver_custody()
         before = {k: sys.modules.get(k) for k in ("core", "p5_p2_tls_probe")}
         with runner.load_p2_custody() as tls:
             self.assertIsInstance(tls, types.ModuleType)
@@ -1925,6 +1939,34 @@ class TestP5PaidRouteControls(unittest.TestCase):
                 with runner.load_p2_custody():
                     self.fail("unverified custody module loaded")
         self.assertEqual(ctx.exception.args[0], "DRIVER_CUSTODY_REFUSED")
+
+    def test_p2_custody_loader_requires_launcher_delivery_and_never_reads_checkout(self):
+        previous = sys.modules.pop("p5_custody_sources", None)
+        try:
+            with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("checkout read")):
+                with self.assertRaises(auth.Stop) as ctx:
+                    with runner.load_p2_custody():
+                        self.fail("custody loaded without launcher delivery")
+            self.assertEqual(ctx.exception.args[0], "DRIVER_CUSTODY_REFUSED")
+        finally:
+            if previous is not None:
+                sys.modules["p5_custody_sources"] = previous
+        good = {name: (ROOT / relative).read_bytes()
+                for name, (relative, _) in runner.P2_CUSTODY_SOURCES.items()}
+        tampered = dict(good)
+        tampered["core.p2_windows_acl35"] = good["core.p2_windows_acl35"] + b"\n# changed\n"
+        incomplete = dict(good)
+        incomplete.pop("p5_p2_tls_probe")
+        for bad in (tampered, incomplete, {**good, "extra": b"x"}):
+            self._deliver_custody(bad)
+            with self.assertRaises(auth.Stop) as ctx:
+                with runner.load_p2_custody():
+                    self.fail("unverified custody module loaded")
+            self.assertEqual(ctx.exception.args[0], "DRIVER_CUSTODY_REFUSED")
+        self._deliver_custody(good)
+        with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("checkout read")):
+            with runner.load_p2_custody() as tls:
+                self.assertEqual(tls.AREA, runner.SIGNED_CLIENT_AREA)
 
 
 class TestP5WorkflowLauncher(unittest.TestCase):
@@ -2007,6 +2049,14 @@ class TestP5WorkflowLauncher(unittest.TestCase):
                     info = zipfile.ZipInfo("general-comandante-" + sha + "/experimentos/general26/p5_supertest_l4_candidate/" + name)
                     info.compress_type = zipfile.ZIP_DEFLATED
                     bundle.writestr(info, contents[name])
+                    info.create_system = 0
+                    info.external_attr = 0
+                for relative in ("core/p2_windows_acl35.py", "core/p2_windows_filesystem35.py",
+                                 "core/p2_windows_store35.py",
+                                 "experimentos/general35/g4_signed_tls_candidate/tls_probe.py"):
+                    info = zipfile.ZipInfo("general-comandante-" + sha + "/" + relative)
+                    info.compress_type = zipfile.ZIP_DEFLATED
+                    bundle.writestr(info, (ROOT / relative).read_bytes())
                     info.create_system = 0
                     info.external_attr = 0
             archive = buffer.getvalue()

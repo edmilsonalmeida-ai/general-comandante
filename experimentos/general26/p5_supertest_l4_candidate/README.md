@@ -42,14 +42,14 @@ Single-run, owner-ratified LAB candidate for PR #195 (`general26-p5-supertest-l4
 - Current `plan_sha256`: `64d317510d587d2037a81aa2fc1b3ae78903ad7e15fab1c34f3dde3b3a5d2310`. Previous owner gates are invalid; recompute the gate for the final commit.
 
 ## Workflow launcher
-Both jobs verify source bytes against the workflow SHA-256 pins and always enter `%LOCALAPPDATA%\GENERAL\operador-venv\Scripts\python.exe -I -B -S`, the P2 venv. The child rechecks and executes those same bytes. The paid launcher sends the three secrets over a private stdin pipe; the program consumes them and the final cleanup removes any remainder. The child environment contains only a fixed set of nonsecret variables.
+Neither job uses `actions/checkout`. Both load the pinned modules from the official codeload ZIP of the exact `GITHUB_SHA`; the paid job also loads the four pinned P2 custody sources (`core/p2_windows_acl35.py`, `core/p2_windows_filesystem35.py`, `core/p2_windows_store35.py`, `experimentos/general35/g4_signed_tls_candidate/tls_probe.py`) from that same ZIP and delivers them to the child in memory, so `load_p2_custody` never reads the Windows checkout. Both jobs verify source bytes against the workflow SHA-256 pins and always enter `%LOCALAPPDATA%\GENERAL\operador-venv\Scripts\python.exe -I -B -S`, the P2 venv. The child rechecks and executes those same bytes. The paid launcher sends the three secrets over a private stdin pipe; the program consumes them and the final cleanup removes any remainder. The child environment contains only a fixed set of nonsecret variables.
 
 ## Codex-only preflight (default `mode = codex_preflight`)
 - Separate job `codex_preflight_lab` on `GENERAL-LAB-WINDOWS`, `environment: lab` (owner approval), no secrets. Refuses to run if any Neon/DeepSeek/OpenAI secret is present.
 - Exactly one Codex call using the same invocation path, with an 85 s timeout and a fixed synthetic prompt; no retry, no fallback, no Neon, no DeepSeek, no permit and no reservation.
 - Before approval, the owner must confirm in ChatGPT that included quota remains, that there are no additional paid credits, and that auto-reload is off, and that this is the account signed in on Windows. The CLI output cannot prove those billing settings.
 - `CODEX_PREFLIGHT_PASS` reports `model_initial`, `model_effective`, `rerouted`, `codex_cli_version`, `node_sha256`, `codex_js_sha256` and `python_sha256`. A preflight PASS is never a paid authorization.
-- The paid job `p5_run` is disabled in both the workflow and `p5_authority.PAID_ROUTE_ENABLED` until the owner homologates the authority gate through a reviewed change.
+- The paid job `p5_run` is enabled in the workflow and in `p5_authority.PAID_ROUTE_ENABLED` after the Codex-only preflight PASS (run `52609439998`). It still requires `mode = p5_run`, the owner gate bound to the final main commit and the preflight binary hashes, the single Neon permit, and the owner's `lab` approval.
 
 ## Transferring preflight hashes to the owner gate
 1. Run the default preflight on the final main commit, only after owner approval.
