@@ -122,7 +122,8 @@ class ComparatorTests(unittest.TestCase):
         for secret in ("GENERAL_LAB_P2_ONCE_PASSWORD","OWNER_PASSWORD","READER_PASSWORD","RECOVERY_PRIVKEY"):
             self.assertNotIn(secret,example)
         compile(textwrap.dedent(example.split("        run: |\n",1)[1]),"inactive-comparator-workflow","exec")
-        self.assertFalse((ROOT/".github/workflows/general26-p2-connection-comparator-lab.yml").exists())
+        self.assertEqual((ROOT/".github/workflows/general26-p2-connection-comparator-lab.yml").read_bytes(),
+                         (BASE/"general26-p2-connection-comparator-lab.yml.example").read_bytes())
         proc=subprocess.run([sys.executable,"-I","-B","-S",str(BASE/"comparator.py"),"parent"],
                             env={"SYSTEMROOT":"fixture"},stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE,timeout=20)
