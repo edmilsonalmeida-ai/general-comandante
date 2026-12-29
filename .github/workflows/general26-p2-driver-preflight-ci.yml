@@ -13,7 +13,7 @@ jobs:
       github.repository == 'edmilsonalmeida-ai/general-comandante'
       && github.repository_id == '1389293938'
       && github.event.pull_request.head.repo.full_name == github.repository
-      && github.head_ref == 'lab/p2-direct-driver-preflight-20261229'
+      && github.head_ref == 'lab/p2-multiline-diagnostic-20261229'
       && github.run_attempt == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -46,7 +46,7 @@ jobs:
               if source.resolve(strict=True)!=source or not source.is_file():
                   raise RuntimeError()
               raw=source.read_bytes()
-              if hashlib.sha256(raw).hexdigest()!="e37ff546c6554df0bff5b161144c24f99ecd3682ea81a0462af1c2cc3586f1d2":
+              if hashlib.sha256(raw).hexdigest()!="3cf24be9d42b3adee69c4080e5b0cdcbe2c91d7e7811cd3d311ecd50d91c1ffa":
                   raise RuntimeError()
               exec(compile(raw,str(source),"exec"),{"__name__":"__main__","__file__":str(source)})
           except Exception:

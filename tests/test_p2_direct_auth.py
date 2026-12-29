@@ -108,7 +108,9 @@ class DirectAuthTests(unittest.TestCase):
         fixture=(BASE/"driver_preflight.py").read_text()
         tree=ast.parse(fixture)
         calls={x.func.attr for x in ast.walk(tree) if isinstance(x,ast.Call) and isinstance(x.func,ast.Attribute)}
-        self.assertTrue({"connect","connect_and_close","credentials","execute","reserve"}.isdisjoint(calls))
+        self.assertTrue({"connect_and_close","credentials","execute","reserve"}.isdisjoint(calls))
+        self.assertIn('patch.object(pg.Connection,"_connect_attempt"',fixture)
+        self.assertIn('patch.object(pc,"conninfo_attempts"',fixture)
         self.assertIn(hashlib.sha256((BASE/"direct_auth.py").read_bytes()).hexdigest(),fixture)
         ci=(ROOT/".github/workflows/general26-p2-driver-preflight-ci.yml").read_text()
         self.assertIn(hashlib.sha256((BASE/"driver_preflight.py").read_bytes()).hexdigest(),ci)
@@ -116,6 +118,48 @@ class DirectAuthTests(unittest.TestCase):
         self.assertIn("pull_request:",ci)
         self.assertNotIn("secrets.",ci)
         self.assertNotIn("environment: lab",ci)
+
+    def test_exact_multiline_aggregate_grammar(self):
+        a=m.load_auth(ROOT)
+        host="fixture.invalid";secret="SYNTHETIC_SECRET"
+        r="ERROR:  password authentication failed for user 'general_lab_p2_once'"
+        t="channel binding required, but SSL not in use"
+        def block(addr,reason):
+            return 'connection failed: connection to server at "'+host+'" ('+addr+'), port 5432 failed: '+reason
+        def agg(entries):
+            return entries[-1][1]+"\n"+m.AGG_HEADER+"\n"+"\n".join(
+                "- host: "+repr(host)+", port: 5432, hostaddr: "+repr(addr)+": "+message
+                for addr,message in entries)
+        v4,v6="192.0.2.1","2001:db8::2"
+        base=[(v4,block(v4,r)),(v6,block(v6,r))]
+        valid=agg(base)
+        cases=[
+            (valid,("PROXY_PASSWORD_AUTH_REFUSED",2)),
+            (agg([(v4,block(v4,r)),(v6,block(v6,t))]),("MIXED",2)),
+            (agg([(v4,block(v4,t)),(v6,block(v6,t))]),("CHANNEL_BINDING",2)),
+            (agg([(v4,block(v4,"Connection refused\n"+m.TCP_HINT)),(v6,block(v6,"Connection refused\n"+m.TCP_HINT))]),("TCP_REFUSED",2)),
+            (agg([(v4,block(v4,"SSL error: certificate verify failed: unable to get local issuer certificate")),(v6,block(v6,"SSL error: certificate verify failed: unable to get local issuer certificate"))]),("TLS_CA",2)),
+            (agg([(v4,block(v4,"ERROR:  unsupported startup parameter in options: default_transaction_read_only")),(v6,block(v6,"ERROR:  unsupported startup parameter in options: default_transaction_read_only"))]),("STARTUP_OPTION_REFUSED",2)),
+            (agg([(v4,block(v4,r)),(v6,block(v6,"unrecognized"))]),("UNKNOWN",2)),
+            (valid.replace("port: 5432","port: '5432'"),("UNKNOWN",None)),
+            (valid.replace("host: 'fixture.invalid'","host: 'wrong.invalid'",1),("UNKNOWN",None)),
+            (valid.replace("hostaddr: '192.0.2.1'","hostaddr: 'bad'"),("UNKNOWN",None)),
+            ("wrong "+valid,("UNKNOWN",None)),
+            (valid+"\n"+secret,("UNKNOWN",None)),
+            (agg(base*5),("UNKNOWN",None)),
+            (agg(base[:1]),("UNKNOWN",None)),
+            (agg([(v4,block(v6,r)),(v6,block(v6,r))]),("UNKNOWN",2)),
+            (valid.replace("general_lab_p2_once","different_role"),("UNKNOWN",2)),
+            (valid.replace("\n","\r\n"),("PROXY_PASSWORD_AUTH_REFUSED",2)),
+        ]
+        for value,expected in cases:
+            with self.subTest(category=expected[0]):
+                self.assertEqual(m.aggregate_reason(value,a,host,secret),expected)
+                marker=m.stop_marker("CONNECT_BEGIN","UNKNOWN",expected[0],"MULTILINE","ABSENT",a,expected[1])
+                self.assertNotIn(host,marker);self.assertNotIn(secret,marker)
+                self.assertNotIn(v4,marker);self.assertNotIn(v6,marker)
+        self.assertEqual(m.dns_reason("failed to resolve host 'fixture.invalid': [Errno -2] Name or service not known",host,secret),"DNS_RESOLUTION")
+        self.assertEqual(m.dns_reason("failed to resolve host 'wrong.invalid': [Errno -2] Name or service not known",host,secret),"UNKNOWN")
 
     def test_closed_error_shapes(self):
         a=m.load_auth(ROOT)
@@ -145,7 +189,7 @@ class DirectAuthTests(unittest.TestCase):
                     self.assertEqual((shape,state_shape),(expected,expected_state))
                     marker=m.stop_marker("CONNECT_BEGIN",state,cat,shape,state_shape,a)
                     self.assertLessEqual(len(marker),256)
-                    self.assertRegex(marker,r"^P2_DIRECT_AUTH_STOP CONNECT_BEGIN SQLSTATE=[A-Z0-9]+ CATEGORY=[A-Z_]+ ERROR_SHAPE=[A-Z_]+ SQLSTATE_SHAPE=[A-Z_]+$")
+                    self.assertRegex(marker,r"^P2_DIRECT_AUTH_STOP CONNECT_BEGIN SQLSTATE=[A-Z0-9]+ CATEGORY=[A-Z_]+ ERROR_SHAPE=[A-Z_]+ SQLSTATE_SHAPE=[A-Z_]+(?: ATTEMPTS=(?:[2-8]|UNKNOWN))?$")
                     self.assertNotIn(secret,marker)
                     self.assertNotIn(host,marker)
                     self.assertNotIn("SECRET_FAKE_STATE",marker)
