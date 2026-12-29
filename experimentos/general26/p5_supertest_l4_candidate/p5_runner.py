@@ -1,32 +1,45 @@
-"""GitHub Actions LAB runner for P5 SUPERTEST L4 (GPT x DeepSeek).
+r"""GitHub Actions LAB runner for P5 SUPERTEST L4 (GPT Codex Plus x DeepSeek API).
 
-Executed under `python -I -B -S`.
-- Uses pinned psycopg==3.3.11 (PSYCOPG_IMPL=python) + certifi==2026.10.23 with
-  strict libpq verification (160000<=v<190000 or v==190000), sslmode=verify-full,
-  and channel_binding=require to talk to the dedicated Neon LAB role
-  general_lab_p5_once (NEVER general_lab_p2_once).
-- Reserves the full 50,000 micro-USD cap durably in general_p5_once BEFORE the
-  first provider HTTPS POST.
-- Uses stdlib HTTPS only for provider calls, pops all secrets from os.environ
-  immediately, and emits only closed-vocabulary JSON output.
+Executed on GENERAL-LAB-WINDOWS under:
+  %LOCALAPPDATA%\GENERAL\operador-venv\Scripts\python.exe -I -B -S
+
+Topology: single job on GENERAL-LAB-WINDOWS so the 5-turn alternating GPT x DeepSeek
+dialogue stays inside ONE Neon durable one-shot session fence (general_lab_p5_once is
+revoked to NOLOGIN atomically on admit_and_reserve):
+- Neon LAB: reuses the P2-proven Windows signed libpq/psycopg 18.7 driver
+  (%LOCALAPPDATA%\GENERAL-G4-SIGNED-CLIENT-18-7), sslmode=verify-full,
+  channel_binding=require, gssencmode=disable.
+- GPT side: reuses the 2026-12-09 Codex CLI precedent (runs 48397570082 & 48404199484)
+  via personal ChatGPT Plus login (forced_login_method="chatgpt", --sandbox read-only,
+  --ephemeral, --ignore-user-config, tools/web/plugins/hooks/MCP disabled) in a fresh
+  temp directory. Zero OpenAI API key, zero fallback, zero retries.
+- DeepSeek side: stdlib HTTPS POST with GENERAL_LAB_P5_DEEPSEEK_API_KEY only.
+- Public stdout emits ONLY closed-vocabulary JSON + SHA-256 digests (no free text).
 """
+from contextlib import contextmanager
+import ctypes
 from datetime import datetime, timezone
 import hashlib
-import importlib.metadata
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import ssl
-import stat
+import subprocess
 import sys
 import tempfile
 import urllib.error
 import urllib.request
 
+if "p5_authority" not in sys.modules:
+    _here = str(Path(__file__).resolve().parent)
+    if _here not in sys.path:
+        sys.path.insert(0, _here)
 import p5_authority as auth
 
-SITE_NAME = "general26-p5-l4-site"
+SIGNED_CLIENT_AREA = "GENERAL-G4-SIGNED-CLIENT-18-7"
+EXPECTED_WINDOWS_LIBPQ_VERSION = 180007
 WORKFLOW_REF = (
     "edmilsonalmeida-ai/general-comandante/"
     ".github/workflows/general26-p5-supertest-l4-lab.yml@refs/heads/main"
@@ -42,11 +55,21 @@ EXPECTED_ENV = {
     "GITHUB_ACTOR_ID": "334182461",
     "GITHUB_TRIGGERING_ACTOR": "edmilsonalmeida-ai",
     "GITHUB_RUN_ATTEMPT": "1",
-    "RUNNER_ENVIRONMENT": "github-hosted",
-    "RUNNER_OS": "Linux",
+    "RUNNER_ENVIRONMENT": "self-hosted",
+    "RUNNER_OS": "Windows",
     "RUNNER_ARCH": "X64",
+    "RUNNER_NAME": "GENERAL-LAB-WINDOWS",
     "GITHUB_WORKFLOW_REF": WORKFLOW_REF,
 }
+FORBIDDEN_ENV_KEYS = frozenset(("GENERAL_LAB_P5_OPENAI_API_KEY", "OPENAI_API_KEY"))
+CODEX_STRIP_ENV_RE = re.compile(
+    r"(^.*_API_KEY$|^OPENAI_.*(KEY|TOKEN)$|^CODEX_.*(KEY|TOKEN)$|"
+    r"^(CODEX_)?OPENAI_BASE_URL$|^CHATGPT_BASE_URL$|^NODE_OPTIONS$|"
+    r"^GITHUB_TOKEN$|^GH_TOKEN$|^ACTIONS_.*TOKEN$|"
+    r"^GENERAL_LAB_.*|^PG.*|^PSYCOPG_.*|^P5_.*|^SSLKEYLOGFILE$)",
+    re.I,
+)
+CHATGPT_LOGIN_RE = re.compile(r"^Logged in (?:using|with) ChatGPT\b", re.I)
 KNOWN_DB_ERRORS = frozenset(
     (
         "P5_ONCE_SCOPE_DENIED",
@@ -79,66 +102,61 @@ def report(marker, obj):
 
 
 def supported_libpq(version):
-    # Matches P2 proven hosted ubuntu-24.04 libpq gate (16..18 and exact 19.0).
-    return type(version) is int and (160000 <= version < 190000 or version == 190000)
+    # Matches the P2-proven Windows signed libpq 18.7 (180007).
+    return type(version) is int and version == EXPECTED_WINDOWS_LIBPQ_VERSION
 
 
-def actual_libpq():
-    found = set()
-    for line in Path("/proc/self/maps").read_text(encoding="ascii").splitlines():
-        parts = line.split(None, 5)
-        if len(parts) == 6 and "/libpq.so." in parts[5]:
-            found.add(parts[5])
-    auth.req(len(found) == 1, "DRIVER_REFUSED")
-    path = Path(found.pop())
-    auth.req(
-        re.fullmatch(r"/usr/lib/x86_64-linux-gnu/libpq\.so\.5(?:\.\d+)*", str(path)) is not None
-        and path.resolve(strict=True) == path,
-        "DRIVER_REFUSED",
-    )
-    for part in [path, *path.parents]:
-        info = part.stat()
-        auth.req(info.st_uid == 0 and info.st_mode & 0o022 == 0, "DRIVER_REFUSED")
-    auth.req(stat.S_ISREG(path.stat().st_mode), "DRIVER_REFUSED")
-
-
-def verified_driver(site):
+@contextmanager
+def verified_windows_driver(env):
+    """Load the P2-proven signed Windows libpq.dll + psycopg + certifi bundle."""
+    auth.req(sys.platform == "win32", "PLATFORM")
     auth.req("psycopg" not in sys.modules, "DRIVER_REFUSED")
+    local = env.get("LOCALAPPDATA", "")
+    sysroot = env.get("SYSTEMROOT", "")
+    auth.req(bool(local) and bool(sysroot), "DRIVER_REFUSED")
+    root = Path(local) / SIGNED_CLIENT_AREA
+    client = root / "client"
+    site = root / "site"
     auth.req(
-        site.is_dir()
-        and not site.is_symlink()
-        and site.resolve(strict=True) == site
-        and site.stat().st_uid == os.getuid()
-        and site.stat().st_mode & 0o077 == 0,
+        client.is_dir()
+        and not client.is_symlink()
+        and site.is_dir()
+        and not site.is_symlink(),
         "DRIVER_REFUSED",
     )
     sys.path.insert(0, str(site))
     os.environ["PSYCOPG_IMPL"] = "python"
-    import certifi
-    import psycopg
+    os.environ["PATH"] = str(client) + os.pathsep + str(Path(sysroot) / "System32")
+    with os.add_dll_directory(str(client)):
+        import certifi
+        import psycopg
+        from psycopg.pq import _pq_ctypes
+        from ctypes import wintypes
 
-    auth.req(
-        psycopg.pq.__impl__ == "python"
-        and importlib.metadata.version("psycopg") == "3.3.11"
-        and importlib.metadata.version("certifi") == "2026.10.23",
-        "DRIVER_REFUSED",
-    )
-    auth.req(
-        site in Path(psycopg.__file__).resolve(strict=True).parents
-        and site in Path(certifi.__file__).resolve(strict=True).parents,
-        "DRIVER_REFUSED",
-    )
-    version = psycopg.pq.version()
-    auth.req(supported_libpq(version), "DRIVER_VERSION_REFUSED")
-    actual_libpq()
-    ca = Path(certifi.where()).resolve(strict=True)
-    auth.req(ca == site / "certifi" / "cacert.pem", "CA_REFUSED")
-    ctx = ssl.create_default_context(cafile=str(ca))
-    auth.req(
-        ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname and ctx.keylog_filename is None,
-        "CA_REFUSED",
-    )
-    return psycopg, ca
+        fn = ctypes.windll.kernel32.GetModuleFileNameW
+        fn.argtypes = (wintypes.HMODULE, wintypes.LPWSTR, wintypes.DWORD)
+        fn.restype = wintypes.DWORD
+        buf = ctypes.create_unicode_buffer(32768)
+        n = fn(_pq_ctypes.pq._handle, buf, len(buf))
+        ca = Path(certifi.where()).resolve(strict=True)
+        auth.req(
+            0 < n < len(buf)
+            and Path(buf.value).resolve(strict=True) == client / "libpq.dll"
+            and ca == site / "certifi" / "cacert.pem"
+            and supported_libpq(psycopg.pq.version())
+            and psycopg.pq.__impl__ == "python"
+            and site in Path(psycopg.__file__).resolve(strict=True).parents,
+            "DRIVER_REFUSED",
+        )
+        ctx = ssl.create_default_context(cafile=str(ca))
+        auth.req(
+            ctx.verify_mode == ssl.CERT_REQUIRED
+            and ctx.check_hostname
+            and ctx.keylog_filename is None,
+            "CA_REFUSED",
+        )
+        os.environ["SSL_CERT_FILE"] = str(ca)
+        yield psycopg, ca
 
 
 def _classify_db_error(exc):
@@ -168,11 +186,24 @@ class NeonDurableAuthority:
                 user=auth.DB_ROLE,
                 password=password,
                 sslmode="verify-full",
-                sslrootcert=str(ca_path),
+                sslrootcert="system",
                 channel_binding="require",
+                gssencmode="disable",
+                prepare_threshold=None,
                 connect_timeout=15,
                 autocommit=False,
+                application_name="GENERAL26-P5-supertest-l4-once",
             )
+            auth.req(
+                self._conn.pgconn.ssl_in_use is True
+                and self._conn.info.host == host
+                and self._conn.info.port == 5432
+                and self._conn.info.dbname == auth.DB_NAME
+                and self._conn.info.user == auth.DB_ROLE,
+                "DURABLE_DB_ERROR",
+            )
+        except auth.Stop:
+            raise
         except Exception as exc:
             raise auth.Stop(_classify_db_error(exc)) from None
 
@@ -194,7 +225,7 @@ class NeonDurableAuthority:
             except Exception:
                 pass
             raise auth.Stop(_classify_db_error(exc)) from None
-        auth.req(row is not None and type(row[0]) is dict, "DURABLE_DB_INVALID")
+        auth.req(row is not None and len(row) == 1 and type(row[0]) is dict, "DURABLE_DB_ERROR")
         return row[0]
 
     def admit_and_reserve(self, envelope):
@@ -209,7 +240,6 @@ class NeonDurableAuthority:
                 envelope["plan_sha256"],
             ),
         )
-        # Keep the admission session fence only in memory; never report or persist it.
         fence = res.pop("session_fence", None) if type(res) is dict else None
         auth.req(type(fence) is str and auth.HEX64.fullmatch(fence) is not None, "DURABLE_FENCE_INVALID")
         self._session_fence = fence
@@ -238,7 +268,6 @@ class NeonDurableAuthority:
         evidence_canonical,
         evidence_sha256,
     ):
-        # Records observations only (SETTLED_PENDING_AUDIT); reserved_micro stays 50,000.
         auth.req(self._session_fence is not None, "DURABLE_FENCE_INVALID")
         return self._call_jsonb(
             "SELECT general_p5_once.settle_run(%s,%s,%s,%s,%s,%s,%s,%s)",
@@ -265,12 +294,162 @@ class NeonDurableAuthority:
         )
 
 
+def clean_codex_env(env):
+    """Strip all API keys, tokens, DB/P5 vars, and base-URL overrides for Codex."""
+    return {k: v for k, v in env.items() if CODEX_STRIP_ENV_RE.search(k) is None}
+
+
+def build_codex_base_cfg():
+    """Exact 2026-12-09 ChatGPT login config flags (runs 48397570082 & 48404199484)."""
+    return [
+        "-c",
+        'forced_login_method="chatgpt"',
+        "-c",
+        'model_provider="openai"',
+        "-c",
+        'chatgpt_base_url="https://chatgpt.com/backend-api/"',
+    ]
+
+
+def build_codex_exec_args(node_exe, codex_bin, prompt_text):
+    """Exact 2026-12-09 read-only, no-tool, ephemeral Codex exec arguments."""
+    return [
+        str(node_exe),
+        str(codex_bin),
+        *build_codex_base_cfg(),
+        "--ask-for-approval",
+        "never",
+        "--sandbox",
+        "read-only",
+        "exec",
+        "--json",
+        "--ephemeral",
+        "--ignore-user-config",
+        "--skip-git-repo-check",
+        "-c",
+        'web_search="disabled"',
+        "-c",
+        "features.shell_tool=false",
+        "-c",
+        "features.plugins=false",
+        "-c",
+        "features.codex_hooks=false",
+        "-c",
+        "mcp_servers={}",
+        "-c",
+        'model_reasoning_effort="low"',
+        prompt_text,
+    ]
+
+
+class CodexQuotaTransport:
+    """Invokes the installed Windows Codex CLI via personal ChatGPT Plus login.
+
+    Never reads an OpenAI API key, never falls back to OpenAI API, never retries,
+    and always runs in an isolated temporary directory (never the repo checkout).
+    """
+
+    def __init__(self, env, *, runner_fn=subprocess.run, which_fn=shutil.which):
+        local = env.get("LOCALAPPDATA", "")
+        auth.req(bool(local), "CODEX_PROFILE_UNAVAILABLE")
+        pkg_dir = Path(local) / "GENERAL" / "tools" / "codex" / "node_modules" / "@openai" / "codex"
+        bin_path = pkg_dir / "bin" / "codex.js"
+        auth.req(bin_path.is_file() and not bin_path.is_symlink(), "CODEX_INSTALL_MISSING")
+        node = which_fn("node.exe") or which_fn("node")
+        if not node:
+            pf = env.get("ProgramFiles") or env.get("PROGRAMFILES") or ""
+            cand = Path(pf) / "nodejs" / "node.exe" if pf else None
+            if cand is not None and cand.is_file() and not cand.is_symlink():
+                node = str(cand)
+        auth.req(bool(node), "CODEX_NODE_UNAVAILABLE")
+        self.node_exe = str(node)
+        self.codex_bin = str(bin_path)
+        self.clean_env = clean_codex_env(env)
+        self._runner_fn = runner_fn
+        self.cli_version = None
+        pkg_json = pkg_dir / "package.json"
+        if pkg_json.is_file() and not pkg_json.is_symlink():
+            try:
+                parsed = json.loads(pkg_json.read_text(encoding="utf-8"))
+                if type(parsed) is dict and type(parsed.get("version")) is str:
+                    self.cli_version = parsed["version"][:64]
+            except Exception:
+                self.cli_version = None
+
+    def preflight_chatgpt_login(self):
+        """Confirm ChatGPT login BEFORE consuming the one-shot Neon permit."""
+        cmd = [self.node_exe, self.codex_bin, *build_codex_base_cfg(), "login", "status"]
+        try:
+            proc = self._runner_fn(
+                cmd,
+                env=self.clean_env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=25,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            raise auth.Stop("CODEX_LOGIN_TIMEOUT") from None
+        except OSError:
+            raise auth.Stop("CODEX_LOGIN_FAILED") from None
+        combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        ok = proc.returncode == 0 and any(
+            CHATGPT_LOGIN_RE.search(line.strip()) is not None for line in combined.splitlines()
+        )
+        auth.req(ok, "CODEX_CHATGPT_LOGIN_NOT_CONFIRMED")
+
+    def call(self, body_bytes):
+        """Execute one isolated, read-only, no-tool Codex call with no retries."""
+        doc = auth.strict_json(body_bytes)
+        auth.req(
+            type(doc) is dict
+            and doc.get("transport") == "codex_chatgpt_plus_quota"
+            and doc.get("fallback_to_openai_api") is False
+            and type(doc.get("system_prompt")) is str
+            and type(doc.get("user_content")) is str,
+            "CODEX_REQUEST_INVALID",
+        )
+        prompt_text = doc["system_prompt"] + "\n\n" + doc["user_content"]
+        with tempfile.TemporaryDirectory(prefix="p5-codex-") as scratch:
+            cmd = build_codex_exec_args(self.node_exe, self.codex_bin, prompt_text)
+            try:
+                proc = self._runner_fn(
+                    cmd,
+                    cwd=scratch,
+                    env=self.clean_env,
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=auth.CODEX_CALL_TIMEOUT_SECONDS,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                raise auth.Stop("CODEX_TIMEOUT") from None
+            except OSError:
+                raise auth.Stop("CODEX_EXEC_FAILED") from None
+        return auth.canonical_json(
+            {
+                "returncode": int(proc.returncode),
+                "stdout": proc.stdout or "",
+                "stderr": proc.stderr or "",
+                "codex_cli_version": self.cli_version,
+            }
+        )
+
+
 def validate_context(env):
     auth.req(
         all(env.get(k) == v for k, v in EXPECTED_ENV.items())
         and env.get("RUNNER_DEBUG") != "1",
         "CONTEXT_REFUSED",
     )
+    for forbidden in FORBIDDEN_ENV_KEYS:
+        auth.req(not env.get(forbidden), "OPENAI_API_KEY_FORBIDDEN")
     run_id = env.get("GITHUB_RUN_ID", "")
     sha = env.get("GITHUB_SHA", "")
     auth.req(
@@ -281,211 +460,163 @@ def validate_context(env):
     )
     gate = env.get("P5_OWNER_GATE_SHA256", "")
     auth.req(
-        type(gate) is str and auth.HEX64.fullmatch(gate) is not None and gate != "0" * 64,
+        auth.HEX64.fullmatch(gate) is not None and gate != "0" * 64,
         "OWNER_GATE_INVALID",
     )
     prior_raw = env.get("P5_PRIOR_EXPOSURE_MICRO", "0")
-    auth.req(
-        type(prior_raw) is str and re.fullmatch(r"(?:0|[1-9][0-9]{0,7})", prior_raw) is not None,
-        "PRIOR_EXPOSURE_INVALID",
-    )
+    auth.req(re.fullmatch(r"0|[1-9][0-9]{0,9}", prior_raw) is not None, "PRIOR_EXPOSURE_INVALID")
     prior_exposure = int(prior_raw)
     auth.check_budget_invariants(prior_exposure)
-    allowed_lab = frozenset(auth.SECRETS)
-    auth.req(
-        not any(
-            k.upper().startswith(("PG", "SSL_CERT_", "OPENSSL_", "PSYCOPG_"))
-            or k.upper() == "SSLKEYLOGFILE"
-            or (k.upper().startswith("GENERAL_LAB_") and k.upper() not in allowed_lab)
-            for k in env
-        ),
-        "ENV_REFUSED",
-    )
     return run_id, sha, gate, prior_exposure
 
 
 def pop_secrets(env, *, require_db=True):
-    keys = {}
-    for secret_name, provider in (
-        ("GENERAL_LAB_P5_OPENAI_API_KEY", "openai"),
-        ("GENERAL_LAB_P5_DEEPSEEK_API_KEY", "deepseek"),
-    ):
-        val = env.pop(secret_name, None)
-        auth.req(type(val) is str and len(val) > 0, "SECRET_MISSING")
-        auth.req(
-            val == val.strip()
-            and "\n" not in val
-            and "\r" not in val
-            and 16 <= len(val) <= 512
-            and val.isascii(),
-            "SECRET_SHAPE",
-        )
-        keys[provider] = val
-    db_creds = None
-    host = env.pop("GENERAL_LAB_PGHOST", None)
-    db_pw = env.pop("GENERAL_LAB_P5_ONCE_PASSWORD", None)
+    for forbidden in FORBIDDEN_ENV_KEYS:
+        if env.pop(forbidden, None):
+            raise auth.Stop("OPENAI_API_KEY_FORBIDDEN")
+    host = env.pop("GENERAL_LAB_PGHOST", "")
+    db_pass = env.pop("GENERAL_LAB_P5_ONCE_PASSWORD", "")
+    deepseek_key = env.pop("GENERAL_LAB_P5_DEEPSEEK_API_KEY", "")
     if require_db:
-        auth.req(type(host) is str and type(db_pw) is str and bool(db_pw), "DB_SECRET_MISSING")
         auth.req(
-            re.fullmatch(r"[a-z0-9.-]+\.neon\.tech", host) is not None
-            and hashlib.sha256(host.encode("ascii")).hexdigest() == auth.HOST_PIN
-            and db_pw == db_pw.strip()
-            and "\n" not in db_pw
-            and "\r" not in db_pw
-            and db_pw.isascii(),
-            "DB_SECRET_SHAPE",
+            type(host) is str
+            and re.fullmatch(r"[a-z0-9.-]+\.neon\.tech", host) is not None
+            and hashlib.sha256(host.encode("ascii")).hexdigest() == auth.HOST_PIN,
+            "DB_HOST_REFUSED",
         )
-        db_creds = (host, db_pw)
-    return keys, db_creds
-
-
-def direct_post(provider, api_key, body, *, now_fn, cafile=None):
-    auth.check_expiry(now_fn())
+        auth.req(type(db_pass) is str and len(db_pass) >= 16, "DB_SECRET_MISSING")
     auth.req(
-        not any(os.environ.get(v) for v in ("SSL_CERT_FILE", "SSL_CERT_DIR", "SSLKEYLOGFILE")),
-        "TLS_REFUSED",
+        type(deepseek_key) is str
+        and len(deepseek_key) >= 16
+        and deepseek_key.isascii()
+        and not any(c.isspace() for c in deepseek_key),
+        "SECRET_MISSING",
     )
-    endpoint = auth.TARIFFS[provider]["endpoint"]
-    ctx = ssl.create_default_context(cafile=str(cafile) if cafile is not None else None)
-    auth.req(ctx.check_hostname and ctx.verify_mode == ssl.CERT_REQUIRED, "TLS_REFUSED")
+    return host, db_pass, deepseek_key
+
+
+def direct_post_deepseek(key, body, *, now_fn=None, cafile=None):
+    """Single direct HTTPS POST to DeepSeek API. No retries, no redirects, no proxies."""
+    clock = now_fn or (lambda: datetime.now(timezone.utc))
+    auth.check_expiry(clock())
+    auth.req(
+        type(body) is bytes and 0 < len(body) <= auth.MAX_REQUEST_BODY_BYTES,
+        "WIRE_SIZE",
+    )
+    url = auth.TARIFFS["deepseek"]["endpoint"]
+    ctx = ssl.create_default_context(cafile=str(cafile)) if cafile else ssl.create_default_context()
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    auth.req(
+        ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname and ctx.keylog_filename is None,
+        "TLS_CONTEXT",
+    )
     opener = urllib.request.build_opener(
         urllib.request.ProxyHandler({}),
         NoRedirect(),
         urllib.request.HTTPSHandler(context=ctx),
     )
-    request = urllib.request.Request(
-        endpoint,
+    req_obj = urllib.request.Request(
+        url,
         data=body,
         method="POST",
         headers={
-            "Authorization": "Bearer " + api_key,
-            "Accept": "application/json",
+            "Authorization": "Bearer " + key,
             "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "general26-p5-supertest-l4/3",
         },
     )
     try:
-        with opener.open(request, timeout=60) as response:
-            auth.req(
-                response.status == 200 and response.geturl() == endpoint,
-                "HTTP_REFUSED",
-            )
-            auth.req(
-                response.headers.get_content_type() == "application/json",
-                "CONTENT_TYPE",
-            )
-            raw = response.read(auth.MAX_RESPONSE_BYTES + 1)
-            auth.req(0 < len(raw) <= auth.MAX_RESPONSE_BYTES, "RESPONSE_INVALID")
+        with opener.open(req_obj, timeout=35) as resp:
+            auth.req(resp.status == 200 and resp.geturl() == url, "HTTP_STATUS")
+            raw = resp.read(auth.MAX_RESPONSE_BYTES + 1)
+            auth.req(0 < len(raw) <= auth.MAX_RESPONSE_BYTES, "RESPONSE_SIZE")
             return raw
     except auth.Stop:
         raise
-    except urllib.error.HTTPError as exc:
-        code = getattr(exc, "code", 0)
-        if code in (401, 403):
-            raise auth.Stop("PROVIDER_AUTH_REFUSED") from None
-        if code == 429:
-            raise auth.Stop("PROVIDER_RATE_LIMITED") from None
-        raise auth.Stop("HTTP_REFUSED") from None
-    except Exception:
-        raise auth.Stop("TRANSPORT_ERROR") from None
+    except urllib.error.HTTPError:
+        raise auth.Stop("PROVIDER_HTTP_ERROR") from None
+    except urllib.error.URLError:
+        raise auth.Stop("PROVIDER_NETWORK_ERROR") from None
+    except TimeoutError:
+        raise auth.Stop("PROVIDER_TIMEOUT") from None
 
 
 def run(
     env=None,
     *,
-    now_fn=None,
     post_fn=None,
     durable_authority=None,
+    codex_transport=None,
+    now_fn=None,
     report_fn=report,
     receipt_dir=None,
 ):
     target_env = os.environ if env is None else env
-    clock = (lambda: datetime.now(timezone.utc)) if now_fn is None else now_fn
-    keys = {}
+    clock = now_fn or (lambda: datetime.now(timezone.utc))
+    host = ""
+    db_pass = ""
+    deepseek_key = ""
     owned_durable = None
-    ca_path = None
     try:
         run_id, sha, gate, prior_exposure = validate_context(target_env)
         auth.check_expiry(clock())
-        keys, db_creds = pop_secrets(target_env, require_db=(durable_authority is None))
+        host, db_pass, deepseek_key = pop_secrets(target_env, require_db=(durable_authority is None))
 
         envelope = auth.build_authorization_envelope(
             run_id=run_id,
             source_sha=sha,
             owner_gate_sha256=gate,
-            openai_key_sha256=auth.sha256_bytes(keys["openai"].encode("ascii")),
-            deepseek_key_sha256=auth.sha256_bytes(keys["deepseek"].encode("ascii")),
+            deepseek_key_sha256=auth.sha256_bytes(deepseek_key.encode("ascii")),
             prior_exposure_micro=prior_exposure,
         )
 
-        report_fn(
-            "P5_L4_ADMISSION",
-            {
-                "domain": auth.DOMAIN,
-                "scope": auth.SCOPE,
-                "protocol_scope": auth.PROTOCOL_SCOPE,
-                "operational_go": auth.OPERATIONAL_GO,
-                "global_l4_declared": auth.GLOBAL_L4_DECLARED,
-                "permit_id": envelope["permit_id"],
-                "envelope_sha256": envelope["envelope_sha256"],
-                "plan_sha256": envelope["plan_sha256"],
-                "run_id": run_id,
-                "source_sha": sha,
-                "owner_gate_sha256": gate,
-                "ratification_comment_id": auth.RATIFICATION_COMMENT_ID,
-                "ratification_correction_comment_id": auth.RATIFICATION_CORRECTION_COMMENT_ID,
-                "expires_at_utc": auth.EXPIRES_AT_ISO,
-                "run_cap_micro_usd": auth.RUN_CAP_MICRO,
-                "worst_case_plan_micro_usd": auth.WORST_CASE_TOTAL_MICRO,
-                "legacy_hold_micro_usd": auth.LEGACY_HOLD_MICRO,
-                "prior_exposure_micro_usd": prior_exposure,
-                "legacy_hold_untouched": True,
-                "aggregate_cap_micro_usd": auth.AGGREGATE_CAP_MICRO,
-                "provider_calls": 0,
-            },
-        )
-
-        if durable_authority is None:
-            temp_root = Path(target_env["RUNNER_TEMP"])
-            auth.req(temp_root.is_absolute() and temp_root.resolve(strict=True) == temp_root, "CONTEXT_REFUSED")
-            psycopg_mod, ca_path = verified_driver(temp_root / SITE_NAME)
-            host, db_pw = db_creds
-            owned_durable = NeonDurableAuthority(
-                psycopg_mod, host=host, password=db_pw, ca_path=ca_path
-            )
-            durable = owned_durable
+        # Preflight Codex ChatGPT Plus login BEFORE touching Neon / consuming the permit.
+        if post_fn is None:
+            codex = codex_transport if codex_transport is not None else CodexQuotaTransport(target_env)
+            codex.preflight_chatgpt_login()
         else:
-            durable = durable_authority
+            codex = codex_transport
 
-        out_root = (
-            Path(receipt_dir)
-            if receipt_dir is not None
-            else Path(target_env.get("RUNNER_TEMP", tempfile.gettempdir()))
-        )
-        with tempfile.TemporaryDirectory(prefix="general26-p5-l4-") as tmpdir:
-            os.chmod(tmpdir, 0o700)
-            db_path = Path(tmpdir) / "p5_run_ledger.sqlite3"
-            authority = auth.RunAuthority(db_path, envelope=envelope)
-            try:
-                authority.initialize_once()
-                transport = (
-                    (
-                        lambda provider, body: direct_post(
-                            provider, keys[provider], body, now_fn=clock, cafile=ca_path
-                        )
+        out_root = Path(receipt_dir) if receipt_dir is not None else Path(target_env["RUNNER_TEMP"])
+        auth.req(out_root.is_dir() and not out_root.is_symlink(), "TEMP_DIR_INVALID")
+
+        def _execute_with(durable_obj, ca_path):
+            with tempfile.TemporaryDirectory(prefix="p5-supertest-l4-") as tmpdir:
+                db_path = Path(tmpdir) / "p5_run_ledger.sqlite3"
+                authority = auth.RunAuthority(db_path, envelope=envelope)
+                try:
+                    authority.initialize_once()
+
+                    def _dispatch(provider, body):
+                        if provider == "openai":
+                            return codex.call(body)
+                        if provider == "deepseek":
+                            return direct_post_deepseek(
+                                deepseek_key, body, now_fn=clock, cafile=ca_path
+                            )
+                        raise auth.Stop("TARIFF_UNKNOWN")
+
+                    transport = _dispatch if post_fn is None else post_fn
+                    return auth.execute_supertest(
+                        authority,
+                        durable_obj,
+                        transport,
+                        envelope=envelope,
+                        now_fn=clock,
+                        report_fn=report_fn,
                     )
-                    if post_fn is None
-                    else post_fn
+                finally:
+                    authority.close()
+
+        if durable_authority is not None:
+            receipt = _execute_with(durable_authority, None)
+        else:
+            with verified_windows_driver(target_env) as (psycopg_mod, ca_path):
+                owned_durable = NeonDurableAuthority(
+                    psycopg_mod, host=host, password=db_pass, ca_path=ca_path
                 )
-                receipt = auth.execute_supertest(
-                    authority,
-                    durable,
-                    transport,
-                    envelope=envelope,
-                    now_fn=clock,
-                    report_fn=report_fn,
-                )
-            finally:
-                authority.close()
+                receipt = _execute_with(owned_durable, ca_path)
 
         receipt_path = out_root / "p5_supertest_l4_receipt.json"
         receipt_path.write_bytes(auth.canonical_json(receipt) + b"\n")
@@ -495,15 +626,26 @@ def run(
             owned_durable.close()
         for secret_name in auth.SECRETS:
             target_env.pop(secret_name, None)
-        keys.clear()
+        for forbidden in FORBIDDEN_ENV_KEYS:
+            target_env.pop(forbidden, None)
+        host = ""
+        db_pass = ""
+        deepseek_key = ""
 
 
 def main():
     auth.req(
-        sys.platform == "linux"
+        sys.platform == "win32"
         and sys.flags.isolated
         and sys.flags.dont_write_bytecode
         and sys.flags.no_site,
+        "PLATFORM",
+    )
+    local = os.environ.get("LOCALAPPDATA", "")
+    auth.req(bool(local), "PLATFORM")
+    expected_py = Path(local) / "GENERAL" / "operador-venv" / "Scripts" / "python.exe"
+    auth.req(
+        Path(sys.executable) == expected_py and expected_py.resolve(strict=True) == expected_py,
         "PLATFORM",
     )
     run()

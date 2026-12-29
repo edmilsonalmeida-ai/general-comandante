@@ -9,7 +9,7 @@
 -- status implies the funds are free:
 --   RESERVED -> SETTLED_PENDING_AUDIT (runner records observed evidence only)
 --   RESERVED -> UNCERTAIN_FROZEN      (runner stop; full reservation kept)
---   SETTLED_PENDING_AUDIT | UNCERTAIN_FROZEN | RESERVED -> CLOSED_AFTER_AUDIT
+--   SETTLED_PENDING_AUDIT | UNCERTAIN_FROZEN -> CLOSED_AFTER_AUDIT
 --        (owner-only owner_close_after_audit, after independent audit; never a new dispatch)
 -- A crash at any point after admission leaves the row in place with reserved_micro = 50000 and
 -- blocks any new dispatch (admit_and_reserve refuses whenever a reservation row exists).
@@ -359,6 +359,7 @@ BEGIN
      OR pg_catalog.octet_length(p_evidence_canonical) < 2
      OR pg_catalog.octet_length(p_evidence_canonical) > 65536
      OR p_evidence_sha256 IS NULL OR p_evidence_sha256 !~ '^[a-f0-9]{64}$'
+     OR p_receipt_sha256 <> p_evidence_sha256
      OR pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_evidence_canonical, 'UTF8')), 'hex') <> p_evidence_sha256 THEN
     RAISE EXCEPTION 'P5_ONCE_PARAM_INVALID';
   END IF;
@@ -485,7 +486,7 @@ BEGIN
          audited_actual_micro = p_audited_actual_micro,
          closed_at = pg_catalog.clock_timestamp()
    WHERE singleton
-     AND status IN ('RESERVED', 'SETTLED_PENDING_AUDIT', 'UNCERTAIN_FROZEN')
+     AND status IN ('SETTLED_PENDING_AUDIT', 'UNCERTAIN_FROZEN')
    RETURNING * INTO res;
 
   IF NOT FOUND THEN
@@ -546,7 +547,8 @@ COMMIT;
 --
 -- 1. Compute permit_id, envelope_sha256, owner_gate_sha256, plan_sha256 locally
 --    using p5_authority.build_authorization_envelope(...) with the exact run_id,
---    main commit SHA, prior_exposure_micro, and SHA-256 of the two API keys.
+--    main commit SHA, prior_exposure_micro, and SHA-256 of GENERAL_LAB_P5_DEEPSEEK_API_KEY
+--    (GPT runs via ChatGPT Plus / Codex quota; no OpenAI API key is required).
 -- 2. Insert the single permit row (replace placeholders):
 --    INSERT INTO general_p5_once.permit (
 --      singleton, permit_id, envelope_sha256, owner_gate_sha256,

@@ -23,9 +23,12 @@ import math
 import re
 import sqlite3
 
-DOMAIN = "general26-p5-supertest-l4-v2"
+DOMAIN = "general26-p5-supertest-l4-v3"
 SCOPE = "LAB_ONLY"
 PROTOCOL_SCOPE = "P5_8_SCENARIOS_INDEPENDENT_ORACLE_PLUS_L4_5_TURN_DIALOGUE"
+GPT_ROUTE = "CODEX_CHATGPT_PLUS_QUOTA"
+GPT_BILLING_EVIDENCE = "QUOTA_SESSION_ONLY"
+FALLBACK_TO_OPENAI_API = False
 OPERATIONAL_GO = False
 GLOBAL_L4_DECLARED = False
 
@@ -52,24 +55,39 @@ EXPIRES_AT_UTC = datetime(2026, 12, 31, 4, 59, 0, tzinfo=timezone.utc)
 EXPIRES_AT_ISO = "2026-12-31T04:59:00Z"
 
 TARIFF_VERIFIED_DATE = "2026-12-29"
+CODEX_CALL_TIMEOUT_SECONDS = 85
+CODEX_MODEL_ALLOWLIST_RE = re.compile(
+    r"^(?:gpt-(?:5|6)(?:[.-][a-z0-9]+)*|codex(?:-[a-z0-9]+)+)\Z"
+)
+CODEX_ALLOWED_ITEM_TYPES = frozenset({"agent_message", "reasoning", "todo_list", "error"})
+UUID_RE = re.compile(r"^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\Z", re.I)
+CODEX_STDERR_MODEL_RE = re.compile(r"^model:\s*([A-Za-z0-9_.:-]+)\s*$", re.M)
+CODEX_REROUTE_RE = re.compile(r"model rerouted:\s*(\S+)\s*->\s*(\S+)", re.I)
+
 TARIFFS = {
     "openai": {
         "provider": "openai",
-        "model": "gpt-6-luna",
-        "service_tier": "default",
-        "base_url": "https://api.openai.com/v1",
-        "endpoint": "https://api.openai.com/v1/chat/completions",
-        "tariff_id": "openai-gpt-6-luna-std-20261229-0.10-0.50",
-        "source_url": "https://developers.openai.com/api/docs/models/gpt-6-luna",
+        "transport": "codex_chatgpt_plus_quota",
+        "billing_mode": "chatgpt_login",
+        "gpt_billing_evidence": GPT_BILLING_EVIDENCE,
+        "fallback_to_openai_api": False,
+        "model": "codex-chatgpt-plus-allowlisted",
+        "model_allowlist_regex": CODEX_MODEL_ALLOWLIST_RE.pattern,
+        "service_tier": "chatgpt_plus_quota",
+        "tariff_id": "openai-codex-chatgpt-plus-quota-20261229-0.00-0.00",
+        "source_url": "https://chatgpt.com/backend-api/",
         "verified_date": TARIFF_VERIFIED_DATE,
-        "input_usd_per_1m": "0.10",
-        "output_usd_per_1m": "0.50",
-        "input_num": 1,
-        "output_num": 5,
+        "input_usd_per_1m": "0.00",
+        "output_usd_per_1m": "0.00",
+        "cache_write_usd_per_1m": "0.00",
+        "input_num": 0,
+        "output_num": 0,
         "denom": 10,
     },
     "deepseek": {
         "provider": "deepseek",
+        "transport": "https_api",
+        "billing_mode": "api_credit",
         "model": "deepseek-flash",
         "service_tier": "peak",
         "base_url": "https://api.deepseek.com",
@@ -79,13 +97,14 @@ TARIFFS = {
         "verified_date": TARIFF_VERIFIED_DATE,
         "input_usd_per_1m": "0.30",
         "output_usd_per_1m": "1.20",
+        "cache_write_usd_per_1m": "0.00",
         "input_num": 3,
         "output_num": 12,
         "denom": 10,
     },
 }
 
-PROVIDER_SECRETS = ("GENERAL_LAB_P5_OPENAI_API_KEY", "GENERAL_LAB_P5_DEEPSEEK_API_KEY")
+PROVIDER_SECRETS = ("GENERAL_LAB_P5_DEEPSEEK_API_KEY",)
 DB_SECRETS = ("GENERAL_LAB_PGHOST", "GENERAL_LAB_P5_ONCE_PASSWORD")
 SECRETS = PROVIDER_SECRETS + DB_SECRETS
 DB_ROLE = "general_lab_p5_once"
@@ -145,7 +164,7 @@ TOTAL_CALLS = len(STEPS)  # 16 scenario calls + 5 dialogue turns = 21
 MAX_REQUEST_BODY_BYTES = 4_096
 INPUT_FRAMING_MARGIN_TOKENS = 1_024
 INPUT_TOKEN_CEILING = 2 * MAX_REQUEST_BODY_BYTES + INPUT_FRAMING_MARGIN_TOKENS  # 9,216
-OUTPUT_MAX_TOKENS = 600
+OUTPUT_MAX_TOKENS = 500
 MAX_RESPONSE_BYTES = 262_144
 HEX64 = re.compile(r"[a-f0-9]{64}\Z")
 HEX40 = re.compile(r"[a-f0-9]{40}\Z")
@@ -593,12 +612,14 @@ def build_scenario_body(case_id, provider):
     ]
     if provider == "openai":
         body_obj = {
-            "model": t["model"],
-            "service_tier": "default",
-            "reasoning_effort": "none",
-            "max_completion_tokens": OUTPUT_MAX_TOKENS,
-            "response_format": {"type": "json_object"},
-            "messages": messages,
+            "transport": "codex_chatgpt_plus_quota",
+            "billing_mode": "chatgpt_login",
+            "gpt_billing_evidence": GPT_BILLING_EVIDENCE,
+            "fallback_to_openai_api": False,
+            "reasoning_effort": "low",
+            "output_max_tokens": OUTPUT_MAX_TOKENS,
+            "system_prompt": SYSTEM_PROMPT,
+            "user_content": user_text,
         }
     else:
         body_obj = {
@@ -638,10 +659,15 @@ def build_dialogue_body(turn_index, prior_output, prior_output_sha256):
         req(prior_output is None and prior_output_sha256 is None, "DIALOGUE_CHAIN_INVALID")
     else:
         req(type(prior_output) is dict, "DIALOGUE_CHAIN_INVALID")
+        prior_canonical = canonical_json(prior_output)
         req(
             type(prior_output_sha256) is str
-            and prior_output_sha256 == sha256_bytes(canonical_json(prior_output)),
+            and prior_output_sha256 == sha256_bytes(prior_canonical),
             "DIALOGUE_CHAIN_INVALID",
+        )
+        req(
+            SECRET_LEAK_RE.search(prior_canonical.decode("ascii")) is None,
+            "DIALOGUE_PROJECTION_SANITIZATION_REFUSED",
         )
     user_obj = {
         "case": DIALOGUE_CASE,
@@ -659,12 +685,14 @@ def build_dialogue_body(turn_index, prior_output, prior_output_sha256):
     t = TARIFFS[provider]
     if provider == "openai":
         body_obj = {
-            "model": t["model"],
-            "service_tier": "default",
-            "reasoning_effort": "none",
-            "max_completion_tokens": OUTPUT_MAX_TOKENS,
-            "response_format": {"type": "json_object"},
-            "messages": messages,
+            "transport": "codex_chatgpt_plus_quota",
+            "billing_mode": "chatgpt_login",
+            "gpt_billing_evidence": GPT_BILLING_EVIDENCE,
+            "fallback_to_openai_api": False,
+            "reasoning_effort": "low",
+            "output_max_tokens": OUTPUT_MAX_TOKENS,
+            "system_prompt": DIALOGUE_SYSTEM_PROMPT,
+            "user_content": canonical_json(user_obj).decode("ascii"),
         }
     else:
         body_obj = {
@@ -776,6 +804,10 @@ def compute_plan_sha256():
             {
                 "domain": DOMAIN,
                 "protocol_scope": PROTOCOL_SCOPE,
+                "gpt_route": GPT_ROUTE,
+                "gpt_billing_evidence": GPT_BILLING_EVIDENCE,
+                "fallback_to_openai_api": FALLBACK_TO_OPENAI_API,
+                "codex_model_allowlist_regex": CODEX_MODEL_ALLOWLIST_RE.pattern,
                 "worst_case_total_micro_usd": WORST_CASE_TOTAL_MICRO,
                 "steps": plan_items,
                 "input_token_ceiling": INPUT_TOKEN_CEILING,
@@ -829,7 +861,6 @@ def build_authorization_envelope(
     run_id,
     source_sha,
     owner_gate_sha256,
-    openai_key_sha256,
     deepseek_key_sha256,
     prior_exposure_micro=0,
 ):
@@ -847,23 +878,22 @@ def build_authorization_envelope(
         "OWNER_GATE_MISMATCH",
     )
     req(
-        type(openai_key_sha256) is str
-        and HEX64.fullmatch(openai_key_sha256) is not None
-        and type(deepseek_key_sha256) is str
-        and HEX64.fullmatch(deepseek_key_sha256) is not None
-        and openai_key_sha256 != deepseek_key_sha256,
+        type(deepseek_key_sha256) is str
+        and HEX64.fullmatch(deepseek_key_sha256) is not None,
         "KEY_BINDING_INVALID",
     )
     envelope = {
         "domain": DOMAIN,
         "scope": SCOPE,
         "protocol_scope": PROTOCOL_SCOPE,
+        "gpt_route": GPT_ROUTE,
+        "gpt_billing_evidence": GPT_BILLING_EVIDENCE,
+        "fallback_to_openai_api": FALLBACK_TO_OPENAI_API,
         "operational_go": OPERATIONAL_GO,
         "run_id": run_id,
         "source_sha": source_sha,
         "owner_gate_sha256": owner_gate_sha256,
         "plan_sha256": plan_sha256,
-        "openai_key_sha256": openai_key_sha256,
         "deepseek_key_sha256": deepseek_key_sha256,
         "legacy_hold_micro": LEGACY_HOLD_MICRO,
         "prior_exposure_micro": prior_exposure_micro,
@@ -892,8 +922,126 @@ def build_authorization_envelope(
     }
 
 
+def inspect_codex_response(raw):
+    """Fail-closed parser for one Codex CLI (ChatGPT Plus quota) JSONL call.
+
+    Requires: exit 0, valid UUID thread_id, no fatal error/turn.failed, no external tool
+    item types, explicit reported model in CODEX_MODEL_ALLOWLIST_RE, explicit integer
+    input/output token usage, and a valid agent_message JSON payload. Any omission stops
+    and freezes the durable reservation with zero fallback.
+    """
+    req(type(raw) is bytes and 0 < len(raw) <= MAX_RESPONSE_BYTES, "RESPONSE_INVALID")
+    env_doc = strict_json(raw)
+    req(type(env_doc) is dict, "RESPONSE_INVALID")
+    rc = env_doc.get("returncode")
+    stdout = env_doc.get("stdout")
+    stderr = env_doc.get("stderr", "")
+    cli_ver = env_doc.get("codex_cli_version")
+    req(type(rc) is int and rc == 0, "CODEX_EXIT_NONZERO")
+    req(type(stdout) is str and type(stderr) is str, "RESPONSE_INVALID")
+
+    events = []
+    for line in stdout.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            ev = strict_json(line)
+        except Stop:
+            continue
+        if type(ev) is dict:
+            events.append(ev)
+    req(len(events) > 0, "CODEX_JSONL_EMPTY")
+
+    session_id = None
+    last_agent_text = None
+    last_turn = None
+    reported_model = None
+    seen_item_types = set()
+
+    for ev in events:
+        etype = ev.get("type")
+        if etype in ("error", "turn.failed"):
+            raise Stop("CODEX_TURN_FAILED")
+        if etype == "thread.started" and session_id is None:
+            tid = ev.get("thread_id")
+            if type(tid) is str:
+                session_id = tid
+        if etype == "turn.completed":
+            last_turn = ev
+        for candidate in (
+            ev.get("model"),
+            ev.get("item", {}).get("model") if type(ev.get("item")) is dict else None,
+            ev.get("turn", {}).get("model") if type(ev.get("turn")) is dict else None,
+            ev.get("session", {}).get("model") if type(ev.get("session")) is dict else None,
+            ev.get("usage", {}).get("model") if type(ev.get("usage")) is dict else None,
+        ):
+            if type(candidate) is str and candidate.strip():
+                reported_model = candidate.strip()
+
+        item = ev.get("item")
+        if type(item) is dict and type(item.get("type")) is str:
+            itype = item["type"]
+            seen_item_types.add(itype)
+            if itype not in CODEX_ALLOWED_ITEM_TYPES:
+                raise Stop("CODEX_TOOL_USE_DETECTED")
+            if itype == "error" and type(item.get("message")) is str:
+                m_rr = CODEX_REROUTE_RE.search(item["message"])
+                if m_rr is not None:
+                    rerouted_to = m_rr.group(2).strip()
+                    if CODEX_MODEL_ALLOWLIST_RE.fullmatch(rerouted_to) is None:
+                        raise Stop("CODEX_MODEL_REROUTED")
+                    reported_model = rerouted_to
+            if etype == "item.completed" and itype == "agent_message":
+                txt = item.get("text")
+                if type(txt) is str:
+                    last_agent_text = txt
+
+    if reported_model is None:
+        m_err = CODEX_STDERR_MODEL_RE.search(stderr)
+        if m_err is not None:
+            reported_model = m_err.group(1).strip()
+
+    req(type(session_id) is str and UUID_RE.fullmatch(session_id) is not None, "CODEX_SESSION_MISSING")
+    req(type(last_turn) is dict and type(last_turn.get("usage")) is dict, "CODEX_USAGE_UNREPORTED")
+    usage = last_turn["usage"]
+    inp = usage.get("input_tokens")
+    out = usage.get("output_tokens")
+    req(
+        type(inp) is int and 1 <= inp <= 1_000_000 and type(out) is int and 1 <= out <= 128_000,
+        "CODEX_USAGE_UNREPORTED",
+    )
+    req(type(reported_model) is str and 0 < len(reported_model) <= 80, "CODEX_MODEL_UNREPORTED")
+    req(CODEX_MODEL_ALLOWLIST_RE.fullmatch(reported_model) is not None, "MODEL_MISMATCH")
+    req(
+        type(last_agent_text) is str and 0 < len(last_agent_text.encode("utf-8")) <= 1200,
+        "ANSWER_INVALID",
+    )
+    doc = {
+        "id": session_id,
+        "model": reported_model,
+        "service_tier": "chatgpt_plus_quota",
+        "billing_mode": "chatgpt_login",
+        "gpt_billing_evidence": GPT_BILLING_EVIDENCE,
+        "codex_cli_version": cli_ver if type(cli_ver) is str else None,
+        "codex_item_types": sorted(seen_item_types),
+        "usage": {"prompt_tokens": inp, "completion_tokens": out},
+        "choices": [
+            {
+                "finish_reason": "stop",
+                "message": {"role": "assistant", "content": last_agent_text},
+            }
+        ],
+    }
+    cost = charge_micro_usd("openai", inp, out)
+    req(cost == 0, "USAGE_ABOVE_BOUND")
+    return doc, inp, out, cost
+
+
 def inspect_provider_response(provider, raw):
     req(provider in TARIFFS, "TARIFF_UNKNOWN")
+    if provider == "openai":
+        return inspect_codex_response(raw)
     req(type(raw) is bytes and 0 < len(raw) <= MAX_RESPONSE_BYTES, "RESPONSE_INVALID")
     doc = strict_json(raw)
     req(type(doc) is dict, "RECEIPT_INVALID")
@@ -1325,7 +1473,7 @@ class RunAuthority:
         pending = 0
         for idx, (step_idx, reserved, actual) in enumerate(rows):
             req(step_idx == idx, "LEDGER_MISMATCH")
-            req(type(reserved) is int and reserved > 0, "LEDGER_MISMATCH")
+            req(type(reserved) is int and reserved >= 0, "LEDGER_MISMATCH")
             if actual is None:
                 pending += 1
             else:
@@ -1496,11 +1644,16 @@ def execute_supertest(authority, durable_authority, post_fn, *, envelope, now_fn
                 "answer_status": answer_status,
                 "oracle_match": oracle_match,
             }
+            output_sha256 = (
+                sha256_bytes(canonical_json(projection)) if projection is not None else None
+            )
             call_rec = {
                 "step_index": idx,
                 "step_name": step_name,
                 "case_id": case_id,
                 "provider": provider,
+                "billing_mode": TARIFFS[provider]["billing_mode"],
+                "gpt_billing_evidence": GPT_BILLING_EVIDENCE if provider == "openai" else None,
                 "model": TARIFFS[provider]["model"],
                 "model_returned": doc.get("model"),
                 "service_tier_returned": doc.get("service_tier"),
@@ -1511,18 +1664,21 @@ def execute_supertest(authority, durable_authority, post_fn, *, envelope, now_fn
                 "actual_micro_usd": actual,
                 "request_sha256": req_sha,
                 "response_sha256": resp_sha,
+                "output_sha256": output_sha256,
                 "provider_id_sha256": sha256_bytes(doc["id"].encode("ascii")),
                 "answer_status": answer_status,
                 "oracle_match": oracle_match,
-                "objective_projection": projection,
             }
-            # Durable sanitized evidence (private provider id kept only in Neon) BEFORE next POST.
-            _record_evidence(
-                durable_authority,
-                envelope,
-                idx,
-                dict(call_rec, provider_response_id=doc["id"]),
+            # Durable sanitized evidence (private id + projection kept only in Neon) BEFORE next call.
+            durable_call_ev = dict(
+                call_rec,
+                provider_response_id=doc["id"],
+                codex_session_id=doc["id"] if provider == "openai" else None,
+                codex_cli_version=doc.get("codex_cli_version") if provider == "openai" else None,
+                codex_item_types=doc.get("codex_item_types") if provider == "openai" else None,
+                objective_projection=projection,
             )
+            _record_evidence(durable_authority, envelope, idx, durable_call_ev)
             call_receipts.append(call_rec)
             report_fn("P5_L4_CALL_SETTLED", call_rec)
 
@@ -1539,6 +1695,7 @@ def execute_supertest(authority, durable_authority, post_fn, *, envelope, now_fn
             link_ok = check_dialogue_link(t, projected, prior_output, prior_sha)
             req(link_ok, "DIALOGUE_CHAIN_BROKEN")
             turn_sha = sha256_bytes(canonical_json(projected))
+            ch = projected["challenge"]
             rec = {
                 "step_index": idx,
                 "step_name": step_name,
@@ -1546,6 +1703,8 @@ def execute_supertest(authority, durable_authority, post_fn, *, envelope, now_fn
                 "turn_id": DIALOGUE_TURN_IDS[t],
                 "stage": stage,
                 "provider": provider,
+                "billing_mode": TARIFFS[provider]["billing_mode"],
+                "gpt_billing_evidence": GPT_BILLING_EVIDENCE if provider == "openai" else None,
                 "model": TARIFFS[provider]["model"],
                 "model_returned": doc.get("model"),
                 "service_tier_returned": doc.get("service_tier"),
@@ -1561,15 +1720,23 @@ def execute_supertest(authority, durable_authority, post_fn, *, envelope, now_fn
                 "prior_output_sha256": projected["prior_output_sha256"],
                 "output_sha256": turn_sha,
                 "references_previous_turn": bool(link_ok),
-                "challenge_present": projected["challenge"] is not None,
-                "objective_projection": projected,
+                "challenge_present": ch is not None,
+                "challenge_kind": ch["kind"] if ch is not None else None,
+                "challenge_question_sha256": (
+                    sha256_bytes(ch["question"].encode("utf-8")) if ch is not None else None
+                ),
+                "note_sha256": sha256_bytes(projected["note"].encode("utf-8")),
+                "decisoes": dict(projected["decisoes"]),
             }
-            _record_evidence(
-                durable_authority,
-                envelope,
-                idx,
-                dict(rec, provider_response_id=doc["id"]),
+            durable_turn_ev = dict(
+                rec,
+                provider_response_id=doc["id"],
+                codex_session_id=doc["id"] if provider == "openai" else None,
+                codex_cli_version=doc.get("codex_cli_version") if provider == "openai" else None,
+                codex_item_types=doc.get("codex_item_types") if provider == "openai" else None,
+                objective_projection=projected,
             )
+            _record_evidence(durable_authority, envelope, idx, durable_turn_ev)
             dialogue_records.append(rec)
             dialogue_turns.append(projected)
             report_fn("P5_L4_DIALOGUE_TURN_SETTLED", rec)
@@ -1602,9 +1769,13 @@ def execute_supertest(authority, durable_authority, post_fn, *, envelope, now_fn
         "protocol_scope": PROTOCOL_SCOPE,
         "operational_go": OPERATIONAL_GO,
         "global_l4_declared": GLOBAL_L4_DECLARED,
+        "gpt_route": GPT_ROUTE,
+        "gpt_billing_evidence": GPT_BILLING_EVIDENCE,
+        "fallback_to_openai_api": FALLBACK_TO_OPENAI_API,
         "inventory_unresolved": True,
         "legacy_hold_untouched": True,
-        "legacy_routes_closed": True,
+        "known_legacy_routes_isolated": True,
+        "legacy_universe_closed_claimed": False,
         "permit_id": envelope["permit_id"],
         "envelope_sha256": envelope["envelope_sha256"],
         "run_id": authority.run_id,
@@ -1625,6 +1796,9 @@ def execute_supertest(authority, durable_authority, post_fn, *, envelope, now_fn
             "run_cap_micro_usd": RUN_CAP_MICRO,
             "input_token_ceiling": INPUT_TOKEN_CEILING,
             "output_max_tokens": OUTPUT_MAX_TOKENS,
+            "gpt_api_cost_micro_usd": 0,
+            "gpt_cache_write_api_cost_micro_usd": 0,
+            "gpt_billing_evidence": GPT_BILLING_EVIDENCE,
             "scenario_worst_case_micro_usd": SCENARIO_WORST_CASE_MICRO,
             "dialogue_worst_case_micro_usd": DIALOGUE_WORST_CASE_MICRO,
             "worst_case_plan_micro_usd": WORST_CASE_TOTAL_MICRO,

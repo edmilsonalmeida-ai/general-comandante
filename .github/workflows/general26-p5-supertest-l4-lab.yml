@@ -1,104 +1,102 @@
-name: GENERAL P5 SUPERTEST L4 (GPT x DeepSeek) LAB
+name: GENERAL P5 SUPERTEST L4 (Codex Plus Quota x DeepSeek API) LAB
+
 on:
   workflow_dispatch:
     inputs:
       owner_gate_sha256:
-        description: "Deterministic SHA-256 gate bound to main SHA, 21-call plan, hold, exposure, cap and expiry"
+        description: "Deterministic SHA-256 gate bound to commit, plan, hold (210000), cap (50000) and expiry"
         required: true
         type: string
-      prior_prospective_exposure_micro:
-        description: "Prior prospective exposure in integer micro-USD (default 0; hold 210000 is accounted separately)"
+      prior_exposure_micro:
+        description: "Prior prospective exposure in micro-USD (integer >= 0, default 0)"
         required: false
         default: "0"
         type: string
-permissions:
-  contents: read
+
+permissions: {}
+
 concurrency:
   group: general26-p5-supertest-l4-lab
   cancel-in-progress: false
+
 jobs:
-  p5_supertest_l4:
+  supertest_l4_lab:
     if: >-
-      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      github.event_name == 'workflow_dispatch'
+      && github.ref == 'refs/heads/main'
       && github.repository == 'edmilsonalmeida-ai/general-comandante'
-      && github.repository_id == '1389293938' && github.actor_id == '334182461'
-      && github.actor == github.repository_owner && github.triggering_actor == github.actor
+      && github.repository_id == '1389293938'
+      && github.actor_id == '334182461'
+      && github.actor == github.repository_owner
+      && github.triggering_actor == github.actor
       && github.run_attempt == '1'
     environment: lab
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Checkout pinned main commit (no credentials persisted)
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: '3.11'
-      - name: Prepare pinned public psycopg and certifi before credential injection
-        run: |
-          set -eu
-          test "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA"
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          test "$RUNNER_OS" = Linux
-          test "$RUNNER_ARCH" = X64
-          test "${RUNNER_DEBUG:-0}" != 1
-          umask 077
-          req="experimentos/winbridge01/p2_direct_auth_candidate/requirements.txt"
-          printf '%s  %s\n' 'a5a003fa351e0c782fb7c5d37afe47875449851de573a5e1eaf5941628457d25' "$req" | sha256sum --check --status
-          mkdir -m 700 "$RUNNER_TEMP/general26-p5-l4-site"
-          python -m pip --isolated --disable-pip-version-check install --no-index --no-deps --require-hashes --only-binary=:all: --target "$RUNNER_TEMP/general26-p5-l4-site" -r "$req"
-      - name: Single ratified P5 SUPERTEST L4 run (durable-once 50,000 uUSD reserve + 8 scenarios x 2 providers + 5-turn L4 dialogue)
-        shell: python -I -B -S {0}
+          fetch-depth: 1
+      - name: Run single P5 SUPERTEST L4 (8 scenarios + 5-turn dialogue, Codex Plus quota + DeepSeek API)
+        shell: python.exe -I -B -S {0}
         env:
+          P5_SUPERTEST_SCOPE: LAB_ONLY
+          P5_OWNER_GATE_SHA256: ${{ inputs.owner_gate_sha256 }}
+          P5_PRIOR_EXPOSURE_MICRO: ${{ inputs.prior_exposure_micro }}
           GENERAL_LAB_PGHOST: ${{ secrets.GENERAL_LAB_PGHOST }}
           GENERAL_LAB_P5_ONCE_PASSWORD: ${{ secrets.GENERAL_LAB_P5_ONCE_PASSWORD }}
-          GENERAL_LAB_P5_OPENAI_API_KEY: ${{ secrets.GENERAL_LAB_P5_OPENAI_API_KEY }}
           GENERAL_LAB_P5_DEEPSEEK_API_KEY: ${{ secrets.GENERAL_LAB_P5_DEEPSEEK_API_KEY }}
-          P5_OWNER_GATE_SHA256: ${{ inputs.owner_gate_sha256 }}
-          P5_PRIOR_EXPOSURE_MICRO: ${{ inputs.prior_prospective_exposure_micro }}
         run: |
-          import hashlib,os,pathlib,re,sys,types
-          PINS=(
-              ("p5_authority","experimentos/general26/p5_supertest_l4_candidate/p5_authority.py","93fa52072a8f77fb3b989edc1579d243cb9abdfd5ea0ed960edc116f9702f826"),
-              ("p5_runner","experimentos/general26/p5_supertest_l4_candidate/p5_runner.py","66bb20eac02c4606a7fd1d9dc7adb86f73c3a903a228fa9faeba789912120d88"),
-          )
+          import hashlib, os, pathlib, re, subprocess, sys
+          PINS = {
+              "experimentos/general26/p5_supertest_l4_candidate/p5_authority.py": "3280b633ed71bd2efa6625b4ec59469a90575beb6cbdac2097fdb04d616c8200",
+              "experimentos/general26/p5_supertest_l4_candidate/p5_runner.py": "f02252ec85e1758cae9736d41a410770320cb1c3b36c8772214b06e80ee58f46",
+          }
+          env = None
           try:
-              root=pathlib.Path(os.environ["GITHUB_WORKSPACE"])
-              if not root.is_absolute() or root.resolve(strict=True)!=root:
-                  raise RuntimeError("LAUNCH_REFUSED")
-              for mod_name,rel,expected_sha in PINS:
-                  if mod_name in sys.modules:
+              if os.getenv("RUNNER_NAME") != "GENERAL-LAB-WINDOWS" or os.getenv("RUNNER_OS") != "Windows" or os.getenv("RUNNER_ARCH") != "X64" or os.getenv("RUNNER_ENVIRONMENT") != "self-hosted" or os.getenv("RUNNER_DEBUG") == "1":
+                  raise RuntimeError("CONTEXT_REFUSED")
+              for forbidden in ("GENERAL_LAB_P5_OPENAI_API_KEY", "OPENAI_API_KEY"):
+                  if os.environ.get(forbidden):
+                      raise RuntimeError("OPENAI_API_KEY_FORBIDDEN")
+              root = pathlib.Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
+              for rel, expected_sha in PINS.items():
+                  source = root / rel
+                  if source.resolve(strict=True) != source or not source.is_file() or source.is_symlink():
                       raise RuntimeError("LAUNCH_REFUSED")
-                  source=root/rel
-                  if source.resolve(strict=True)!=source or not source.is_file() or source.is_symlink():
-                      raise RuntimeError("LAUNCH_REFUSED")
-                  raw=source.read_bytes()
-                  if not (0<len(raw)<=131072) or hashlib.sha256(raw).hexdigest()!=expected_sha:
+                  raw = source.read_bytes()
+                  if not (0 < len(raw) <= 131072) or hashlib.sha256(raw).hexdigest() != expected_sha:
                       raise RuntimeError("PIN_MISMATCH")
-                  mod=types.ModuleType(mod_name)
-                  mod.__file__=str(source)
-                  sys.modules[mod_name]=mod
-                  exec(compile(raw,str(source),"exec"),mod.__dict__)
-              sys.modules["p5_runner"].main()
-          except Exception as exc:
-              auth=sys.modules.get("p5_authority")
-              stop_cls=getattr(auth,"Stop",None)
-              code=(
-                  exc.args[0]
-                  if stop_cls is not None and isinstance(exc,stop_cls) and len(exc.args)==1
-                  and type(exc.args[0]) is str and re.fullmatch(r"[A-Z0-9_]{3,60}",exc.args[0])
-                  else "LAUNCH_STOP"
+              local = pathlib.Path(os.environ["LOCALAPPDATA"]) / "GENERAL"
+              py = local / "operador-venv" / "Scripts" / "python.exe"
+              if not py.is_file() or py.resolve(strict=True) != py:
+                  raise RuntimeError("LAUNCH_REFUSED")
+              env = dict(os.environ)
+              for key in ("GENERAL_LAB_PGHOST", "GENERAL_LAB_P5_ONCE_PASSWORD", "GENERAL_LAB_P5_DEEPSEEK_API_KEY"):
+                  os.environ.pop(key, None)
+              runner = root / "experimentos/general26/p5_supertest_l4_candidate/p5_runner.py"
+              proc = subprocess.run(
+                  [str(py), "-I", "-B", "-S", str(runner)],
+                  cwd=os.environ["RUNNER_TEMP"],
+                  env=env,
+                  stdin=subprocess.DEVNULL,
+                  check=False,
               )
-              print("P5_L4_STOP "+code,flush=True)
+              if proc.returncode != 0:
+                  raise SystemExit(proc.returncode)
+          except SystemExit:
+              raise
+          except Exception as exc:
+              code = exc.args[0] if len(exc.args) == 1 and type(exc.args[0]) is str and re.fullmatch(r"[A-Z0-9_]{3,60}", exc.args[0]) else "LAUNCH_STOP"
+              print("P5_L4_STOP " + code, flush=True)
               raise SystemExit(2) from None
           finally:
-              for key in (
-                  "GENERAL_LAB_PGHOST",
-                  "GENERAL_LAB_P5_ONCE_PASSWORD",
-                  "GENERAL_LAB_P5_OPENAI_API_KEY",
-                  "GENERAL_LAB_P5_DEEPSEEK_API_KEY",
-              ):
-                  os.environ.pop(key,None)
+              for key in ("GENERAL_LAB_PGHOST", "GENERAL_LAB_P5_ONCE_PASSWORD", "GENERAL_LAB_P5_DEEPSEEK_API_KEY"):
+                  os.environ.pop(key, None)
+                  if env is not None:
+                      env.pop(key, None)
       - name: Upload closed-vocabulary P5 SUPERTEST L4 receipt for independent audit
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

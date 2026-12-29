@@ -199,6 +199,7 @@ class FakeDurableP5Authority:
             or not (0 <= actual_micro <= r["reserved_micro"])
             or provider_calls != 21
             or len(self.call_evidence) != 21
+            or receipt_sha256 != evidence_sha256
             or hashlib.sha256(evidence_canonical.encode("ascii")).hexdigest() != evidence_sha256
         ):
             raise auth.Stop("P5_ONCE_SETTLE_DENIED")
@@ -251,7 +252,6 @@ def make_env(*, run_id="52599900001", prior_exposure="0", gate=None):
             "GITHUB_WORKFLOW_SHA": SOURCE_SHA,
             "P5_OWNER_GATE_SHA256": gate,
             "P5_PRIOR_EXPOSURE_MICRO": prior_exposure,
-            "GENERAL_LAB_P5_OPENAI_API_KEY": OPENAI_KEY,
             "GENERAL_LAB_P5_DEEPSEEK_API_KEY": DEEPSEEK_KEY,
         }
     )
@@ -265,9 +265,57 @@ def make_envelope(*, run_id="52599900001", prior_exposure=0):
         run_id=run_id,
         source_sha=SOURCE_SHA,
         owner_gate_sha256=gate,
-        openai_key_sha256=auth.sha256_bytes(OPENAI_KEY.encode("ascii")),
         deepseek_key_sha256=auth.sha256_bytes(DEEPSEEK_KEY.encode("ascii")),
         prior_exposure_micro=prior_exposure,
+    )
+
+
+def make_codex_envelope(
+    content_obj,
+    *,
+    seq=1,
+    model="gpt-5.4",
+    inp=500,
+    out=200,
+    returncode=0,
+    include_model=True,
+    include_usage=True,
+    extra_events=None,
+    stderr="",
+):
+    h = hashlib.sha256(
+        (json.dumps(content_obj, sort_keys=True, ensure_ascii=True) + f":{seq}").encode("ascii")
+    ).hexdigest()
+    sid = f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}"
+    ev_start = {"type": "thread.started", "thread_id": sid}
+    if include_model and model is not None:
+        ev_start["model"] = model
+    events = [
+        ev_start,
+        {
+            "type": "item.completed",
+            "item": {
+                "type": "agent_message",
+                "text": json.dumps(content_obj, ensure_ascii=True, separators=(",", ":")),
+            },
+        },
+    ]
+    if extra_events:
+        events.extend(extra_events)
+    if include_usage:
+        events.append(
+            {"type": "turn.completed", "usage": {"input_tokens": inp, "output_tokens": out}}
+        )
+    else:
+        events.append({"type": "turn.completed"})
+    stdout = "\n".join(json.dumps(e, ensure_ascii=True, separators=(",", ":")) for e in events)
+    return auth.canonical_json(
+        {
+            "returncode": returncode,
+            "stdout": stdout,
+            "stderr": stderr,
+            "codex_cli_version": "0.104.0",
+        }
     )
 
 
@@ -282,6 +330,8 @@ def make_provider_response(provider, case_id, *, answer_override=None, seq=1):
         "argumento": "Resolucao sintetica deterministica baseada apenas nas fixtures F1 e F2.",
         "pergunta": "Qual invariante adicional deve ser auditada no caso?",
     }
+    if provider == "openai":
+        return make_codex_envelope(content_obj, seq=seq)
     resp = {
         "id": f"resp-{provider}-{case_id}-{seq}",
         "model": auth.TARIFFS[provider]["model"],
@@ -320,6 +370,8 @@ def make_dialogue_response(provider, user, *, seq=1, mutate=None):
     }
     if mutate is not None:
         mutate(content_obj)
+    if provider == "openai":
+        return make_codex_envelope(content_obj, seq=100 + seq)
     resp = {
         "id": f"resp-{provider}-{user['turn_id']}-{seq}",
         "model": auth.TARIFFS[provider]["model"],
@@ -334,15 +386,19 @@ def make_dialogue_response(provider, user, *, seq=1, mutate=None):
         ],
         "usage": {"prompt_tokens": 500, "completion_tokens": 200, "total_tokens": 700},
     }
-    if provider == "openai":
-        resp["service_tier"] = "default"
     return json.dumps(resp, ensure_ascii=True, separators=(",", ":")).encode("utf-8")
+
+
+def _extract_user_from_body(provider, body):
+    doc = json.loads(body.decode("ascii"))
+    if provider == "openai":
+        return json.loads(doc["user_content"])
+    return json.loads(doc["messages"][1]["content"])
 
 
 def make_any_response(provider, body, *, seq=1, scenario_override=None, dialogue_mutate=None):
     """Answer either a scenario request or a dialogue turn request."""
-    doc = json.loads(body.decode("ascii"))
-    user = json.loads(doc["messages"][1]["content"])
+    user = _extract_user_from_body(provider, body)
     if "turn_id" in user:
         return make_dialogue_response(provider, user, seq=seq, mutate=dialogue_mutate), ("dialogue", user["turn_id"])
     override = scenario_override(provider, user["case_id"]) if scenario_override else None
@@ -359,11 +415,12 @@ class TestP5SupertestL4(unittest.TestCase):
         self.assertEqual(len(auth.SCENARIO_STEPS), 16)
         self.assertEqual(len(auth.DIALOGUE_STEPS), 5)
         self.assertEqual(auth.INPUT_TOKEN_CEILING, 9_216)
-        self.assertEqual(auth.reserve_micro_usd("openai"), 1_222)
-        self.assertEqual(auth.reserve_micro_usd("deepseek"), 3_485)
-        self.assertEqual(auth.SCENARIO_WORST_CASE_MICRO, 37_656)
-        self.assertEqual(auth.DIALOGUE_WORST_CASE_MICRO, 10_636)
-        self.assertEqual(auth.WORST_CASE_TOTAL_MICRO, 48_292)
+        self.assertEqual(auth.OUTPUT_MAX_TOKENS, 500)
+        self.assertEqual(auth.reserve_micro_usd("openai"), 0)
+        self.assertEqual(auth.reserve_micro_usd("deepseek"), 3_365)
+        self.assertEqual(auth.SCENARIO_WORST_CASE_MICRO, 26_920)
+        self.assertEqual(auth.DIALOGUE_WORST_CASE_MICRO, 6_730)
+        self.assertEqual(auth.WORST_CASE_TOTAL_MICRO, 33_650)
         self.assertEqual(auth.TOTAL_CALLS, 21)
         self.assertLessEqual(auth.WORST_CASE_TOTAL_MICRO, auth.RUN_CAP_MICRO)
         self.assertEqual(auth.LEGACY_HOLD_MICRO, 210_000)
@@ -376,12 +433,15 @@ class TestP5SupertestL4(unittest.TestCase):
             self.assertNotIn("tools", doc)
             self.assertNotIn("tool_choice", doc)
             if provider == "openai":
-                self.assertEqual(doc["service_tier"], "default")
-                self.assertEqual(doc["max_completion_tokens"], 600)
-                self.assertEqual(doc["reasoning_effort"], "none")
+                self.assertEqual(doc["transport"], "codex_chatgpt_plus_quota")
+                self.assertEqual(doc["billing_mode"], "chatgpt_login")
+                self.assertEqual(doc["gpt_billing_evidence"], "QUOTA_SESSION_ONLY")
+                self.assertIs(doc["fallback_to_openai_api"], False)
+                self.assertEqual(doc["output_max_tokens"], 500)
+                self.assertEqual(doc["reasoning_effort"], "low")
             else:
                 self.assertEqual(doc["thinking"], {"type": "disabled"})
-                self.assertEqual(doc["max_tokens"], 600)
+                self.assertEqual(doc["max_tokens"], 500)
 
     def test_independent_oracle_all_8_scenarios(self):
         for case_id in auth.CASES:
@@ -448,7 +508,7 @@ class TestP5SupertestL4(unittest.TestCase):
 
         def interrupting_post(provider, body):
             doc = json.loads(body.decode("ascii"))
-            case_id = json.loads(doc["messages"][1]["content"])["case_id"]
+            case_id = _extract_user_from_body(provider, body)["case_id"]
             provider_calls.append((provider, case_id))
             if len(provider_calls) == 3:
                 raise auth.Stop("TRANSPORT_ERROR")
@@ -501,7 +561,7 @@ class TestP5SupertestL4(unittest.TestCase):
             if len(provider_calls) == 2:
                 raise auth.Stop("TRANSPORT_ERROR")
             doc = json.loads(body.decode("ascii"))
-            case_id = json.loads(doc["messages"][1]["content"])["case_id"]
+            case_id = _extract_user_from_body(provider, body)["case_id"]
             return make_provider_response(provider, case_id, seq=len(provider_calls))
 
         import tempfile
@@ -592,25 +652,23 @@ class TestP5SupertestL4(unittest.TestCase):
         with self.assertRaises(auth.Stop) as ctx:
             auth.check_expiry(EXPIRED_NOW)
         self.assertEqual(ctx.exception.args[0], "AUTHORIZATION_EXPIRED")
-        self.assertTrue(runner.supported_libpq(160000))
-        self.assertTrue(runner.supported_libpq(180999))
-        self.assertTrue(runner.supported_libpq(190000))
-        self.assertFalse(runner.supported_libpq(190001))
-        self.assertFalse(runner.supported_libpq(200000))
+        self.assertTrue(runner.supported_libpq(180007))
+        self.assertFalse(runner.supported_libpq(180006))
+        self.assertFalse(runner.supported_libpq(190000))
         self.assertFalse(runner.supported_libpq(159999))
 
     def test_workflow_pins_and_p2_isolation(self):
         wf = (ROOT / ".github" / "workflows" / "general26-p5-supertest-l4-lab.yml").read_text(encoding="utf-8")
         auth_sha = hashlib.sha256((CANDIDATE / "p5_authority.py").read_bytes()).hexdigest()
         runner_sha = hashlib.sha256((CANDIDATE / "p5_runner.py").read_bytes()).hexdigest()
-        req_sha = hashlib.sha256(
-            (ROOT / "experimentos" / "winbridge01" / "p2_direct_auth_candidate" / "requirements.txt").read_bytes()
-        ).hexdigest()
         self.assertIn(auth_sha, wf)
         self.assertIn(runner_sha, wf)
-        self.assertIn(req_sha, wf)
         self.assertIn("environment: lab", wf)
+        self.assertIn("[self-hosted, Windows, X64, general-lab]", wf)
+        self.assertIn("shell: python.exe -I -B -S {0}", wf)
         self.assertIn("GENERAL_LAB_P5_ONCE_PASSWORD", wf)
+        self.assertIn("GENERAL_LAB_P5_DEEPSEEK_API_KEY", wf)
+        self.assertNotIn("secrets.GENERAL_LAB_P5_OPENAI_API_KEY", wf)
         self.assertNotIn("GENERAL_LAB_P2_ONCE_PASSWORD", wf)
         self.assertNotIn("general_lab_p2_once", wf)
 
@@ -705,8 +763,7 @@ class TestP5ReservationAuditAndDialogue(unittest.TestCase):
         seen = []
 
         def post(provider, body):
-            doc = json.loads(body.decode("ascii"))
-            user = json.loads(doc["messages"][1]["content"])
+            user = _extract_user_from_body(provider, body)
             if "turn_id" in user:
                 seen.append((provider, user["turn_id"], user["stage"], user["addresses"], user["prior_turn_output"]))
             return make_any_response(provider, body, seq=len(seen) + 1)[0]
@@ -725,7 +782,14 @@ class TestP5ReservationAuditAndDialogue(unittest.TestCase):
         )
         self.assertIsNone(seen[0][3])
         self.assertIsNone(seen[0][4])
-        turns = [t["objective_projection"] for t in receipt["dialogue"]["turns"]]
+        # Public receipt has NO free text (objective_projection lives only in private Neon call_evidence).
+        for pub_t in receipt["dialogue"]["turns"]:
+            self.assertNotIn("objective_projection", pub_t)
+            self.assertNotIn("note", pub_t)
+        turns = [
+            durable.call_evidence[16 + i]["objective_projection"]
+            for i in range(5)
+        ]
         for i in range(1, 5):
             self.assertEqual(seen[i][3], f"T{i}")
             # The prior turn output is passed explicitly and matches the recorded projection.
@@ -795,9 +859,12 @@ class TestP5ReservationAuditAndDialogue(unittest.TestCase):
         durable.install_permit(make_envelope())
 
         def post(provider, body):
-            raw = json.loads(make_any_response(provider, body)[0])
-            raw["usage"] = {"prompt_tokens": 9_500, "completion_tokens": 200, "total_tokens": 9_700}
-            return json.dumps(raw).encode("utf-8")
+            resp = make_any_response(provider, body)[0]
+            if provider == "deepseek":
+                raw = json.loads(resp)
+                raw["usage"] = {"prompt_tokens": 9_500, "completion_tokens": 200, "total_tokens": 9_700}
+                return json.dumps(raw).encode("utf-8")
+            return resp
 
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(auth.Stop) as ctx:
@@ -856,3 +923,181 @@ class TestP5ReservationAuditAndDialogue(unittest.TestCase):
         self.assertIn("admission_fence_sha256 = pg_catalog.encode", dict(funcs)["settle_run"])
         self.assertNotIn("pg_stat_activity", code)
         self.assertIn("ALTER ROLE general_lab_p5_once NOLOGIN PASSWORD NULL;", dict(funcs)["admit_and_reserve"])
+
+
+class TestP5CodexQuotaAndSanitization(unittest.TestCase):
+    def test_openai_api_key_forbidden_and_not_required(self):
+        import tempfile
+
+        env = make_env()
+        self.assertNotIn("GENERAL_LAB_P5_OPENAI_API_KEY", env)
+        self.assertEqual(auth.PROVIDER_SECRETS, ("GENERAL_LAB_P5_DEEPSEEK_API_KEY",))
+        env_with_openai = dict(env, GENERAL_LAB_P5_OPENAI_API_KEY="sk-openai-forbidden-0123456789")
+        durable = FakeDurableP5Authority()
+        durable.install_permit(make_envelope())
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(auth.Stop) as ctx:
+                runner.run(
+                    env_with_openai,
+                    now_fn=lambda: VALID_NOW,
+                    post_fn=lambda p, b: make_any_response(p, b)[0],
+                    durable_authority=durable,
+                    report_fn=lambda m, o: None,
+                    receipt_dir=tmp,
+                )
+        self.assertEqual(ctx.exception.args[0], "OPENAI_API_KEY_FORBIDDEN")
+        self.assertIsNone(durable.reservation)
+
+    def test_codex_failure_modes_freeze_reservation_with_zero_fallback(self):
+        import tempfile
+
+        cases = [
+            ("nonzero_exit", lambda obj: make_codex_envelope(obj, returncode=1), "CODEX_EXIT_NONZERO"),
+            ("missing_model", lambda obj: make_codex_envelope(obj, include_model=False), "CODEX_MODEL_UNREPORTED"),
+            ("missing_usage", lambda obj: make_codex_envelope(obj, include_usage=False), "CODEX_USAGE_UNREPORTED"),
+            ("disallowed_model", lambda obj: make_codex_envelope(obj, model="claude-3-opus"), "MODEL_MISMATCH"),
+            (
+                "external_tool_used",
+                lambda obj: make_codex_envelope(
+                    obj,
+                    extra_events=[{"type": "item.completed", "item": {"type": "command_execution"}}],
+                ),
+                "CODEX_TOOL_USE_DETECTED",
+            ),
+        ]
+        for label, builder, expected_code in cases:
+            with self.subTest(label=label):
+                durable = FakeDurableP5Authority()
+                durable.install_permit(make_envelope())
+                calls = []
+
+                def post(provider, body):
+                    calls.append(provider)
+                    if provider == "openai":
+                        return builder({"case_id": "R01"})
+                    return make_any_response(provider, body)[0]
+
+                with tempfile.TemporaryDirectory() as tmp:
+                    with self.assertRaises(auth.Stop) as ctx:
+                        runner.run(
+                            make_env(),
+                            now_fn=lambda: VALID_NOW,
+                            post_fn=post,
+                            durable_authority=durable,
+                            report_fn=lambda m, o: None,
+                            receipt_dir=tmp,
+                        )
+                self.assertEqual(ctx.exception.args[0], expected_code)
+                # Stopped on the very first Codex call; zero fallback or retry.
+                self.assertEqual(calls, ["openai"])
+                self.assertEqual(durable.reservation["status"], "UNCERTAIN_FROZEN")
+                self.assertEqual(durable.reservation["reserved_micro"], 50_000)
+
+    def test_no_free_text_in_stdout_or_public_receipt(self):
+        import tempfile
+
+        SENTINEL_NOTE = "SENTINEL_FREE_TEXT_NOTE_XYZ987654321"
+        SENTINEL_Q = "SENTINEL_FREE_TEXT_QUESTION_ABC123456?"
+        durable = FakeDurableP5Authority()
+        durable.install_permit(make_envelope())
+        stdout_lines = []
+
+        def capture_report(marker, obj):
+            stdout_lines.append(
+                marker
+                + " "
+                + json.dumps(obj, ensure_ascii=True, allow_nan=False, sort_keys=True, separators=(",", ":"))
+            )
+
+        def mutate(c):
+            c["note"] = SENTINEL_NOTE
+            if c["challenge"] is not None:
+                c["challenge"]["question"] = SENTINEL_Q
+
+        with tempfile.TemporaryDirectory() as tmp:
+            receipt = runner.run(
+                make_env(),
+                now_fn=lambda: VALID_NOW,
+                post_fn=lambda p, b: make_any_response(p, b, dialogue_mutate=mutate)[0],
+                durable_authority=durable,
+                report_fn=capture_report,
+                receipt_dir=tmp,
+            )
+
+        joined_stdout = "\n".join(stdout_lines)
+        receipt_text = json.dumps(receipt, ensure_ascii=True, sort_keys=True)
+        for sentinel in (
+            SENTINEL_NOTE,
+            SENTINEL_Q,
+            "Resolucao sintetica deterministica",
+            "Qual invariante adicional",
+        ):
+            self.assertNotIn(sentinel, joined_stdout)
+            self.assertNotIn(sentinel, receipt_text)
+        # Private Neon call_evidence preserves the sanitized projection for owner audit.
+        ev_t2 = durable.call_evidence[17]
+        self.assertEqual(ev_t2["objective_projection"]["note"], SENTINEL_NOTE)
+        self.assertEqual(ev_t2["objective_projection"]["challenge"]["question"], SENTINEL_Q)
+        self.assertEqual(receipt["gpt_billing_evidence"], "QUOTA_SESSION_ONLY")
+        self.assertEqual(receipt["budget"]["gpt_api_cost_micro_usd"], 0)
+        self.assertEqual(receipt["budget"]["gpt_cache_write_api_cost_micro_usd"], 0)
+
+    def test_codex_quota_transport_env_sanitization_and_sandboxing(self):
+        import subprocess as sp
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            local = Path(tmp) / "LocalAppData"
+            pkg = local / "GENERAL" / "tools" / "codex" / "node_modules" / "@openai" / "codex"
+            (pkg / "bin").mkdir(parents=True)
+            (pkg / "bin" / "codex.js").write_text("// stub", encoding="utf-8")
+            (pkg / "package.json").write_text('{"version":"0.104.0"}', encoding="utf-8")
+            env = {
+                "LOCALAPPDATA": str(local),
+                "SYSTEMROOT": "C:\\Windows",
+                "GENERAL_LAB_P5_DEEPSEEK_API_KEY": "sk-deepseek-secret-0123456789",
+                "GENERAL_LAB_P5_ONCE_PASSWORD": "db-password-secret-0123456789",
+                "GENERAL_LAB_PGHOST": "ep-secret.neon.tech",
+                "OPENAI_API_KEY": "sk-openai-secret-0123456789",
+                "GITHUB_TOKEN": "ghs_secret_token",
+            }
+            seen = []
+
+            def fake_run(cmd, **kwargs):
+                seen.append((cmd, kwargs))
+                if "login" in cmd:
+                    return sp.CompletedProcess(cmd, 0, "Logged in using ChatGPT\n", "")
+                return sp.CompletedProcess(cmd, 0, '{"type":"thread.started","thread_id":"01a25c7c-0409-79b1-8c06-a6a46ea01ded","model":"gpt-5.4"}\n', "")
+
+            tr = runner.CodexQuotaTransport(env, runner_fn=fake_run, which_fn=lambda name: "C:\\Program Files\\nodejs\\node.exe")
+            self.assertEqual(tr.cli_version, "0.104.0")
+            for leaked in (
+                "GENERAL_LAB_P5_DEEPSEEK_API_KEY",
+                "GENERAL_LAB_P5_ONCE_PASSWORD",
+                "GENERAL_LAB_PGHOST",
+                "OPENAI_API_KEY",
+                "GITHUB_TOKEN",
+            ):
+                self.assertNotIn(leaked, tr.clean_env)
+            tr.preflight_chatgpt_login()
+            body = auth.build_scenario_body("R01", "openai")
+            raw = tr.call(body)
+            self.assertEqual(len(seen), 2)
+            exec_cmd, exec_kw = seen[1]
+            self.assertIn("--sandbox", exec_cmd)
+            self.assertIn("read-only", exec_cmd)
+            self.assertIn("--ephemeral", exec_cmd)
+            self.assertIn("--ignore-user-config", exec_cmd)
+            self.assertIn("--skip-git-repo-check", exec_cmd)
+            self.assertIn('web_search="disabled"', exec_cmd)
+            self.assertIn("features.shell_tool=false", exec_cmd)
+            self.assertIn("mcp_servers={}", exec_cmd)
+            self.assertNotEqual(Path(exec_kw["cwd"]).resolve(), ROOT.resolve())
+            parsed = json.loads(raw.decode("ascii"))
+            self.assertEqual(parsed["returncode"], 0)
+            self.assertEqual(parsed["codex_cli_version"], "0.104.0")
+
+    def test_sql_settle_requires_receipt_equal_evidence_and_terminal_close(self):
+        sql = (CANDIDATE / "p5_once_schema.sql").read_text(encoding="utf-8")
+        self.assertIn("OR p_receipt_sha256 <> p_evidence_sha256", sql)
+        self.assertIn("AND status IN ('SETTLED_PENDING_AUDIT', 'UNCERTAIN_FROZEN')", sql)
