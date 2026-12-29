@@ -1,0 +1,202 @@
+name: GENERAL LAB P2 diagnostic handoff V2 Windows-nuvem
+# P2 / GEN-22. Prova real unica de recuperacao distribuida Windows->nuvem com chaves Ed25519 pinadas,
+# commit atomico V2 (receipt_v2 + handoff_evidence_v2) e readback READ ONLY (general_lab_v2_reader).
+# Escopo: LAB_ONLY | OPERATIONAL_GO=false | WRITE_ESCOLAR=NO_GO | custo = US$ 0.
+on:
+  workflow_dispatch:
+    inputs:
+      epoch:
+        description: "Epoch pinado em general_lab_queue.executor_pin_v2 (ex: lab-p2-20261229)"
+        required: true
+        type: string
+      seal:
+        description: "Seal (64 hex) pinado em executor_pin_v2"
+        required: true
+        type: string
+      queue_instance:
+        description: "Queue instance (64 hex) pinado em executor_pin_v2"
+        required: true
+        type: string
+      generation:
+        description: "Generation (inteiro >= 1) pinado em executor_pin_v2"
+        required: true
+        default: "1"
+        type: string
+      producer_public_hex:
+        description: "Chave PUBLICA Ed25519 do produtor Windows (64 hex; nunca chave privada)"
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: general26-p2-handoff-real-v2-lab
+  cancel-in-progress: false
+env:
+  P2_DIAG_SCOPE: NATIVE_ONCE_ONLY
+  P2_EPOCH: ${{ inputs.epoch }}
+  P2_SEAL: ${{ inputs.seal }}
+  P2_QUEUE_INSTANCE: ${{ inputs.queue_instance }}
+  P2_GENERATION: ${{ inputs.generation }}
+  P2_PRODUCER_PUBLIC: ${{ inputs.producer_public_hex }}
+jobs:
+  produce_windows:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner && github.triggering_actor == github.actor
+      && github.run_attempt == '1'
+    environment: lab
+    runs-on: [self-hosted, Windows, X64, general-lab]
+    timeout-minutes: 10
+    outputs:
+      checkpoint_sha256: ${{ steps.produce.outputs.checkpoint_sha256 }}
+      producer_lease_sha256: ${{ steps.produce.outputs.producer_lease_sha256 }}
+    steps:
+      - name: Reservar no Windows, confirmar o commit e interromper o produtor
+        id: produce
+        shell: python.exe -I -B -S {0}
+        env:
+          GENERAL_LAB_PGHOST: ${{ secrets.GENERAL_LAB_PGHOST }}
+          GENERAL_LAB_P2_ONCE_PASSWORD: ${{ secrets.GENERAL_LAB_P2_ONCE_PASSWORD }}
+        run: |
+          import hashlib, io, json, os, pathlib, re, runpy, ssl, subprocess, tempfile, urllib.request, zipfile
+          PINS = {"core/colony_postgres_broker.py":"fe0c0606b2c21707079825684c7c58557ddd8005392ced4fdcc0ab44dc5e5234","core/colony_registry.py":"be4c54a9fdc9709985d8f2b7a5b846034cd48e866997d3ee0aca9f02c2f5a8a7","core/learning_authority35.py":"52c987569cc2b00ace7dbfe2c297ec778c196c0571bc6f15f121073013d92a0f","core/learning_journal35.py":"76d44eb2cd05c5bb5ce04324e3956c56dc6acebd49ca192636858e79f3f98af1","core/micelio_ledger.py":"38055f9b11a51877d671263a34fec5c8712d087433cb26602d773af5b3e52554","core/p2_windows_acl35.py":"c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f","core/p2_windows_filesystem35.py":"9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25","core/p2_windows_store35.py":"a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4","experimentos/general35/g4_signed_tls_candidate/tls_probe.py":"918c60d323f084e7eed1fe5ccc18adab17dba7e309174c298908e28d08930b0c","experimentos/winbridge01/contract.py":"b3108f5f7c0fc7ef6b701714e5031e828f281d5b74b5fcb503fc2c5ef951eeef","experimentos/winbridge01/handoff_binding_v2.py":"eb8f28b4d99f54d1d4539b4aaac8c71247e0f7e5296a69bb5eeac873da368d32","experimentos/winbridge01/lease_v2_candidate.py":"399336d34c6da53ee041a340f89428addcf0a9cfd74af0dba9de83adc150f7d5","experimentos/winbridge01/p2_handoff_real_v2.py":"38f8fff742f7228b36ea985034420d39c8ebe72735b7d154ccf94f00aaaa1013","experimentos/winbridge01/producer_lease_v2.py":"79971ff8bd4bdd9aa3271319c3ee1c3be4b8420ed2cac9a02b2f5439f4c552f1","experimentos/winbridge01/provision_keys_v2.py":"fd4bdf3e36f1d46c8c661c93fb8163fabfef45fd3876a8baa8c0868e383a0b04","experimentos/winbridge01/receipt_context_v2.py":"9c60076d6b33ace9831bc2f300fbf22f7ebc6b5c570d3461a3e42a73357ebc8b","scripts/general26_handoff_lab.py":"3fb3bd0a2c913b4e8c9cda94d4a9e39d416638a3dc53de02e9578c487c898e38","scripts/general26_p2_producer_key.py":"2a8ae00a30e248fc3f3b0635b6c3d5b7f0243f37bf97b63326861981992cd04c","experimentos/winbridge01/p2_diag_integration_candidate/diagnostic.py":"483d85ac837e78c04217a61c424577e31d88830abb4099b739e0d23244162f74","experimentos/winbridge01/p2_diag_integration_candidate/producer_lease_v2.py":"f213658896d54e976a376989e82e05c34283f29ec8daa9bf792650206a79c671","experimentos/winbridge01/p2_diag_integration_candidate/p2_handoff_real_v2.py.example":"381e996e9709ddaaf8855ee0d6dc807bd3932ab288f3aa0e38017a27208b859d","experimentos/winbridge01/p2_stage_candidate/preflight.py":"1833be20d75fde3eb500c5b1b81b4c9f00075b0da7638263796c193b7f8ac82d"}
+
+          def check(ok):
+              if not ok:
+                  raise SystemExit("P2_WINDOWS_STOP_RECONCILE")
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  raise SystemExit("P2_REDIRECT_RECONCILE")
+
+          try:
+              check(os.getenv("RUNNER_NAME") == "GENERAL-LAB-WINDOWS")
+              check(os.getenv("P2_PRODUCER_PUBLIC")=="ddc4547a4ccbbcfe74d45e9c6450b06e2b7a866f24d128a0cf5d4422021dbb7c")
+              check(os.getenv("COMPUTERNAME") == "DESKTOP-17H2JDJ" and os.getenv("RUNNER_OS") == "Windows")
+              check(os.getenv("RUNNER_ENVIRONMENT") == "self-hosted" and os.getenv("RUNNER_DEBUG") != "1")
+              check(not any(k.upper().startswith(("SSL_CERT_","OPENSSL_","PG","PSYCOPG_")) or k.upper()=="SSLKEYLOGFILE" for k in os.environ))
+              check(os.getenv("GITHUB_RUN_ATTEMPT") == "1" and os.getenv("RUNNER_ARCH")=="X64")
+              check(os.getenv("GITHUB_WORKFLOW_REF")=="edmilsonalmeida-ai/general-comandante/.github/workflows/general26-p2-handoff-diagnostic-v2-lab.yml@refs/heads/main")
+              sha = os.environ["GITHUB_SHA"]
+              check(os.getenv("GITHUB_WORKFLOW_SHA") == sha and re.fullmatch("[a-f0-9]{40}", sha))
+              local = pathlib.Path(os.environ["LOCALAPPDATA"]) / "GENERAL"
+              python = local / "operador-venv/Scripts/python.exe"
+              key = local / "p2-v2-producer/producer.ed25519.key"
+              check(python.is_file() and python.resolve(strict=True) == python and key.is_file())
+              out = pathlib.Path(os.environ["RUNNER_TEMP"]) / ("p2-v2-checkpoint-" + os.environ["GITHUB_RUN_ID"])
+              check(not out.exists())
+              allowed = {"SYSTEMROOT","WINDIR","SYSTEMDRIVE","USERPROFILE","LOCALAPPDATA","TEMP","TMP",
+                         "USERNAME","COMPUTERNAME","RUNNER_NAME","RUNNER_ENVIRONMENT","GITHUB_REPOSITORY",
+                         "GITHUB_REF","GITHUB_EVENT_NAME","GITHUB_RUN_ATTEMPT","GITHUB_ACTOR","GITHUB_RUN_ID",
+                         "GITHUB_SHA","GITHUB_WORKFLOW_SHA","GITHUB_WORKFLOW_REF","GITHUB_REPOSITORY_ID","GITHUB_ACTOR_ID",
+                         "GITHUB_TRIGGERING_ACTOR","GITHUB_ACTIONS","RUNNER_OS","RUNNER_ARCH","P2_DIAG_SCOPE",
+                         "P2_EPOCH","P2_SEAL","P2_QUEUE_INSTANCE","P2_GENERATION","P2_PRODUCER_PUBLIC",
+                         "GENERAL_LAB_PGHOST","GENERAL_LAB_P2_ONCE_PASSWORD"}
+              env = {k: os.environ[k] for k in os.environ if k.upper() in allowed}
+              env["PATH"] = str(pathlib.Path(env["SYSTEMROOT"]) / "System32")
+              context=ssl.create_default_context()
+              check(context.check_hostname and context.verify_mode==ssl.CERT_REQUIRED and context.keylog_filename is None)
+              context.minimum_version=ssl.TLSVersion.TLSv1_2
+              client = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(),urllib.request.HTTPSHandler(context=context))
+              url = "https://codeload.github.com/edmilsonalmeida-ai/general-comandante/zip/" + sha
+              with client.open(url, timeout=40) as response:
+                  check(response.status == 200 and response.geturl() == url)
+                  raw = response.read(16777217)
+                  check(len(raw) <= 16777216)
+              with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as tmp:
+                  root = pathlib.Path(tmp)
+                  with zipfile.ZipFile(io.BytesIO(raw)) as bundle:
+                      for name, digest in PINS.items():
+                          member = "general-comandante-" + sha + "/" + name
+                          check(bundle.namelist().count(member) == 1 and bundle.getinfo(member).file_size < 131072)
+                          data = bundle.read(member)
+                          check(hashlib.sha256(data).hexdigest() == digest)
+                          target = "experimentos/winbridge01/p2_diag_integration_candidate/p2_handoff_real_v2.py" if name == "experimentos/winbridge01/p2_diag_integration_candidate/p2_handoff_real_v2.py.example" else name
+                          path = root / target
+                          path.parent.mkdir(parents=True, exist_ok=True)
+                          with path.open("xb") as dest: dest.write(data)
+                  for pkg in ("core", "scripts", "experimentos", "experimentos/winbridge01",
+                              "experimentos/general35", "experimentos/general35/g4_signed_tls_candidate"):
+                      (root / pkg / "__init__.py").touch(exist_ok=False)
+                  script = root / "experimentos/winbridge01/p2_diag_integration_candidate/p2_handoff_real_v2.py"
+                  diagnostics = runpy.run_path(str(root/"experimentos/winbridge01/p2_diag_integration_candidate/diagnostic.py"))
+                  parse_report = diagnostics["parse_report"]
+                  parse_success = diagnostics["parse_success"]
+                  result = subprocess.run([str(python), "-I", "-B", "-S", str(script), "produce",
+                                           "--folder", str(out), "--key-file", str(key)],
+                                          cwd=tmp, env=env, timeout=300, capture_output=True)
+                  if result.returncode:
+                      msg = parse_report(result.stdout)
+                      if msg is not None and not result.stderr:
+                          raise SystemExit(msg)
+                      raise SystemExit("P2_WINDOWS_RUNTIME_STOP_RECONCILE")
+                  check(not result.stderr and len(result.stdout)<=4096)
+                  record = parse_success(result.stdout,env["P2_PRODUCER_PUBLIC"])
+                  check(record is not None)
+                  check({p.name for p in out.iterdir()} == {"checkpoint.pub", "checkpoint.json", "checkpoint.sig"})
+                  with open(os.environ["GITHUB_OUTPUT"], "a", encoding="ascii") as dest:
+                      for field in ("checkpoint_sha256", "producer_lease_sha256"):
+                          check(re.fullmatch("[0-9a-f]{64}", record[field]))
+                          print(field + "=" + record[field], file=dest)
+                  print("WINDOWS_RESERVATION_COMMITTED LOGIN_DISABLED PRODUCER_INTERRUPTED")
+          except Exception:
+              raise SystemExit("P2_WINDOWS_RUNTIME_STOP_RECONCILE") from None
+      - name: Publicar somente artefato publico do checkpoint
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: p2-v2-checkpoint-${{ github.run_id }}
+          path: ${{ runner.temp }}/p2-v2-checkpoint-${{ github.run_id }}
+          if-no-files-found: error
+          retention-days: 7
+
+  recover_cloud_v2:
+    needs: produce_windows
+    if: >-
+      needs.produce_windows.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.repository_id == '1389293938' && github.actor_id == '334182461'
+      && github.actor == github.repository_owner && github.triggering_actor == github.actor
+      && github.run_attempt == '1'
+    environment: lab
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Instalar dependencias fixadas
+        run: |
+          python -m pip install --only-binary=:all: cryptography==44.0.2 psycopg-binary==3.2.6 psycopg==3.2.6
+      - name: Baixar checkpoint publico do produtor Windows
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: p2-v2-checkpoint-${{ github.run_id }}
+          path: ${{ runner.temp }}/p2-v2-checkpoint
+      - name: Recuperar na nuvem, gravar V2 atomico, readback READ ONLY e emitir general.recibo.v1
+        env:
+          GENERAL_LAB_PGHOST: ${{ secrets.GENERAL_LAB_PGHOST }}
+          P2_EXPECTED: ${{ needs.produce_windows.outputs.checkpoint_sha256 }}
+          P2_LEASE_SHA: ${{ needs.produce_windows.outputs.producer_lease_sha256 }}
+          GENERAL_LAB_OWNER_PASSWORD: ${{ secrets.GENERAL_LAB_OWNER_PASSWORD }}
+          GENERAL_LAB_V2_READER_PASSWORD: ${{ secrets.GENERAL_LAB_V2_READER_PASSWORD }}
+          GENERAL_LAB_P2_RECOVERY_PRIVKEY_B64: ${{ secrets.GENERAL_LAB_P2_RECOVERY_PRIVKEY_B64 }}
+        run: |
+          python experimentos/winbridge01/p2_handoff_real_v2.py recover-and-commit \
+            --folder "${{ runner.temp }}/p2-v2-checkpoint" \
+            --out "${{ runner.temp }}/p2-v2-ack" \
+            --expected "$P2_EXPECTED" --lease-sha "$P2_LEASE_SHA" \
+            --epoch "$P2_EPOCH" --seal "$P2_SEAL" --queue-instance "$P2_QUEUE_INSTANCE" \
+            --generation "$P2_GENERATION" --producer-pub "$P2_PRODUCER_PUBLIC" \
+            --receipt-out "${{ runner.temp }}/p2-v2-recibo.json"
+      - name: Publicar recibo general.recibo.v1 sanitizado
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: p2-v2-recibo-${{ github.run_id }}
+          path: ${{ runner.temp }}/p2-v2-recibo.json
+          if-no-files-found: error
+          retention-days: 30
