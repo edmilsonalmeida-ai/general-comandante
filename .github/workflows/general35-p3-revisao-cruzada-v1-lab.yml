@@ -1,0 +1,33 @@
+name: GENERAL LAB P3 revisao cruzada offline v1
+# P3 / GEN-23. Revisão técnica offline dos marcadores públicos G4 em general.recibo.v1.
+# Sem rede além do checkout, sem segredos, sem Neon, sem chamadas pagas.
+# Não é a rodada autenticada: não assina parecer em nome de vigia/conselho.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: general35-p3-revisao-cruzada-v1
+  cancel-in-progress: false
+jobs:
+  review:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.repository == 'edmilsonalmeida-ai/general-comandante'
+      && github.actor == github.repository_owner && github.run_attempt == '1'
+    environment: lab
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Testes offline do candidato PR 171, da revisão cruzada v1 e do contrato
+        run: |
+          python -m unittest tests.test_p3_public_review35 tests.test_p3_revisao_cruzada_v1 tests.test_contrato_missao_recibo_v1 -v
+      - name: Emitir recibos de revisão em general.recibo.v1 (stdout, sem escrita)
+        run: |
+          python scripts/p3_revisao_cruzada_v1.py
