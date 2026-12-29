@@ -23,8 +23,8 @@ jobs:
         run: |
           import base64,hashlib,io,json,os,pathlib,re,socket,ssl,stat,subprocess,sys,urllib.request,zipfile
           FILES=["core/p2_windows_acl35.py","core/p2_windows_filesystem35.py","core/p2_windows_store35.py","experimentos/general26/prospective_hold_candidate/policy.py","experimentos/general26/prospective_hold_candidate/custody_probe.py","experimentos/general26/prospective_hold_candidate/reconcile_ro.py"]
-          FILE_PINS=["c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f","9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25","a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4","70ebee4b01dd0bbb1e5b7cbf5fb47a69224c08e5dc042eaff64f7d191ae8265d","f8946822106d9a6398e1d42f21c3b19a252029da2063c5e63323e760ce8e4ef5","a5672c2b3652bf6bf86cbc1f9457eb03f3a0c5b64386a24b4ce91418ba9520ab"]
-          PACKAGE_PIN='6a46357f2dd55d9e6dd8c957d6c26ea55a6b16de6546a9cb19bbda8956c4186f'
+          FILE_PINS=["c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f","9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25","a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4","70ebee4b01dd0bbb1e5b7cbf5fb47a69224c08e5dc042eaff64f7d191ae8265d","f8946822106d9a6398e1d42f21c3b19a252029da2063c5e63323e760ce8e4ef5","8674687f6f5935dfbae8493268d25ffbb621b27055008b8818e9f506dd2be791"]
+          PACKAGE_PIN='12476339d15f1e0dc5d3756bcdcbee825ba3d538251884f4583c12f01e6d0150'
           SAFE_ENV={"SYSTEMROOT","WINDIR","SYSTEMDRIVE","LOCALAPPDATA","USERPROFILE","TEMP","TMP","USERNAME","COMPUTERNAME","PATH"}
           EXPECTED={"GITHUB_ACTIONS":"true","GITHUB_EVENT_NAME":"workflow_dispatch","GITHUB_REPOSITORY":"edmilsonalmeida-ai/general-comandante",
                     "GITHUB_REPOSITORY_ID":"1389293938","GITHUB_ACTOR":"edmilsonalmeida-ai","GITHUB_ACTOR_ID":"334182461",
@@ -63,6 +63,15 @@ jobs:
               one=obj["observation"]=="ONE_CANONICAL_RECORD_OBSERVED_ONLY"
               need(type(obj["record_count"]) is int and obj["record_count"]==int(one))
               need(not one or (obj["stage"]=="DONE" and all(obj[k] for k in flags)))
+              if obj["stage"]=="DONE":
+                  need(obj["runtime_version"]!="UNKNOWN" and obj["runtime_version_match"]==(obj["runtime_version"]=="3.45.1"))
+                  obs=obj["observation"]
+                  need(obs not in ("UNKNOWN","LEAF_PRESENT") and obj["ancestor_acl_verified"])
+                  leaf=obs!="LEAF_ABSENT_TWICE"
+                  file=obs in ("FILE_EMPTY","FILE_PRESENT_RUNTIME_MISMATCH","ONE_CANONICAL_RECORD_OBSERVED_ONLY")
+                  need(obj["leaf_acl_verified"] is leaf and obj["file_acl_verified"] is file and obj["file_identity_stable"] is file)
+                  if obs=="FILE_PRESENT_RUNTIME_MISMATCH":
+                      need(not all(obj[k] for k in flags[:3]))
               for key in ("policy_sha256","store_identity_sha256"):
                   value=obj[key]
                   need((type(value) is str and re.fullmatch("[a-f0-9]{64}",value) and value!="0"*64) if one else value is None)
@@ -123,7 +132,7 @@ jobs:
           names=("core.p2_windows_acl35","core.p2_windows_filesystem35","core.p2_windows_store35","experimentos.general26.prospective_hold_candidate.policy","experimentos.general26.prospective_hold_candidate.custody_probe","experimentos.general26.prospective_hold_candidate.reconcile_ro")
           data=json.load(sys.stdin)
           assert len(data)==len(names)==6
-          for name, item, pin in zip(names,data,["c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f","9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25","a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4","70ebee4b01dd0bbb1e5b7cbf5fb47a69224c08e5dc042eaff64f7d191ae8265d","f8946822106d9a6398e1d42f21c3b19a252029da2063c5e63323e760ce8e4ef5","a5672c2b3652bf6bf86cbc1f9457eb03f3a0c5b64386a24b4ce91418ba9520ab"]):
+          for name, item, pin in zip(names,data,["c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f","9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25","a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4","70ebee4b01dd0bbb1e5b7cbf5fb47a69224c08e5dc042eaff64f7d191ae8265d","f8946822106d9a6398e1d42f21c3b19a252029da2063c5e63323e760ce8e4ef5","8674687f6f5935dfbae8493268d25ffbb621b27055008b8818e9f506dd2be791"]):
               raw=base64.b64decode(item,validate=True);assert hashlib.sha256(raw).hexdigest()==pin
               m=types.ModuleType(name);m.__package__=name.rsplit(".",1)[0];sys.modules[name]=m
               setattr(sys.modules[m.__package__],name.rsplit(".",1)[1],m)
