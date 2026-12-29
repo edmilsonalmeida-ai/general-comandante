@@ -9,7 +9,7 @@ import types
 STAGES=frozenset(("CONTEXT","SOURCE","IMPORT","METADATA","ORIGIN","VERSION",
                   "MAP_SHAPE","MAP_PATH","OWNERSHIP","CA"))
 BRANCH="lab/p2-direct-driver-preflight-20261229"
-SOURCE_SHA256="ed2d01bfc3c2213f8d72a0872426e7fad3097303d1630d9ddc67ddfb9f92aca6"
+SOURCE_SHA256="74f9a213f19417cb604ab20cb59b9df4f120486aa8b1f3c1859036b929c010c8"
 
 def run(env):
     stage="CONTEXT";version=None

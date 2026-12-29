@@ -88,6 +88,11 @@ class DirectAuthTests(unittest.TestCase):
         self.assertEqual(m.secret_shape(""),"SECRET_INVALID")
 
     def test_driver_map_diagnostic_stages_and_no_connection(self):
+        self.assertTrue(m.supported_libpq(190000))
+        self.assertFalse(m.supported_libpq(190001))
+        self.assertFalse(m.supported_libpq(200000))
+        self.assertFalse(m.supported_libpq(True))
+        self.assertFalse(m.supported_libpq(159999))
         seen=[]
         def observe(stage,value=None):
             seen.append((stage,value))

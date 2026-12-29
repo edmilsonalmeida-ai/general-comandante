@@ -93,6 +93,11 @@ def actual_libpq(observe=lambda stage,value=None:None):
         need(info.st_uid==0 and info.st_mode&0o022==0)
     need(stat.S_ISREG(path.stat().st_mode))
 
+def supported_libpq(version):
+    # Exact hosted 19.0 observed in credentialless CI 52539966663.
+    # PostgreSQL 19 documents require channel binding and verify-full/system CA.
+    return type(version) is int and (160000<=version<190000 or version==190000)
+
 def verified_driver(site,mark,observe=lambda stage,value=None:None):
     observe("IMPORT")
     need("psycopg" not in sys.modules)
@@ -109,7 +114,7 @@ def verified_driver(site,mark,observe=lambda stage,value=None:None):
     observe("VERSION")
     version=psycopg.pq.version()
     observe("VERSION",version)
-    need(type(version) is int and 160000<=version<190000)
+    need(supported_libpq(version))
     actual_libpq(observe)
     observe("CA")
     mark("CA")
