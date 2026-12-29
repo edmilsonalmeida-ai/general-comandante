@@ -23,8 +23,8 @@ jobs:
         run: |
           import base64,hashlib,io,json,os,pathlib,re,socket,ssl,stat,subprocess,sys,urllib.request,zipfile
           FILES=["core/p2_windows_acl35.py","core/p2_windows_filesystem35.py","core/p2_windows_store35.py","general_executor/legacy_receipts26.py","experimentos/general26/pilot_stage1_candidate/core/pilot8_windows_store.py","experimentos/general26/prospective_hold_candidate/profile_inventory.py"]
-          FILE_PINS=["c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f","9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25","a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4","c19392cb5bac998b51a93737b502067030e32517372a3ed9b7bb68c0abbf16b7","f3d2cafe56063f4ee7989d741a8c6c672eb3ef961fabc465fb1c2814da9eb123","15c9f6a9a7a5a9b095973ca05bde46efcf4e4b25dd9f19453e4b109a35e61407"]
-          PACKAGE_PIN='50f2b8afd3e863466059cf351eb7696487c4a2ed193c5c773e7b8f679c96ea9a'
+          FILE_PINS=["c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f","9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25","a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4","c19392cb5bac998b51a93737b502067030e32517372a3ed9b7bb68c0abbf16b7","f3d2cafe56063f4ee7989d741a8c6c672eb3ef961fabc465fb1c2814da9eb123","8cf8f78cdeee46c3df394c7a0bebf8e22437dd1764f915f25b43c27db9eb68db"]
+          PACKAGE_PIN='66c24be17716a19fefca90f91dd6a56ec90de46d858c0012e30ae61276488efd'
           SAFE_ENV={"SYSTEMROOT","WINDIR","SYSTEMDRIVE","LOCALAPPDATA","USERPROFILE","TEMP","TMP","USERNAME","COMPUTERNAME","PATH"}
           EXPECTED={"GITHUB_ACTIONS":"true","GITHUB_EVENT_NAME":"workflow_dispatch","GITHUB_REPOSITORY":"edmilsonalmeida-ai/general-comandante",
                     "GITHUB_REPOSITORY_ID":"1389293938","GITHUB_ACTOR":"edmilsonalmeida-ai","GITHUB_ACTOR_ID":"334182461",
@@ -155,7 +155,7 @@ jobs:
           names=("core.p2_windows_acl35","core.p2_windows_filesystem35","core.p2_windows_store35","general_executor.legacy_receipts26","experimentos.general26.pilot_stage1_candidate.core.pilot8_windows_store","experimentos.general26.prospective_hold_candidate.profile_inventory")
           data=json.load(sys.stdin)
           assert len(data)==len(names)==6
-          for name, item, pin in zip(names,data,["c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f","9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25","a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4","c19392cb5bac998b51a93737b502067030e32517372a3ed9b7bb68c0abbf16b7","f3d2cafe56063f4ee7989d741a8c6c672eb3ef961fabc465fb1c2814da9eb123","15c9f6a9a7a5a9b095973ca05bde46efcf4e4b25dd9f19453e4b109a35e61407"]):
+          for name, item, pin in zip(names,data,["c6ad570bc4cb1bd0a0c1346b2015de0d201c9812a1ddc67fdd042148b061f03f","9cd2da5f0e1bbe9dfe8320fb63f0b715fc16e914e0a3a5cd49e89ab76b03df25","a4396afd3ed505c529ecc2d80afa9856218bff9f2c828c7fb09ffa16009730a4","c19392cb5bac998b51a93737b502067030e32517372a3ed9b7bb68c0abbf16b7","f3d2cafe56063f4ee7989d741a8c6c672eb3ef961fabc465fb1c2814da9eb123","8cf8f78cdeee46c3df394c7a0bebf8e22437dd1764f915f25b43c27db9eb68db"]):
               raw=base64.b64decode(item,validate=True);assert hashlib.sha256(raw).hexdigest()==pin
               m=types.ModuleType(name);m.__package__=name.rsplit(".",1)[0];sys.modules[name]=m
               setattr(sys.modules[m.__package__],name.rsplit(".",1)[1],m)
