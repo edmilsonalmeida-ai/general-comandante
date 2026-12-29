@@ -9,7 +9,11 @@ nunca um pin de um inventário completo. O limite residual projetado é zero.
 Apenas código candidato e fixtures SQLite offline, nenhum workflow/entry point.
 Para uma futura prova local, titular e revisor devem autorizar separadamente
 um único workflow protegido, commit/pacote fixado, usuário Windows LAB, ambiente
-sem segredos e sem outros jobs. Não chamar as funções privadas pelo terminal
+sem segredos e sem outros jobs. O launcher futuro deve construir o conjunto exato
+de nomes `SYSTEMROOT,WINDIR,SYSTEMDRIVE,LOCALAPPDATA,USERPROFILE,TEMP,TMP,USERNAME,COMPUTERNAME,PATH`.
+Qualquer nome extra, incluindo GENERAL_LAB_*, PG*, NEON*, TOKEN, API_KEY ou
+credenciais de outros provedores, é recusado antes das primitivas nativas.
+Nenhum conteúdo de variável de credencial é lido. Não chamar as funções privadas pelo terminal
 nem interpretar o código como autorização.
 
 ## Escopo de uma futura prova
@@ -25,11 +29,17 @@ nem interpretar o código como autorização.
 - Reabrir somente leitura e conferir schema, uma linha, canonical pin, FileID e ACL.
   O recibo prospectivo atesta custódia **do registro de prova**, não custódia de ledger
   financeiro nem autorização. Exigir releitura independente RO com os dois digests
-  externos após o primeiro run autorizado; não tomar esses valores como prova de
+  externos após o primeiro run autorizado; a reabertura independente mantém handle
+  sem compartilhamento de escrita/deleção durante a leitura. A primeira transação
+  requer compartilhamento de escrita e a prova não exclui teoricamente interferência
+  por processo com o mesmo proprietário/admin fora do modelo de checks de identidade.
+  Não tomar esses valores como prova de
   um ledger histórico, saldo, preço ou inventário. Sem auto follow-on.
 - STOP em qualquer incompatibilidade, sem retry, sem apagar a pasta, nem recuperar,
   reabrir para escrita ou editar ACL. Uma pasta existente recusa criação, ainda que vazia.
-  Reconciliação posterior somente leitura sob autorização delimitada.
+  Se COMMIT retornou erro ou a leitura pós-COMMIT falhou, o objeto pode estar
+  completo: preservar tudo, não criar de novo e não alegar sucesso com resultado
+  incerto. Reconciliação posterior somente leitura sob autorização delimitada.
 
 ## Testes e limites
 
@@ -37,7 +47,9 @@ nem interpretar o código como autorização.
 
 Fixtures: SQLite real em pasta temporária, identidade por inode e fake Store;
 contraprovas de existentes, extras, sidecars, mudança do arquivo/schema/policy,
-digests externos errados, interrupção pré-commit e recusa de replay.
+digests externos errados, interrupção pré-commit, perda do retorno do COMMIT,
+perda da releitura pós-COMMIT, preservação do registro e recusa de replay. Teste
+recusa marcador nativo em FakeStore mesmo se o predicado de plataforma for mockado.
 Não executa Win32, não comprova DACL real, integridade do host nem recuperação
 pós-commit. A cadeia NTFS real usa as primitivas previamente existentes
 `core/p2_windows_store35.py` sem chamar seus métodos de storage legado.
