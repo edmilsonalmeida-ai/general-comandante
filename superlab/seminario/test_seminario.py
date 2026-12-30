@@ -369,9 +369,12 @@ class TestCamara(Base):
         self.assertIn("SEMINÁRIO AO VIVO", p.stdout)
 
     def test_verify_revoked_simulado(self):
-        p = rodar(["verify-revoked", "--mock", "--saida", self.saida])
+        p = rodar(["--mock", "--modo", "debate", "--rodadas", "1", "--saida", self.saida])
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        p = rodar(["verify-revoked", "--mock", "--mock-status", "200", "--saida", self.saida])
+        s = sessoes(self.saida)[0]
+        p = rodar(["verify-revoked", "--mock", "--registro", s])
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        p = rodar(["verify-revoked", "--mock", "--mock-status", "200", "--registro", s])
         self.assertEqual(p.returncode, 2)
 
 
@@ -622,30 +625,29 @@ class TestExtensoes(Base):
         def alterar(c):
             c["mcp_servers"] = [{"nome": "falso", "comando": ["{python}", servidor],
                                 "iniciar_no_mock": True, "env": {"MCP_TESTE_LOG": log},
+                                "ferramentas_simuladas": ["consultar"],
                                 "ferramentas_bloqueadas": ["bloqueada"]}]
         p, regs, conversa = self.sessao(["--camara", self.camara(), "--max-turnos", "3"],
                                         cfg=self.config_alterada(alterar))
-        ini = [r for r in regs if r["tipo"] == "mcp_iniciado"]
-        self.assertEqual(len(ini), 1)
-        self.assertEqual([f["ferramenta"] for f in ini[0]["ferramentas"]], ["consultar"])
+        # No modo simulado o servidor MCP nunca é iniciado, mesmo com iniciar_no_mock.
+        self.assertFalse([r for r in regs if r["tipo"] == "mcp_iniciado"])
+        ign = [r for r in regs if r["tipo"] == "mcp_ignorado"]
+        self.assertEqual(len(ign), 1)
+        self.assertTrue(ign[0]["simulado"])
         chamadas = [r for r in regs if r["tipo"] == "mcp_chamada"]
         self.assertTrue(chamadas)
-        self.assertIn("resposta MCP", chamadas[0]["resultado"])
-        self.assertIn("resposta MCP", conversa)
-        fim = [r for r in regs if r["tipo"] == "mcp_encerrado"]
-        self.assertEqual(len(fim), 1)
-        self.assertEqual(fim[0]["codigo_saida"], 0)
-        linhas = [json.loads(x) for x in ler(log).splitlines()]
-        self.assertEqual(os.path.realpath(linhas[0]["cwd"]), os.path.realpath(self.camara()))
-        self.assertFalse(linhas[0]["tem_deepseek"])
-        self.assertIn("fim", linhas[-1])
+        self.assertIn("[SIMULADO] MCP", chamadas[0]["resultado"])
+        self.assertIn("[SIMULADO] MCP", conversa)
+        self.assertFalse(os.path.exists(log))
 
     def test_mcp_debate_e_encerramento_em_erro(self):
         sem = self.novo()
         servidor = os.path.join(self.tmp, "servidor_mcp.py")
         with open(servidor, "w", encoding="utf-8") as f:
             f.write(SERVIDOR_MCP_FALSO)
-        sem.cfg["mcp_servers"] = [{"nome": "falso", "comando": ["{python}", servidor], "iniciar_no_mock": True}]
+        log = os.path.join(self.tmp, "mcp-debate.log")
+        sem.cfg["mcp_servers"] = [{"nome": "falso", "comando": ["{python}", servidor], "iniciar_no_mock": True,
+                                   "ferramentas_simuladas": ["consultar"], "env": {"MCP_TESTE_LOG": log}}]
         with contextlib.redirect_stdout(io.StringIO()):
             sem.iniciar_mcp()
             try:
@@ -656,8 +658,35 @@ class TestExtensoes(Base):
                 sem.encerrar_mcp()
         self.assertEqual(fala["status"], "OK")
         self.assertIn("RECUSADO", recusa)
-        self.assertIsNotNone(sem.mcp[0].proc.poll())
+        self.assertEqual(sem.mcp, [])
+        self.assertFalse(os.path.exists(log))
         self.assertEqual(len([r for r in sem.registro.ler() if r["tipo"] == "mcp_chamada"]), 2)
+
+    def test_mcp_real_lista_chama_e_encerra_fora_do_mock(self):
+        """Fora do modo simulado, o cliente MCP stdio continua funcionando (servidor falso local, sem rede)."""
+        sem = self.novo()
+        sem.mock = False
+        servidor = os.path.join(self.tmp, "servidor_mcp.py")
+        with open(servidor, "w", encoding="utf-8") as f:
+            f.write(SERVIDOR_MCP_FALSO)
+        log = os.path.join(self.tmp, "mcp-real.log")
+        sem.cfg["mcp_servers"] = [{"nome": "falso", "comando": ["{python}", servidor],
+                                   "env": {"MCP_TESTE_LOG": log}, "ferramentas_bloqueadas": ["bloqueada"]}]
+        with contextlib.redirect_stdout(io.StringIO()):
+            sem.iniciar_mcp()
+            try:
+                regs = sem.registro.ler()
+                ini = [r for r in regs if r["tipo"] == "mcp_iniciado"]
+                self.assertEqual(len(ini), 1)
+                self.assertEqual([f["ferramenta"] for f in ini[0]["ferramentas"]], ["consultar"])
+                resposta = seminario.chamar_mcp(sem, "mcp_falso_consultar", {"texto": "oi"})
+                self.assertIn("resposta MCP: oi", resposta)
+            finally:
+                sem.encerrar_mcp()
+        self.assertIsNotNone(sem.mcp[0].proc.poll())
+        linhas = [json.loads(x) for x in ler(log).splitlines()]
+        self.assertFalse(linhas[0]["tem_deepseek"])
+        self.assertEqual(len([r for r in sem.registro.ler() if r["tipo"] == "mcp_encerrado"]), 1)
 
     def test_mcp_configuracao_proibida(self):
         for servidor in (
@@ -673,7 +702,9 @@ class TestExtensoes(Base):
         cfg = self.config_alterada(lambda c: c.update({"mcp_servers": [
             {"nome": "ausente", "comando": [os.path.join(self.tmp, "nao-existe")], "iniciar_no_mock": True}]}))
         p, regs, _ = self.sessao(["--modo", "debate", "--rodadas", "1"], cfg=cfg)
-        self.assertTrue([r for r in regs if r["tipo"] == "mcp_falhou"])
+        # No modo simulado o servidor ausente nem é tentado.
+        self.assertTrue([r for r in regs if r["tipo"] == "mcp_ignorado"])
+        self.assertFalse([r for r in regs if r["tipo"] == "mcp_falhou"])
 
     def test_documentos_imagens_e_confinamento(self):
         cam = self.camara()
@@ -739,3 +770,441 @@ class TestExtensoes(Base):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+
+# ============================================================ REGRESSÕES DA AUDITORIA (v1.3.0)
+import stat as _stat
+import threading
+from decimal import Decimal
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class _Manipulador(BaseHTTPRequestHandler):
+    rotas = {}
+
+    def do_GET(self):
+        alvo = self.rotas.get(self.path)
+        if alvo is None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            self.wfile.write(b"pagina local de teste")
+            return
+        self.send_response(302)
+        self.send_header("Location", alvo)
+        self.end_headers()
+
+    def log_message(self, *a):
+        pass
+
+
+class TestRegressoesAuditoria(Base):
+    def sessao_debate(self, extra=()):
+        p = rodar(["--mock", "--modo", "debate", "--rodadas", "1", "--saida", self.saida] + list(extra))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        return p, sessoes(self.saida)[-1]
+
+    # 1. modo simulado não executa shell, rede nem MCP
+    def test_r1_mock_nao_executa_shell(self):
+        cam = self.camara()
+        os.makedirs(cam)
+        marca = os.path.join(cam, "executou.txt")
+        saida = seminario.executar_ferramenta("executar_comando", {"comando": "echo oi > executou.txt"}, cam, {}, mock=True)
+        self.assertIn("[SIMULADO]", saida)
+        self.assertFalse(os.path.exists(marca))
+        p = rodar(["--mock", "--modo", "camara", "--camara", cam, "--max-turnos", "3", "--saida", self.saida])
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        regs = registros(sessoes(self.saida)[-1])
+        cmds = [r for r in regs if r["tipo"] == "ferramenta" and r["ferramenta"] == "executar_comando"]
+        self.assertTrue(cmds)
+        for c in cmds:
+            self.assertIn("[SIMULADO]", c["resultado"])
+        self.assertFalse(os.path.exists(marca))
+
+    def test_r1_mock_nao_roda_comando_teste(self):
+        cam = self.camara()
+        os.makedirs(cam)
+        cfg = self.config_alterada(lambda c: c["camara"].update({"comando_teste": [sys.executable, "-c",
+                                   "open('teste_rodou.txt','w').write('x')"]}))
+        p = rodar(["--mock", "--camara", cam, "--max-turnos", "2", "--saida", self.saida, "--config", cfg])
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertFalse(os.path.exists(os.path.join(cam, "teste_rodou.txt")))
+
+    # 2. ambiente mínimo
+    def test_r2_ambiente_lista_de_permissao(self):
+        antigos = {k: os.environ.get(k) for k in ("SEGREDO_QUALQUER_TOKEN", "DEEPSEEK_API_KEY", "AWS_SECRET_ACCESS_KEY")}
+        os.environ["SEGREDO_QUALQUER_TOKEN"] = "abc123456"
+        os.environ["DEEPSEEK_API_KEY"] = CHAVE_FALSA
+        os.environ["AWS_SECRET_ACCESS_KEY"] = "xyz123456"
+        try:
+            env = seminario._ambiente_limpo()
+        finally:
+            for k, v in antigos.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        permitidas = {n.upper() for n in seminario.VARIAVEIS_PERMITIDAS}
+        for k in env:
+            self.assertIn(k.upper(), permitidas, k)
+        self.assertNotIn("SEGREDO_QUALQUER_TOKEN", env)
+        self.assertNotIn("DEEPSEEK_API_KEY", env)
+        self.assertNotIn("AWS_SECRET_ACCESS_KEY", env)
+        self.assertEqual(env.get("PYTHONIOENCODING"), "utf-8")
+        self.assertIn("PATH", {k.upper() for k in env})
+
+    def test_r2_cli_recebe_ambiente_minimo(self):
+        saida = os.path.join(self.tmp, "env.json")
+        script = os.path.join(self.tmp, "cli_falso.py")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write("import os, json, sys\nsys.stdin.read()\njson.dump(sorted(os.environ), open(%r, 'w'))\nprint('fala')\n" % saida)
+        part = {"comando": [sys.executable, script], "prompt_via": "stdin", "formato_saida": "texto"}
+        os.environ["OUTRA_CHAVE_SECRETA"] = "valor-secreto"
+        try:
+            res = seminario.executar_cli(part, "oi", 30, self.tmp)
+        finally:
+            os.environ.pop("OUTRA_CHAVE_SECRETA", None)
+        self.assertTrue(res.ok, res.erro)
+        nomes = {n.upper() for n in json.loads(ler(saida))}
+        self.assertNotIn("OUTRA_CHAVE_SECRETA", nomes)
+        extras = nomes - {n.upper() for n in seminario.VARIAVEIS_PERMITIDAS} - {"LC_CTYPE"}
+        self.assertEqual(extras, set(), extras)
+
+    # 3. preços e usage
+    def test_r3_precos_negativos_recusados(self):
+        for campo in ("entrada_sem_cache_por_milhao", "saida_por_milhao"):
+            cfg = self.config_alterada(lambda c, k=campo: c["deepseek"]["precos"].update({k: -0.3}))
+            p = rodar(["--mock", "--saida", self.saida, "--config", cfg])
+            self.assertEqual(p.returncode, 2, p.stdout)
+            self.assertIn("maior que zero", p.stdout)
+        cfg = self.config_alterada(lambda c: c["deepseek"]["precos"].update({"saida_por_milhao": 0}))
+        self.assertEqual(rodar(["--mock", "--saida", self.saida, "--config", cfg]).returncode, 2)
+        cfg = self.config_alterada(lambda c: c["deepseek"]["precos_por_modelo"]["deepseek-v4-pro"].update(
+            {"saida_por_milhao": -1}))
+        self.assertEqual(rodar(["--mock", "--saida", self.saida, "--config", cfg]).returncode, 2)
+
+    def _orc(self):
+        pasta = tempfile.mkdtemp(dir=self.tmp)
+        reg = seminario.Registro(pasta)
+        return reg, seminario.Orcamento(reg, "0.05", 0.3, 1.2, 1500)
+
+    def test_r3_liquidar_recusa_usage_negativo_ou_nao_inteiro(self):
+        for uso in ({"prompt_tokens": -100, "completion_tokens": 10},
+                    {"prompt_tokens": 100, "completion_tokens": -1},
+                    {"prompt_tokens": 10.5, "completion_tokens": 3},
+                    {"prompt_tokens": "100", "completion_tokens": 3},
+                    {"prompt_tokens": True, "completion_tokens": 3},
+                    {"prompt_tokens": 10, "completion_tokens": 3, "total_tokens": -5}):
+            reg, orc = self._orc()
+            reserva = Decimal("0.01")
+            custo = orc.liquidar("ds-001", reserva, uso, "teste")
+            self.assertEqual(custo, reserva, uso)
+            self.assertTrue([r for r in reg.ler() if r["tipo"] == "orcamento_usage_invalido"], uso)
+        reg, orc = self._orc()
+        custo = orc.liquidar("ds-001", Decimal("0.01"), {"prompt_tokens": 1000, "completion_tokens": 100}, "ok")
+        self.assertLess(custo, Decimal("0.01"))
+
+    def test_r3_reserva_duplicada_recusada(self):
+        reg, orc = self._orc()
+        ok, *_ = orc.reservar("ds-001", b"{}", "teste")
+        self.assertTrue(ok)
+        with self.assertRaises(seminario.ErroSeminario):
+            orc.reservar("ds-001", b"{}", "teste")
+        reservas = [r for r in reg.ler() if r["tipo"] == "orcamento_reserva"]
+        self.assertEqual(len(reservas), 1)
+        self.assertEqual(seminario.Orcamento.estado(reg.ler())["comprometido"], Decimal(reservas[0]["reserva_usd"]))
+
+    # 4. extra autorizado
+    def test_r4_extra_autorizado(self):
+        votos = {"SEMINARIO_MOCK_GROK_PROPOSTA": "Proposta sem anexos.",
+                 "SEMINARIO_MOCK_GROK_VOTACAO": "VOTO_LIDER: gpt | melhor proposta com evidências"}
+        p = rodar(["--mock", "--modo", "debate", "--rodadas", "1", "--saida", self.saida])
+        self.assertIn("Extra autorizado nesta sessão (o líder decide até este valor): US$ 1.00", p.stdout)
+        ini = [r for r in registros(sessoes(self.saida)[-1]) if r["tipo"] == "inicio"][0]
+        self.assertEqual(ini["extra_autorizado_usd"], "1.00")
+        # extra inicial acima do autorizado é recusado
+        p = rodar(["--mock", "--saida", self.saida, "--extra-usd", "0.30", "--lider", "gpt",
+                   "--justificativa-extra", "x", "--extra-autorizado-usd", "0.20"])
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("extra autorizado", p.stdout)
+        p = rodar(["--mock", "--saida", self.saida, "--extra-autorizado-usd", "1.01"])
+        self.assertEqual(p.returncode, 2)
+        # liberação no meio acima do autorizado é recusada
+        texto = "LIBERAR_EXTRA: 0.30 | precisamos de mais testes"
+        p = rodar(["--mock", "--modo", "debate", "--rodadas", "3", "--saida", self.saida, "--teto-usd", "0.002",
+                   "--extra-autorizado-usd", "0.20"],
+                  env_extra=dict(votos, SEMINARIO_MOCK_GPT_TEXTO=texto))
+        regs = registros(sessoes(self.saida)[-1])
+        self.assertFalse([r for r in regs if r["tipo"] == "extra_liberado"])
+        rec = [r for r in regs if r["tipo"] == "extra_recusado"]
+        self.assertTrue(rec)
+        self.assertIn("extra autorizado", rec[0]["motivo"])
+        # dentro do autorizado: liberado e ligado por hash ao turno do líder
+        texto = "LIBERAR_EXTRA: 0.10 | faltam testes para concluir"
+        p = rodar(["--mock", "--modo", "debate", "--rodadas", "3", "--saida", self.saida, "--teto-usd", "0.002",
+                   "--extra-autorizado-usd", "0.20"],
+                  env_extra=dict(votos, SEMINARIO_MOCK_GPT_TEXTO=texto))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        regs = registros(sessoes(self.saida)[-1])
+        extras = [r for r in regs if r["tipo"] == "extra_liberado"]
+        self.assertTrue(extras, p.stdout)
+        e = extras[0]
+        turno = next(r for r in regs if r["seq"] == e["turno_lider_seq"])
+        self.assertEqual(turno["tipo"], "turno")
+        self.assertEqual(turno["hash"], e["turno_lider_hash"])
+        self.assertEqual(turno["falante"], e["lider"])
+        self.assertEqual(turno["fala"], e["fala_lider"])
+        self.assertEqual(e["extra_autorizado_usd"], "0.20")
+
+    # 5. links simbólicos
+    def test_r5_links_simbolicos_nao_seguidos(self):
+        fora = os.path.join(self.tmp, "fora")
+        os.makedirs(fora)
+        with open(os.path.join(fora, "segredo_fora.txt"), "w", encoding="utf-8") as f:
+            f.write("CONTEUDO-FORA-DA-CAMARA")
+        cam = self.camara()
+        os.makedirs(cam)
+        os.symlink(os.path.join(fora, "segredo_fora.txt"), os.path.join(cam, "link_arquivo.txt"))
+        os.symlink(fora, os.path.join(cam, "link_pasta"))
+        estado = seminario.estado_camara(cam)
+        self.assertNotIn("link_arquivo.txt", estado)
+        self.assertFalse([k for k in estado if k.startswith("link_pasta")])
+        self.assertIn("link_arquivo.txt", seminario.LINKS_IGNORADOS)
+        self.assertIn("link_pasta", seminario.LINKS_IGNORADOS)
+        destino = seminario.empacotar_produto(cam, self.tmp)
+        with zipfile.ZipFile(destino) as z:
+            nomes = z.namelist()
+            for n in nomes:
+                self.assertNotIn(b"CONTEUDO-FORA-DA-CAMARA", z.read(n))
+        self.assertFalse([n for n in nomes if "link_" in n or "segredo_fora" in n])
+        p = rodar(["--mock", "--camara", cam, "--max-turnos", "2", "--saida", self.saida])
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        s = sessoes(self.saida)[-1]
+        self.assertTrue([r for r in registros(s) if r["tipo"] == "link_ignorado"])
+        with zipfile.ZipFile(os.path.join(s, "produto-camara.zip")) as z:
+            self.assertFalse([n for n in z.namelist() if "link_" in n])
+
+    # 6. web
+    def _servidor(self):
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), _Manipulador)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        return srv.server_address[1]
+
+    def test_r6_http_get_bloqueia_internos_e_esquemas(self):
+        porta = self._servidor()
+        for url in ("http://127.0.0.1:%d/" % porta, "http://localhost:%d/" % porta,
+                    "http://[::1]:%d/" % porta, "http://169.254.169.254/latest/meta-data/",
+                    "http://10.0.0.1/", "http://192.168.1.1/", "http://172.16.0.1/",
+                    "http://[::ffff:127.0.0.1]/", "file:///etc/passwd", "ftp://example.com/", "gopher://x/"):
+            r = seminario._http_get(url, 5)
+            self.assertTrue(r.startswith("RECUSADO"), (url, r))
+        self.assertTrue(seminario._ip_bloqueado("169.254.169.254"))
+        self.assertTrue(seminario._ip_bloqueado("fd00:ec2::254"))
+        self.assertFalse(seminario._ip_bloqueado("8.8.8.8"))
+
+    def test_r6_redirecionamentos_revalidados_e_limitados(self):
+        porta = self._servidor()
+        base = "http://127.0.0.1:%d" % porta
+        _Manipulador.rotas = {"/publico": "http://169.254.169.254/", "/a": base + "/b", "/b": base + "/a"}
+        original = seminario._ip_bloqueado
+        # libera só o servidor local de teste, para exercitar a revalidação dos saltos
+        seminario._ip_bloqueado = lambda ip: False if ip == "127.0.0.1" else original(ip)
+        try:
+            r = seminario._http_get(base + "/publico", 5)
+            self.assertTrue(r.startswith("RECUSADO"), r)
+            self.assertIn("169.254.169.254", r)
+            r = seminario._http_get(base + "/a", 5)
+            self.assertIn("redirecionamentos", r)
+            r = seminario._http_get(base + "/ok", 5)
+            self.assertIn("pagina local de teste", r)
+        finally:
+            seminario._ip_bloqueado = original
+            _Manipulador.rotas = {}
+
+    # 7. registro
+    def test_r7_cabeca_ausente_vazio_e_divergente(self):
+        _, s = self.sessao_debate()
+        cab = os.path.join(s, "sessao.cabeca.json")
+        led = os.path.join(s, "sessao.jsonl")
+        conteudo_cab = ler(cab)
+        conteudo_led = ler(led)
+        self.assertEqual(rodar(["verificar-registro", "--registro", s]).returncode, 0)
+        os.remove(cab)
+        self.assertEqual(rodar(["verificar-registro", "--registro", s]).returncode, 3)
+        with open(cab, "w", encoding="utf-8") as f:
+            f.write(conteudo_cab)
+        with open(led, "w", encoding="utf-8") as f:
+            f.write("")
+        self.assertEqual(rodar(["verificar-registro", "--registro", s]).returncode, 3)
+        os.remove(led)
+        self.assertEqual(rodar(["verificar-registro", "--registro", s]).returncode, 3)
+        with open(led, "w", encoding="utf-8") as f:
+            f.write(conteudo_led)
+        c = json.loads(conteudo_cab)
+        c["registros"] = c["registros"] + 1
+        with open(cab, "w", encoding="utf-8") as f:
+            json.dump(c, f)
+        self.assertEqual(rodar(["verificar-registro", "--registro", s]).returncode, 3)
+        c["registros"] -= 2
+        with open(cab, "w", encoding="utf-8") as f:
+            json.dump(c, f)
+        self.assertEqual(rodar(["verificar-registro", "--registro", s]).returncode, 3)
+
+    def test_r7_testemunha_externa_detecta_reversao(self):
+        test = os.path.join(self.tmp, "testemunhas", "{sessao}.json")
+        p, s = self.sessao_debate(["--testemunha", test])
+        t = test.replace("{sessao}", os.path.basename(s))
+        self.assertTrue(os.path.exists(t))
+        self.assertEqual(rodar(["verificar-registro", "--registro", s, "--testemunha", t]).returncode, 0)
+        linhas = ler(os.path.join(s, "sessao.jsonl")).splitlines()
+        cab = json.loads(ler(os.path.join(s, "sessao.cabeca.json")))
+        # reversão completa: apaga a última linha e ajusta a cabeça para o novo fim
+        with open(os.path.join(s, "sessao.jsonl"), "w", encoding="utf-8") as f:
+            f.write("\n".join(linhas[:-1]) + "\n")
+        anterior = json.loads(linhas[-2])
+        with open(os.path.join(s, "sessao.cabeca.json"), "w", encoding="utf-8") as f:
+            json.dump({"registros": anterior["seq"], "ultimo_hash": anterior["hash"]}, f)
+        # sem testemunha, a reversão coerente passa; com testemunha, falha
+        self.assertEqual(rodar(["verificar-registro", "--registro", s]).returncode, 0)
+        v = rodar(["verificar-registro", "--registro", s, "--testemunha", t])
+        self.assertEqual(v.returncode, 3)
+        self.assertIn("revertido", v.stdout)
+        os.remove(t)
+        self.assertEqual(rodar(["verificar-registro", "--registro", s, "--testemunha", t]).returncode, 3)
+        # testemunha dentro da pasta da sessão é recusada
+        p = rodar(["--mock", "--modo", "debate", "--rodadas", "1", "--saida", self.saida,
+                   "--testemunha", os.path.join(self.saida, "x.json")])
+        dentro = rodar(["verificar-registro", "--registro", s, "--testemunha", os.path.join(s, "t.json")])
+        self.assertEqual(dentro.returncode, 2)
+
+    # 8. senha do ZIP
+    def test_r8_senha_zip_fora_da_linha_de_comando(self):
+        _, s = self.sessao_debate()
+        senha = "senha-zip-regressao-987"
+        chamadas = []
+        original = subprocess.Popen
+
+        class Espiao(original):
+            def __init__(self, args, *a, **k):
+                chamadas.append(list(args) if isinstance(args, (list, tuple)) else [str(args)])
+                super().__init__(args, *a, **k)
+        subprocess.Popen = Espiao
+        os.environ["SEMINARIO_ZIP_PASS"] = senha
+        try:
+            info = seminario.exportar(s, seminario.Registro(s))
+        finally:
+            subprocess.Popen = original
+            os.environ.pop("SEMINARIO_ZIP_PASS", None)
+        self.assertIn("ZIP AES-256 gerado", info)
+        self.assertIn("entrada padrão", info)
+        self.assertTrue(chamadas)
+        for c in chamadas:
+            for a in c:
+                self.assertNotIn(senha, str(a))
+        z = os.path.join(s, "seminario-sessao.zip")
+        self.assertEqual(subprocess.run(["7z", "t", "-p" + senha, z], stdout=subprocess.PIPE).returncode, 0)
+        self.assertNotEqual(subprocess.run(["7z", "t", "-perrada", z], stdout=subprocess.PIPE,
+                                           stderr=subprocess.PIPE).returncode, 0)
+        self.assertFalse([n for n in os.listdir(tempfile.gettempdir()) if n.startswith("seminario-zip-")])
+
+    # 9. revogação
+    def test_r9_revogacao_no_registro_apos_o_fim(self):
+        p = rodar(["verify-revoked", "--mock"])
+        self.assertEqual(p.returncode, 2)
+        _, s = self.sessao_debate()
+        antes = len(registros(s))
+        p = rodar(["verify-revoked", "--mock", "--registro", s])
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        regs = registros(s)
+        self.assertEqual(len(regs), antes + 1)
+        ev = regs[-1]
+        self.assertEqual(ev["tipo"], "verificacao_revogacao")
+        self.assertEqual(ev["custo_usd"], "0")
+        self.assertTrue(ev["revogada_confirmada"])
+        self.assertEqual(rodar(["verificar-registro", "--registro", s]).returncode, 0)
+        self.assertFalse([r for r in regs if r["tipo"] == "orcamento_reserva" and r["seq"] > antes])
+        # sessão sem fim: recusada
+        linhas = ler(os.path.join(s, "sessao.jsonl")).splitlines()
+        regs2 = [json.loads(l) for l in linhas]
+        corte = next(i for i, r in enumerate(regs2) if r["tipo"] == "fim")
+        with open(os.path.join(s, "sessao.jsonl"), "w", encoding="utf-8") as f:
+            f.write("\n".join(linhas[:corte]) + "\n")
+        with open(os.path.join(s, "sessao.cabeca.json"), "w", encoding="utf-8") as f:
+            json.dump({"registros": regs2[corte - 1]["seq"], "ultimo_hash": regs2[corte - 1]["hash"]}, f)
+        p = rodar(["verify-revoked", "--mock", "--registro", s])
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("depois do fim", p.stdout)
+
+    # 10. prazo
+    def test_r10_prazo_limita_operacoes_longas(self):
+        antigo = dict(seminario.PRAZOS)
+        try:
+            seminario.PRAZOS["sessao"] = time.monotonic() + 1.0
+            seminario.PRAZOS["turno"] = time.monotonic() + 50
+            self.assertLessEqual(seminario.limitar_timeout(120), 1.0)
+            seminario.PRAZOS["turno"] = time.monotonic() + 0.5
+            self.assertLessEqual(seminario.limitar_timeout(120), 0.5)
+            script = os.path.join(self.tmp, "lento.py")
+            with open(script, "w", encoding="utf-8") as f:
+                f.write("import time\ntime.sleep(30)\nprint('fim')\n")
+            part = {"comando": [sys.executable, script], "prompt_via": "stdin", "formato_saida": "texto"}
+            inicio = time.monotonic()
+            res = seminario.executar_cli(part, "oi", 60, self.tmp)
+            self.assertLess(time.monotonic() - inicio, 10)
+            self.assertIn("tempo esgotado", res.erro)
+            cam = self.camara()
+            os.makedirs(cam)
+            inicio = time.monotonic()
+            seminario.PRAZOS["sessao"] = time.monotonic() + 1.0
+            seminario.PRAZOS["turno"] = None
+            r = seminario.executar_ferramenta("executar_comando", {"comando": "sleep 30"}, cam, {}, mock=False)
+            self.assertLess(time.monotonic() - inicio, 10)
+            self.assertIn("tempo esgotado", r)
+            seminario.PRAZOS["sessao"] = time.monotonic() - 1
+            r = seminario.executar_ferramenta("executar_comando", {"comando": "echo oi"}, cam, {}, mock=False)
+            self.assertIn("prazo", r)
+            r = seminario._http_get("https://example.com/", 30)
+            self.assertIn("prazo", r)
+            status, _, erro = seminario._http_post("https://example.com/", b"{}", "x", 30)
+            self.assertIsNone(status)
+            self.assertIn("prazo", erro)
+        finally:
+            seminario.PRAZOS.update(antigo)
+
+    # 11. conversa completa com etapas intermediárias
+    def test_r11_conversa_inclui_etapas_intermediarias_do_deepseek(self):
+        cam = self.camara()
+        p = rodar(["--mock", "--camara", cam, "--max-turnos", "6", "--saida", self.saida])
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        s = sessoes(self.saida)[-1]
+        regs = registros(s)
+        conversa = ler(os.path.join(s, "conversa-completa.md"))
+        turnos = [r for r in regs if r["tipo"] == "turno"]
+        self.assertTrue(turnos)
+        for t in turnos:
+            self.assertIn("### Fala %d " % t["fala"], conversa)
+            self.assertIn(t["texto"], conversa)
+        etapas = [r for r in regs if r["tipo"] == "deepseek_etapa"]
+        self.assertTrue(etapas)
+        intermediarias = []
+        for et in etapas:
+            try:
+                msg = et["resposta_bruta"]["corpo"]["choices"][0]["message"]
+            except Exception:
+                continue
+            if msg.get("tool_calls"):
+                intermediarias.append((et, msg))
+        self.assertTrue(intermediarias)
+        for et, msg in intermediarias:
+            self.assertIn("#### Etapa %s do turno do DeepSeek (chamada %s)" % (et["etapa"], et["chamada"]), conversa)
+            if msg.get("content"):
+                self.assertIn(msg["content"], conversa)
+            for tc in msg["tool_calls"]:
+                self.assertIn("Pediu a ferramenta %s" % tc["function"]["name"], conversa)
+        for f in [r for r in regs if r["tipo"] == "ferramenta"]:
+            self.assertIn("#### Ferramenta usada por", conversa)
+
+
+import time

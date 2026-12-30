@@ -102,6 +102,9 @@ Remove-Item Env:DEEPSEEK_API_KEY
 | `--max-ferramentas-por-turno <n>` | Máximo de ferramentas que o DeepSeek pode usar num turno. Padrão: 15. |
 | `--imagens <arquivo> [...]` | Anexa imagens à sessão (seção 14). |
 | `--config <arquivo>` | Outra configuração. |
+| `--extra-autorizado-usd <valor>` | Extra máximo que o líder pode liberar nesta sessão, de 0 a 1.00. Padrão: 1.00 (seção 6). |
+| `--testemunha <arquivo>` | Testemunha externa do registro, fora da pasta da sessão (seção 16). Pode conter `{sessao}`, trocado pelo nome da pasta da sessão. Também pode ser definida em `testemunha_externa` na configuração. |
+| `--registro <pasta>` | Pasta da sessão, usada por `verificar-registro` e por `verify-revoked`. |
 
 Exemplo com resumo parcial a cada 2 rodadas:
 
@@ -123,6 +126,12 @@ Pedir um extra inicial para o caso de `grok` ser eleito líder da rodada 1:
 python .\seminario.py --extra-usd 0.20 --lider grok --justificativa-extra "mais rodadas para fechar o plugin"
 ```
 
+**Extra autorizado por sessão.** Pela regra do Edmilson, quem comanda a sessão decide se usa o extra. Esse poder fica limitado ao extra autorizado da sessão, definido com `--extra-autorizado-usd X` (X entre 0 e 1,00; padrão 1,00). O valor aparece na tela no início, fica gravado no evento `inicio` e em cada liberação. O líder pode liberar, com justificativa, até que o extra total chegue a X. Um pedido acima disso é recusado e registrado como `extra_recusado`. O teto absoluto de US$ 1,05 continua valendo. Cada liberação (`extra_liberado`) fica ligada por hash ao turno do líder que a decidiu: os campos `turno_lider_seq`, `turno_lider_hash` e `turno_lider_fala` apontam para esse turno no registro.
+
+```powershell
+python .\seminario.py --extra-autorizado-usd 0.20
+```
+
 Liberar o extra no meio da sessão: quando o teto for atingido, se a última fala do líder tiver uma linha assim, o extra é aplicado (até US$ 1,00 no total), aparece na tela e fica gravado:
 
 ```text
@@ -133,6 +142,9 @@ Como o teto é protegido:
 
 - Antes de cada chamada, o programa reserva o custo do pior caso: os bytes UTF-8 do pedido pelo preço de entrada sem cache, mais `max_tokens` pelo preço de saída. Se o que já foi gasto, mais o reservado, mais esse pior caso passar do teto, a chamada não é enviada.
 - Cada ida à API dentro de um turno com ferramentas também passa por essa reserva.
+- Os preços precisam ser maiores que zero. Preço negativo, zero ou inválido faz o programa recusar a execução.
+- Um `usage` com tokens negativos ou não inteiros é recusado: a reserva integral continua contando, e o caso fica registrado como `orcamento_usage_invalido`.
+- Um id de chamada já reservado não pode ser reservado de novo (`orcamento_reserva_duplicada`), para que uma reserva repetida nunca conte uma vez só.
 - Os preços ficam na configuração, com a fonte oficial (https://api-docs.deepseek.com/quick_start/pricing, consultada em 30/12/2026) e usam a tarifa de pico, a mais cara. Se os preços estiverem ausentes ou tiverem mais de 30 dias, o programa se recusa a rodar.
 - Se o programa cair ou a resposta não chegar depois do envio, a reserva continua contando e a chamada não é repetida.
 - Quando a resposta traz o campo `usage`, o custo é acertado por ele.
@@ -166,6 +178,9 @@ Cada sessão cria uma pasta em `superlab\seminario\sessoes\`, com nome `simulado
 - `manifest.json`: os hashes SHA-256 dos arquivos;
 - `produto-camara.zip`: o conteúdo final da câmara (só no modo câmara);
 - `seminario-sessao.zip`: o pacote AES-256, se o 7-Zip e a senha estiverem disponíveis.
+- `sessao.cabeca.json`: a cabeça do registro (quantidade de registros e último hash).
+
+**Senha do ZIP.** A senha nunca vai na linha de comando do 7-Zip, onde poderia aparecer na lista de processos. O 7-Zip é chamado com `-p` sem valor e lê a senha da entrada padrão (um pipe). Depois, `7z l -slt` confere que todas as entradas estão cifradas. Se essa conferência falhar, o ZIP é apagado e refeito com a senha gravada num arquivo temporário de permissão restrita (0600), fora da pasta da sessão, que é apagado logo em seguida; também nesse caso a senha chega ao 7-Zip pela entrada padrão, redirecionada do arquivo.
 
 A câmara em si fica em `C:\Users\superlab-horus\SUPERLAB-HORUS\camara\<sessao>`, ou na pasta passada em `--camara`.
 
@@ -173,13 +188,13 @@ Antes de exportar, o programa procura o valor da chave e da senha do ZIP nos arq
 
 ## 9. Provar que a chave foi revogada
 
-Depois de revogar a chave no painel do DeepSeek, coloque a chave revogada na variável e rode:
+Depois de revogar a chave no painel do DeepSeek, coloque a chave revogada na variável e rode, apontando para a pasta da sessão encerrada:
 
 ```powershell
-python .\seminario.py verify-revoked
+python .\seminario.py verify-revoked --registro .\sessoes\<pasta-da-sessao>
 ```
 
-O programa faz uma única chamada. Se a resposta for **401**, a revogação fica confirmada e gravada. Qualquer outra resposta significa que a revogação não foi confirmada.
+A verificação só é aceita **depois do fim da sessão** (o registro precisa ter o evento `fim`) e exige `--registro`. O programa faz uma única chamada. Se a resposta for **401**, a revogação fica confirmada. Qualquer outra resposta significa que a revogação não foi confirmada. O resultado é acrescentado ao registro da própria sessão como evento `verificacao_revogacao`, com `custo_usd` igual a 0, e entra na cadeia de hashes.
 
 ## 10. Como me mandar o resultado
 
@@ -376,11 +391,33 @@ Depois rode com `--config .\seminario_config_mcp.json`.
 
 O programa inicia somente servidores stdio, na pasta da câmara; faz a inicialização do MCP, chama `tools/list` (inclusive as páginas seguintes) e oferece as ferramentas ao DeepSeek. Cada chamada é registrada. No fim, mesmo em caso de erro, os servidores são encerrados. As chamadas seguintes do DeepSeek continuam sujeitas ao orçamento e ao limite de ferramentas por turno.
 
-Campos opcionais: `ferramentas_permitidas`, `ferramentas_bloqueadas`, `habilitado`, `obrigatorio`, `timeout_inicio_s`, `timeout_s` e `env` (somente valores sem segredo). No modo `--mock`, servidores externos não são iniciados, a menos que tenham `"iniciar_no_mock": true`.
+Campos opcionais: `ferramentas_permitidas`, `ferramentas_bloqueadas`, `habilitado`, `obrigatorio`, `timeout_inicio_s`, `timeout_s` e `env` (somente valores sem segredo). No modo `--mock`, nenhum servidor MCP é iniciado, mesmo com `"iniciar_no_mock": true`. As ferramentas listadas em `ferramentas_simuladas` (ou em `ferramentas_permitidas`) aparecem para o DeepSeek simulado, e cada chamada devolve uma resposta `[SIMULADO]`, registrada como `mcp_chamada`.
 
-O Codex e o Grok recebem o token do GitHub do ambiente para poderem usar os próprios conectores MCP. O DeepSeek e os comandos de ferramentas dele não recebem esse token. A exportação procura a chave do DeepSeek, a senha do ZIP e os tokens antes de gerar os arquivos.
+**Ambiente dos subprocessos.** Todos os subprocessos (Codex, Grok, comandos do DeepSeek, comando de teste, programas auxiliares, servidores MCP e 7-Zip) recebem só um ambiente mínimo: `PATH`, `SystemRoot`, `TEMP`, `TMP`, `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `LANG` e `PYTHONIOENCODING`. Todo o resto fica de fora, inclusive chaves, tokens e senhas. Os logins do Codex e do Grok ficam nas pastas do perfil (`APPDATA`, `LOCALAPPDATA`, `USERPROFILE`), que continuam disponíveis. A única exceção são as variáveis listadas em `env_vars` de um servidor MCP, repassadas só a esse servidor. Por isso, se o Codex ou o Grok precisarem de um token para os próprios conectores, configure-o no arquivo de configuração do próprio CLI, e não por variável de ambiente herdada. A exportação procura a chave do DeepSeek, a senha do ZIP e os tokens antes de gerar os arquivos.
 
 Ao terminar:
 ~~~powershell
 Remove-Item Env:GITHUB_PERSONAL_ACCESS_TOKEN
 ~~~
+
+
+## 16. Correções da auditoria (versão 1.3.0)
+
+1. **Modo simulado.** Com `--mock`, `executar_comando` não chama o shell, `buscar_web` e `abrir_url` não acessam a rede, o `comando_teste` da câmara não roda, os programas auxiliares (pdftotext, tesseract, conversores) não são chamados e nenhum servidor MCP é iniciado. Tudo isso é simulado e registrado como `[SIMULADO]`.
+2. **Ambiente mínimo** para todos os subprocessos (seção 15).
+3. **Preços e uso.** Preços precisam ser maiores que zero; `usage` negativo ou não inteiro é recusado; id de chamada repetido é recusado (seção 6).
+4. **Extra autorizado.** O líder decide o extra, até `--extra-autorizado-usd` (padrão 1,00), e cada liberação fica ligada por hash ao turno do líder (seção 6).
+5. **Links simbólicos e junções.** Ao ler o estado da câmara, listar arquivos e gerar `produto-camara.zip`, links simbólicos e junções nunca são seguidos. Eles são pulados e registrados como `link_ignorado`. A verificação usa `os.lstat` e confere se o caminho real continua dentro da câmara.
+6. **Acesso à web do DeepSeek.** Só `http` e `https`. O host é resolvido antes da conexão, e endereços privados, locais (loopback), link-local, de metadados da nuvem e reservados são recusados. A conexão é feita direto ao IP já conferido. Cada redirecionamento passa pela mesma verificação, com no máximo 3 redirecionamentos.
+7. **Verificação do registro.** `verificar-registro` falha se o arquivo de cabeça (`sessao.cabeca.json`) sumiu, se o registro está vazio mas a cabeça existe, ou se a cabeça não bate com o fim do registro. Com uma testemunha externa (`--testemunha`), que guarda a quantidade de registros e o último hash fora da pasta da sessão, a verificação também falha se o registro foi revertido para um ponto anterior ao da testemunha, se diverge dela ou se a testemunha sumiu.
+
+   ```powershell
+   python .\seminario.py --testemunha C:\Users\superlab-horus\SUPERLAB-HORUS\testemunhas\{sessao}.json
+   python .\seminario.py verificar-registro --registro .\sessoes\<pasta-da-sessao> --testemunha C:\Users\superlab-horus\SUPERLAB-HORUS\testemunhas\<pasta-da-sessao>.json
+   ```
+
+   Sem testemunha, uma reversão que também reescreva a cabeça de forma coerente não é detectada. Por isso a testemunha é recomendada nas sessões ao vivo.
+8. **Senha do ZIP** fora da linha de comando (seção 8).
+9. **Revogação** registrada na sessão, com custo zero, só depois do fim (seção 9).
+10. **Prazo.** O tempo máximo da câmara vale também dentro das operações longas. Cada chamada de CLI, da API, de ferramenta, de MCP, de teste ou auxiliar recebe como tempo limite o menor valor entre o seu próprio limite, o tempo restante do turno e o tempo restante da sessão. Se o prazo já acabou, a operação nem começa.
+11. **Conversa completa.** `conversa-completa.md` inclui todas as falas e também as etapas intermediárias dos turnos do DeepSeek com ferramentas (`deepseek_etapa`), com o texto e as ferramentas pedidas em cada etapa, além das chamadas MCP.

@@ -7,6 +7,11 @@ A chave do DeepSeek é lida apenas da variável de ambiente DEEPSEEK_API_KEY e n
 """
 import argparse
 import datetime as dt
+import http.client
+import ipaddress
+import socket
+import ssl
+import stat
 import hashlib
 import json
 import os
@@ -21,7 +26,7 @@ import urllib.parse
 import urllib.request
 from decimal import Decimal, InvalidOperation, ROUND_UP
 
-VERSAO = "1.2.0"
+VERSAO = "1.3.0"
 GENESE = "0" * 64
 ENV_CHAVE = "DEEPSEEK_API_KEY"
 ENV_ZIP = "SEMINARIO_ZIP_PASS"
@@ -32,6 +37,8 @@ TETO_BASE_PADRAO = Decimal("0.05")
 TETO_BASE_MAXIMO = Decimal("0.05")
 EXTRA_MAXIMO = Decimal("1.00")
 TETO_ABSOLUTO = Decimal("1.05")
+EXTRA_AUTORIZADO_PADRAO = Decimal("1.00")
+MAX_REDIRECIONAMENTOS = 3
 RE_LIBERAR = re.compile(r"^\s*LIBERAR_EXTRA:\s*([0-9]+(?:[.,][0-9]+)?)\s*\|\s*(.+?)\s*$")
 
 
@@ -138,11 +145,33 @@ class TravaArquivo:
 class Registro:
     """Registro JSONL somente de acréscimo, com cadeia de hashes SHA-256."""
 
-    def __init__(self, pasta):
+    def __init__(self, pasta, testemunha=None):
         self.pasta = pasta
         self.caminho = os.path.join(pasta, "sessao.jsonl")
         self.cabeca = os.path.join(pasta, "sessao.cabeca.json")
         self.trava = os.path.join(pasta, "sessao.lock")
+        self.testemunha = os.path.abspath(testemunha) if testemunha else None
+        if self.testemunha:
+            base = os.path.normcase(os.path.realpath(pasta))
+            alvo = os.path.normcase(os.path.realpath(self.testemunha))
+            if alvo == base or alvo.startswith(base.rstrip(os.sep) + os.sep):
+                raise ErroSeminario("A testemunha externa precisa ficar fora da pasta da sessão: " + self.testemunha)
+
+    def _ler_testemunha(self):
+        with open(self.testemunha, "r", encoding="utf-8") as f:
+            return json.load(f)
+
+    def _gravar_testemunha(self, seq, ultimo_hash):
+        if not self.testemunha:
+            return
+        os.makedirs(os.path.dirname(self.testemunha) or ".", exist_ok=True)
+        tmp = self.testemunha + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"sessao": os.path.basename(os.path.abspath(self.pasta)), "registros": seq,
+                       "ultimo_hash": ultimo_hash, "atualizado_utc": agora()[0]}, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, self.testemunha)
 
     def _ler_linhas(self):
         if not os.path.exists(self.caminho):
@@ -168,16 +197,41 @@ class Registro:
                 return False, registros, "conteúdo alterado na linha %d" % i
             anterior = h
             registros.append(reg)
-        if os.path.exists(self.cabeca):
+        if not os.path.exists(self.cabeca):
+            if registros:
+                return False, registros, "arquivo de cabeça ausente (apagado?)"
+        else:
             try:
                 with open(self.cabeca, "r", encoding="utf-8") as f:
                     cab = json.load(f)
-            except ValueError:
+            except (ValueError, OSError):
                 return False, registros, "arquivo de cabeça ilegível"
-            if cab.get("registros", 0) > len(registros):
-                return False, registros, "o registro tem menos linhas do que a cabeça indica (linhas finais apagadas?)"
-            if cab.get("registros", 0) == len(registros) and cab.get("ultimo_hash") != anterior:
+            if not isinstance(cab, dict):
+                return False, registros, "arquivo de cabeça ilegível"
+            if not registros:
+                return False, registros, "o registro está vazio, mas a cabeça existe (registro apagado?)"
+            if cab.get("registros") != len(registros):
+                return False, registros, ("a cabeça indica %s registro(s), mas o registro tem %d "
+                                          "(linhas finais apagadas ou cabeça adulterada?)" % (cab.get("registros"), len(registros)))
+            if cab.get("ultimo_hash") != anterior:
                 return False, registros, "a cabeça não confere com o último hash"
+        if self.testemunha:
+            if os.path.exists(self.testemunha):
+                try:
+                    t = self._ler_testemunha()
+                    t_seq = int(t["registros"])
+                    t_hash = t["ultimo_hash"]
+                except (ValueError, OSError, KeyError, TypeError):
+                    return False, registros, "testemunha externa ilegível"
+                if t.get("sessao") not in (None, os.path.basename(os.path.abspath(self.pasta))):
+                    return False, registros, "a testemunha externa pertence a outra sessão"
+                if len(registros) < t_seq:
+                    return False, registros, ("o registro foi revertido: tem %d registro(s), mas a testemunha externa "
+                                              "registra %d" % (len(registros), t_seq))
+                if t_seq >= 1 and registros[t_seq - 1].get("hash") != t_hash:
+                    return False, registros, "o registro diverge da testemunha externa na posição %d" % t_seq
+            elif registros:
+                return False, registros, "testemunha externa ausente (apagada?)"
         return True, registros, "íntegro"
 
     def ler(self):
@@ -205,6 +259,7 @@ class Registro:
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(tmp, self.cabeca)
+            self._gravar_testemunha(reg["seq"], reg["hash"])
             return reg
 
 
@@ -268,6 +323,13 @@ class Orcamento:
 
     def reservar(self, chamada, corpo_bytes, contexto):
         with TravaArquivo(self.registro.trava + ".orcamento"):
+            for r in self.registro.ler():
+                if r.get("tipo") == "orcamento_reserva" and r.get("chamada") == chamada:
+                    self.registro.acrescentar({
+                        "tipo": "orcamento_reserva_duplicada", "chamada": chamada, "contexto": contexto,
+                        "inicio_utc": agora()[0], "inicio_cuiaba": agora()[1],
+                    })
+                    raise ErroSeminario("Reserva recusada: o id de chamada %s já foi reservado." % chamada)
             ok, pior, est, teto = self.cabe(corpo_bytes)
             if not ok:
                 self.registro.acrescentar({
@@ -285,14 +347,41 @@ class Orcamento:
             return True, pior, est, teto
 
     def liquidar(self, chamada, reserva, uso, motivo):
-        if uso and isinstance(uso.get("prompt_tokens"), int) and isinstance(uso.get("completion_tokens"), int):
+        uso_valido = False
+        uso_invalido = None
+        if uso:
+            if not isinstance(uso, dict):
+                uso_invalido = "usage não é um objeto"
+            else:
+                for campo in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                    if campo in uso and uso[campo] is not None:
+                        v = uso[campo]
+                        if isinstance(v, bool) or not isinstance(v, int):
+                            uso_invalido = "%s não é inteiro" % campo
+                        elif v < 0:
+                            uso_invalido = "%s é negativo" % campo
+                det = uso.get("completion_tokens_details")
+                if isinstance(det, dict) and det.get("reasoning_tokens") is not None:
+                    v = det.get("reasoning_tokens")
+                    if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+                        uso_invalido = "reasoning_tokens inválido"
+                if uso_invalido is None and isinstance(uso.get("prompt_tokens"), int) \
+                        and isinstance(uso.get("completion_tokens"), int):
+                    uso_valido = True
+        if uso_invalido:
+            self.registro.acrescentar({
+                "tipo": "orcamento_usage_invalido", "chamada": chamada, "motivo": uso_invalido,
+                "usage": uso if isinstance(uso, (dict, list, str, int, float)) else str(uso),
+                "quando_utc": agora()[0], "quando_cuiaba": agora()[1],
+            })
+        if uso_valido:
             saida_tokens = uso["completion_tokens"]
             detalhes = uso.get("completion_tokens_details") or {}
             raciocinio = detalhes.get("reasoning_tokens") if isinstance(detalhes, dict) else 0
-            if isinstance(raciocinio, int) and raciocinio > saida_tokens:
+            if isinstance(raciocinio, int) and not isinstance(raciocinio, bool) and raciocinio > saida_tokens:
                 saida_tokens = raciocinio
             total = uso.get("total_tokens")
-            if isinstance(total, int) and total - uso["prompt_tokens"] > saida_tokens:
+            if isinstance(total, int) and not isinstance(total, bool) and total - uso["prompt_tokens"] > saida_tokens:
                 saida_tokens = total - uso["prompt_tokens"]
             custo = (Decimal(uso["prompt_tokens"]) * self.preco_entrada +
                      Decimal(saida_tokens) * self.preco_saida) / Decimal(1000000)
@@ -300,6 +389,8 @@ class Orcamento:
         else:
             custo = reserva
             base = "sem usage: mantida a reserva integral (" + motivo + ")"
+            if uso_invalido:
+                base = "usage inválido recusado (%s): mantida a reserva integral" % uso_invalido
         custo = custo.quantize(Decimal("0.000000001"), rounding=ROUND_UP)
         self.registro.acrescentar({
             "tipo": "orcamento_liquidacao", "chamada": chamada, "custo_usd": str(custo),
@@ -323,8 +414,35 @@ class Resultado:
         self.respondeu = False
 
 
+# Prazos monotônicos: fim da sessão (câmara) e fim do turno atual. Toda operação longa usa
+# min(tempo limite próprio, tempo restante do turno, tempo restante da sessão).
+PRAZOS = {"sessao": None, "turno": None}
+
+
+class PrazoEsgotado(ErroSeminario):
+    pass
+
+
+def tempo_restante():
+    agora_m = time.monotonic()
+    restantes = [p - agora_m for p in (PRAZOS["sessao"], PRAZOS["turno"]) if p is not None]
+    return min(restantes) if restantes else None
+
+
+def limitar_timeout(timeout):
+    t = float(timeout)
+    r = tempo_restante()
+    if r is not None:
+        t = min(t, r)
+    return t
+
+
 def executar_cli(part, prompt, timeout, pasta_tmp, cwd=None, camara=None):
     res = Resultado()
+    timeout = limitar_timeout(timeout)
+    if timeout <= 0:
+        res.erro = "prazo da sessão ou do turno esgotado antes de iniciar o comando"
+        return res
     comando = list(part["comando"])
     arquivo_prompt = None
     limite = int(part.get("limite_prompt_argv_chars", 20000))
@@ -342,10 +460,7 @@ def executar_cli(part, prompt, timeout, pasta_tmp, cwd=None, camara=None):
             comando[1:1] = extras
     if os.name == "nt" and comando:
         comando[0] = shutil.which(comando[0]) or comando[0]
-    ambiente = dict(os.environ)
-    ambiente.pop(ENV_CHAVE, None)
-    ambiente.pop(ENV_ZIP, None)
-    ambiente["PYTHONIOENCODING"] = "utf-8"
+    ambiente = _ambiente_limpo()
     try:
         proc = subprocess.Popen(
             comando, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -413,6 +528,9 @@ def executar_cli(part, prompt, timeout, pasta_tmp, cwd=None, camara=None):
 
 
 def _http_post(url, corpo_bytes, chave, timeout):
+    timeout = limitar_timeout(timeout)
+    if timeout <= 0:
+        return None, "", "prazo da sessão ou do turno esgotado antes do envio"
     req = urllib.request.Request(url, data=corpo_bytes, method="POST")
     req.add_header("Content-Type", "application/json")
     req.add_header("Accept", "application/json")
@@ -662,6 +780,8 @@ class Seminario:
             rotulo += " (voto para líder)" 
         dizer("\n--- Rodada %d | %s ---" % (rodada, rotulo))
         timeout = float(self.cfg.get("timeout_turno_s", 240))
+        PRAZOS["turno"] = time.monotonic() + timeout
+        timeout = limitar_timeout(timeout)
         orc_info = None
         tipo_atual = getattr(self, "tipo_turno_atual", tipo_fala)
         nivel = dict(_niveis(self)[pid]) if pid in (self.cfg.get("niveis") or {}) else None
@@ -781,6 +901,9 @@ class Seminario:
             motivo = "justificativa ausente"
         elif extra_atual + valor > EXTRA_MAXIMO:
             motivo = "o extra total passaria de US$ %s (já liberado US$ %s)" % (EXTRA_MAXIMO, extra_atual)
+        elif extra_atual + valor > self._extra_autorizado_sessao():
+            motivo = "o extra total passaria do extra autorizado para esta sessão (US$ %s; já liberado US$ %s)" % (
+                self._extra_autorizado_sessao(), extra_atual)
         if motivo:
             self.registro.acrescentar({
                 "tipo": "extra_recusado", "origem": "meio da sessão", "lider": self.lider, "fala_lider": fala["n"],
@@ -789,11 +912,7 @@ class Seminario:
             })
             dizer("   (pedido LIBERAR_EXTRA do líder recusado: %s)" % motivo)
             return False
-        self.registro.acrescentar({
-            "tipo": "extra_liberado", "origem": "meio da sessão", "lider": self.lider, "fala_lider": fala["n"],
-            "valor_usd": str(valor), "justificativa": justificativa, "rodada": rodada,
-            "quando_utc": agora()[0], "quando_cuiaba": agora()[1],
-        })
+        self._registrar_extra_liberado("meio da sessão", valor, justificativa, fala_n=fala["n"], rodada=rodada)
         teto, extra = self.orcamento.teto_efetivo()
         dizer("   >>> EXTRA LIBERADO pelo líder %s: US$ %s | %s. Teto efetivo agora: US$ %s (extra total US$ %s)"
               % (self.lider, valor, justificativa, teto, extra))
@@ -856,17 +975,14 @@ class Seminario:
             "resumo_a_cada": resumo_a_cada,
             "teto_base_usd_deepseek": str(teto_base), "origem_teto": origem_teto,
             "teto_absoluto_usd": str(TETO_ABSOLUTO), "extra_maximo_usd": str(EXTRA_MAXIMO),
+            "extra_autorizado_usd": str(self._extra_autorizado_sessao()),
             "max_tokens_deepseek": cfg_ds["max_tokens"], "precos": precos,
             "inicio_utc": ini_utc, "inicio_cuiaba": ini_cuiaba,
         })
         if extra_inicial > 0 and self.eleicao_ativa:
             self.extra_inicial_pendente = {"extra": extra_inicial, "justificativa": justificativa_extra, "lider": self.lider}
         elif extra_inicial > 0:
-            self.registro.acrescentar({
-                "tipo": "extra_liberado", "origem": "início da sessão", "lider": self.lider,
-                "valor_usd": str(extra_inicial), "justificativa": justificativa_extra,
-                "quando_utc": ini_utc, "quando_cuiaba": ini_cuiaba,
-            })
+            self._registrar_extra_liberado("início da sessão", extra_inicial, justificativa_extra)
         teto_ef, extra = self.orcamento.teto_efetivo()
         dizer("=" * 70)
         dizer("SEMINÁRIO AO VIVO DO SUPERLAB  (%s)" % ("MODO SIMULADO, sem rede" if self.mock else "AO VIVO"))
@@ -875,6 +991,7 @@ class Seminario:
         dizer("Teto base do DeepSeek nesta sessão: US$ %s (origem: %s)" % (teto_base, origem_teto))
         dizer("Teto efetivo do DeepSeek: US$ %s | extra liberado: US$ %s | teto absoluto fixo: US$ %s"
               % (teto_ef, extra, TETO_ABSOLUTO))
+        dizer("Extra autorizado nesta sessão (o líder decide até este valor): US$ %s" % self._extra_autorizado_sessao())
         if extra_inicial > 0 and self.eleicao_ativa:
             dizer("Extra inicial de US$ %s aguardando a eleição do líder (indicado: %s)." % (extra_inicial, self.lider))
         elif extra_inicial > 0:
@@ -995,9 +1112,16 @@ def gerar_conversa(registros, pasta):
             alvo = ultima_fala if ultima_fala is not None else 0
             eventos_apos_fala.setdefault(alvo, []).extend(["", "- " + descrever_evento(r)])
     ferramentas_da_fala = {}
+    etapas_da_fala = {}
     for r in registros:
         if r.get("tipo") == "ferramenta":
             ferramentas_da_fala.setdefault(r.get("fala"), []).append(r)
+        elif r.get("tipo") == "deepseek_etapa":
+            etapas_da_fala.setdefault(r.get("fala"), []).append(r)
+        elif r.get("tipo") == "mcp_chamada":
+            ferramentas_da_fala.setdefault(r.get("fala"), []).append({
+                "ferramenta": "MCP %s/%s" % (r.get("servidor"), r.get("ferramenta_mcp")),
+                "argumentos": r.get("argumentos"), "resultado": r.get("resultado")})
     l = []
     l.append("# Conversa completa — Seminário ao vivo")
     l.append("")
@@ -1045,7 +1169,8 @@ def gerar_conversa(registros, pasta):
     l.append("")
     especiais = [r for r in registros if r.get("tipo") in (
         "truncamento", "resumo_parcial", "resumo_parcial_falhou", "orcamento_recusa", "orcamento_reserva_mantida",
-        "extra_liberado", "extra_recusado", "saida_da_camara", "snapshot_truncado", "ferramenta", "imagem_anexada", "nivel_fallback")]
+        "extra_liberado", "extra_recusado", "saida_da_camara", "snapshot_truncado", "ferramenta", "imagem_anexada", "nivel_fallback",
+        "verificacao_revogacao", "link_ignorado", "orcamento_usage_invalido", "orcamento_reserva_duplicada")]
     if not especiais:
         l.append("- Nenhum truncamento, resumo parcial, bloqueio de orçamento ou liberação de extra.")
     for r in especiais:
@@ -1075,6 +1200,26 @@ def gerar_conversa(registros, pasta):
             l.append("- " + descrever_evento(ev))
         for bloco in eventos_apos_fala.get(r["fala"], []):
             l.append(bloco)
+        for et in etapas_da_fala.get(r["fala"], []):
+            l.append("")
+            l.append("#### Etapa %s do turno do DeepSeek (chamada %s) — %s" % (
+                et.get("etapa"), et.get("chamada"), et.get("status")))
+            msg = None
+            try:
+                msg = et["resposta_bruta"]["corpo"]["choices"][0]["message"]
+            except Exception:
+                msg = None
+            if isinstance(msg, dict):
+                if msg.get("content"):
+                    l.append("")
+                    l.append(str(msg.get("content")))
+                for tc in msg.get("tool_calls") or []:
+                    fn = tc.get("function") or {}
+                    l.append("")
+                    l.append("- Pediu a ferramenta %s com argumentos: %s" % (fn.get("name"), fn.get("arguments")))
+            else:
+                l.append("")
+                l.append("(sem mensagem do assistente nesta etapa)")
         for f in ferramentas_da_fala.get(r["fala"], []):
             l.append("")
             l.append("#### Ferramenta usada por %s: %s" % (r["nome"], f.get("ferramenta")))
@@ -1122,10 +1267,7 @@ def exportar(pasta, registro):
         if os.path.exists(destino):
             os.remove(destino)
         alvos = [os.path.join(pasta, a) for a in sorted(os.listdir(pasta)) if a != "seminario-sessao.zip"]
-        proc = subprocess.run([sete, "a", "-tzip", "-mem=AES256", "-p" + senha, destino] + alvos,
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
-        zip_info = "ZIP AES-256 gerado: seminario-sessao.zip" if proc.returncode == 0 else \
-            "falha ao gerar ZIP (código %s)" % proc.returncode
+        zip_info = gerar_zip_aes(sete, destino, alvos, senha, pasta)
     elif not sete:
         zip_info = "ZIP não gerado: 7-Zip não encontrado."
     else:
@@ -1133,6 +1275,78 @@ def exportar(pasta, registro):
     if varrer_segredos(pasta):
         raise ErroSeminario("EXPORTAÇÃO ABORTADA: valor de segredo encontrado após a exportação.")
     return zip_info
+
+
+def _zip_esta_cifrado(sete, destino):
+    """Confere que todas as entradas do ZIP estão cifradas (7z l -slt mostra 'Encrypted = +').
+
+    O 7-Zip só lê a senha da entrada padrão ao criar o arquivo; em '7z t' ele não a lê. Por isso a
+    conferência não usa a senha: verifica que o pacote existe e que nenhum arquivo ficou sem cifra.
+    """
+    try:
+        p = subprocess.run([sete, "l", "-slt", destino], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, encoding="utf-8", errors="replace", timeout=120,
+                           env=_ambiente_limpo())
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    if p.returncode != 0:
+        return False
+    marcas = [l.strip() for l in p.stdout.splitlines() if l.strip().startswith("Encrypted = ")]
+    return bool(marcas) and all(m == "Encrypted = +" for m in marcas)
+
+
+def gerar_zip_aes(sete, destino, alvos, senha, pasta):
+    """Gera o ZIP AES-256 sem colocar a senha na linha de comando.
+
+    1. O 7-Zip é chamado com '-p' sem valor e lê a senha da entrada padrão (pipe), que não aparece
+       na lista de processos. O resultado é conferido com '7z l -slt': todas as entradas precisam estar cifradas.
+    2. Se a conferência falhar (alguma versão do 7-Zip que não leia a senha da entrada padrão),
+       o ZIP é apagado e refeito com a senha num arquivo temporário de permissão restrita (0600),
+       fora da pasta da sessão, apagado logo em seguida. Nesse caso o 7-Zip continua sem a senha
+       nos argumentos: a entrada padrão é redirecionada do arquivo.
+    """
+    def rodar_7z(entrada_texto=None, entrada_arquivo=None):
+        kwargs = {}
+        fh = None
+        try:
+            if entrada_arquivo:
+                fh = open(entrada_arquivo, "rb")
+                kwargs["stdin"] = fh
+            p = subprocess.run([sete, "a", "-tzip", "-mem=AES256", "-p", destino] + alvos,
+                               input=entrada_texto, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               encoding="utf-8", errors="replace", timeout=300, env=_ambiente_limpo(), **kwargs)
+            return p.returncode
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        finally:
+            if fh:
+                fh.close()
+
+    metodo = "entrada padrão"
+    codigo = rodar_7z(entrada_texto=senha + "\n")
+    if not (codigo == 0 and os.path.exists(destino) and _zip_esta_cifrado(sete, destino)):
+        if os.path.exists(destino):
+            os.remove(destino)
+        metodo = "arquivo temporário restrito"
+        fd, tmp_senha = tempfile.mkstemp(prefix="seminario-zip-")
+        try:
+            try:
+                os.chmod(tmp_senha, 0o600)
+            except OSError:
+                pass
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+                f.write(senha + "\n")
+            codigo = rodar_7z(entrada_arquivo=tmp_senha)
+        finally:
+            try:
+                os.remove(tmp_senha)
+            except OSError:
+                pass
+        if not (codigo == 0 and os.path.exists(destino) and _zip_esta_cifrado(sete, destino)):
+            if os.path.exists(destino):
+                os.remove(destino)
+            return "falha ao gerar ZIP (código %s)" % codigo
+    return "ZIP AES-256 gerado: seminario-sessao.zip (senha enviada ao 7-Zip por %s, nunca na linha de comando)" % metodo
 
 
 def validar_precos(cfg):
@@ -1154,6 +1368,27 @@ def validar_precos(cfg):
                             % (dias, validade, p["fonte"]))
     if dias < -1:
         raise ErroSeminario("Data dos preços está no futuro. Execução recusada.")
+    tabelas = [("precos", p)] + [("precos_por_modelo.%s" % m, v) for m, v in (ds.get("precos_por_modelo") or {}).items()]
+    for nome, tabela in tabelas:
+        if not isinstance(tabela, dict):
+            raise ErroSeminario("Tabela de preços inválida (%s). Execução recusada." % nome)
+        for campo, valor in tabela.items():
+            if not (campo.endswith("_por_milhao")):
+                continue
+            try:
+                v = Decimal(str(valor))
+            except (InvalidOperation, ValueError):
+                v = None
+            if v is None or not v.is_finite() or v <= 0:
+                raise ErroSeminario("Preço do DeepSeek precisa ser maior que zero (%s.%s = %r). Execução recusada."
+                                    % (nome, campo, valor))
+    for campo in ("entrada_sem_cache_por_milhao", "saida_por_milhao"):
+        try:
+            v = Decimal(str(p[campo]))
+        except (InvalidOperation, ValueError):
+            v = None
+        if v is None or not v.is_finite() or v <= 0:
+            raise ErroSeminario("Preço do DeepSeek precisa ser maior que zero (%s). Execução recusada." % campo)
 
 
 def carregar_config(caminho):
@@ -1197,17 +1432,39 @@ def resolver_orcamento(cfg, args):
         raise ErroSeminario("Para liberar extra é obrigatório informar --lider <participante>.")
     if teto + extra > TETO_ABSOLUTO:
         raise ErroSeminario("Teto base + extra passa do teto absoluto de US$ %s." % TETO_ABSOLUTO)
+    autorizado = extra_autorizado(args)
+    if extra > autorizado:
+        raise ErroSeminario("O extra inicial de US$ %s passa do extra autorizado para esta sessão (US$ %s, "
+                            "--extra-autorizado-usd). Execução recusada." % (extra, autorizado))
     return teto, origem, extra, justificativa, lider
 
 
-def verificar_revogada(cfg, pasta_base, mock, mock_status):
+def extra_autorizado(args):
+    """Teto do extra que o líder pode liberar nesta sessão: --extra-autorizado-usd X, com 0 <= X <= 1.00."""
+    valor = getattr(args, "extra_autorizado_usd", None)
+    if valor is None:
+        return EXTRA_AUTORIZADO_PADRAO
+    x = dec(valor, "--extra-autorizado-usd")
+    if x < 0:
+        raise ErroSeminario("--extra-autorizado-usd não pode ser negativo.")
+    if x > EXTRA_MAXIMO:
+        raise ErroSeminario("--extra-autorizado-usd não pode passar de US$ %s." % EXTRA_MAXIMO)
+    return x
+
+
+def verificar_revogada(cfg, pasta_sessao, mock, mock_status, testemunha=None):
+    """Prova de revogação: só depois do fim da sessão, gravada no registro dela como evento de custo zero."""
+    if not pasta_sessao:
+        raise ErroSeminario("Informe --registro com a pasta da sessão encerrada.")
+    if not os.path.isdir(pasta_sessao):
+        raise ErroSeminario("Pasta da sessão não encontrada: %s" % pasta_sessao)
+    registro = Registro(pasta_sessao, testemunha=testemunha)
+    registros = registro.ler()
+    if not any(r.get("tipo") == "fim" for r in registros):
+        raise ErroSeminario("A verificação de revogação só pode ser feita depois do fim da sessão.")
     chave = os.environ.get(ENV_CHAVE, "")
     if not chave and not mock:
         raise ErroSeminario("Defina %s com a chave já revogada antes de verificar." % ENV_CHAVE)
-    os.makedirs(pasta_base, exist_ok=True)
-    pasta = os.path.join(pasta_base, "revogacao-" + dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
-    os.makedirs(pasta)
-    registro = Registro(pasta)
     ds = cfg["deepseek"]
     corpo = {"model": ds["modelo"], "messages": [{"role": "user", "content": "ping"}], "max_tokens": 1, "stream": False}
     corpo_bytes = json.dumps(corpo, ensure_ascii=False).encode("utf-8")
@@ -1226,14 +1483,57 @@ def verificar_revogada(cfg, pasta_base, mock, mock_status):
                              "corpo": corpo},
         "resposta_bruta": {"status": status, "corpo": texto, "erro": erro},
         "status_http": status, "revogada_confirmada": revogada, "modo": "simulado" if mock else "real",
+        "custo_usd": "0", "custo_zero": True,
+        "observacao": "chamada com chave revogada: recusada com 401, sem custo e sem reserva de orçamento",
         "sha256": {"requisicao": sha256_texto(corpo_bytes.decode("utf-8")), "resposta": sha256_texto(texto or "")},
     })
-    if varrer_segredos(pasta):
+    if varrer_segredos(pasta_sessao):
         raise ErroSeminario("Valor de segredo encontrado no registro de revogação.")
     dizer("Verificação de revogação: HTTP %s -> %s" % (status, "chave REVOGADA confirmada (401)" if revogada
                                                     else "NÃO confirmada (esperado 401)"))
-    dizer("Registro: %s" % os.path.join(pasta, "sessao.jsonl"))
+    dizer("Registro: %s" % os.path.join(pasta_sessao, "sessao.jsonl"))
     return 0 if revogada else 2
+
+
+def _extra_autorizado_sessao(self):
+    return Decimal(str(getattr(self, "extra_autorizado_usd", EXTRA_AUTORIZADO_PADRAO)))
+
+
+def _vinculo_turno_lider(self, fala_n=None):
+    """Sequência e hash do turno do líder ao qual a liberação fica ligada."""
+    regs = self.registro.ler()
+    alvo = None
+    if fala_n is not None:
+        alvo = next((r for r in regs if r.get("tipo") == "turno" and r.get("fala") == fala_n), None)
+    if alvo is None:
+        alvo = next((r for r in reversed(regs) if r.get("tipo") == "turno" and r.get("falante") == self.lider), None)
+    if alvo is None:
+        alvo = next((r for r in regs if r.get("tipo") == "inicio"), None)
+    if alvo is None:
+        return {"turno_lider_seq": None, "turno_lider_hash": None, "turno_lider_fala": None}
+    return {"turno_lider_seq": alvo["seq"], "turno_lider_hash": alvo["hash"], "turno_lider_fala": alvo.get("fala")}
+
+
+def _registrar_extra_liberado(self, origem, valor, justificativa, fala_n=None, rodada=None, lider=None):
+    dados = {"tipo": "extra_liberado", "origem": origem, "lider": lider or self.lider,
+             "valor_usd": str(valor), "justificativa": justificativa,
+             "extra_autorizado_usd": str(_extra_autorizado_sessao(self))}
+    if rodada is not None:
+        dados["rodada"] = rodada
+    if fala_n is not None:
+        dados["fala_lider"] = fala_n
+    dados.update(_vinculo_turno_lider(self, fala_n))
+    dados["quando_utc"], dados["quando_cuiaba"] = agora()
+    return self.registro.acrescentar(dados)
+
+
+Seminario._extra_autorizado_sessao = _extra_autorizado_sessao
+Seminario._vinculo_turno_lider = _vinculo_turno_lider
+Seminario._registrar_extra_liberado = _registrar_extra_liberado
+
+
+def _testemunha_de(args, cfg):
+    return getattr(args, "testemunha", None) or (cfg or {}).get("testemunha_externa") or None
 
 
 def main(argv=None):
@@ -1245,6 +1545,10 @@ def main(argv=None):
     ap.add_argument("--extra-usd", default=None, help="extra liberado pelo líder no início (máximo 1.00)")
     ap.add_argument("--lider", default=None, help="participante líder da sessão (gpt, grok ou deepseek)")
     ap.add_argument("--justificativa-extra", default=None, help="obrigatória quando o extra é maior que zero")
+    ap.add_argument("--extra-autorizado-usd", default=None,
+                    help="extra máximo que o líder pode liberar nesta sessão (0 a 1.00; padrão 1.00)")
+    ap.add_argument("--testemunha", default=None,
+                    help="arquivo de testemunha externa do registro, fora da pasta da sessão")
     ap.add_argument("--rodadas", type=int, default=None, help="número de rodadas definido pelo líder")
     ap.add_argument("--resumo-a-cada", type=int, default=None, help="líder escreve resumo parcial a cada N rodadas")
     ap.add_argument("--saida", default=None, help="pasta onde criar a pasta da sessão")
@@ -1269,13 +1573,13 @@ def main(argv=None):
         if args.comando == "verificar-registro":
             if not args.registro:
                 raise ErroSeminario("Informe --registro com a pasta da sessão.")
-            ok, regs, motivo = Registro(args.registro).verificar()
+            ok, regs, motivo = Registro(args.registro, testemunha=_testemunha_de(args, cfg)).verificar()
             dizer("Registro %s: %s (%d registros)" % (args.registro, "ÍNTEGRO" if ok else "ADULTERADO", len(regs)))
             if not ok:
                 dizer("Motivo: " + motivo)
             return 0 if ok else 3
         if args.comando == "verify-revoked":
-            return verificar_revogada(cfg, base, args.mock, args.mock_status)
+            return verificar_revogada(cfg, args.registro, args.mock, args.mock_status, _testemunha_de(args, cfg))
 
         validar_precos(cfg)
         validar_niveis(cfg)
@@ -1294,7 +1598,13 @@ def main(argv=None):
         os.makedirs(base, exist_ok=True)
         pasta = os.path.join(base, ("simulado-" if args.mock else "aovivo-") + dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
         os.makedirs(pasta)
+        testemunha = _testemunha_de(args, cfg)
+        if testemunha:
+            testemunha = os.path.join(os.path.dirname(os.path.abspath(testemunha)),
+                                      os.path.basename(testemunha).replace("{sessao}", os.path.basename(pasta)))
         sem = Seminario(cfg, args, pasta, args.mock, lider)
+        sem.registro = Registro(pasta, testemunha=testemunha)
+        sem.extra_autorizado_usd = extra_autorizado(args)
         mf = args.max_ferramentas_por_turno if args.max_ferramentas_por_turno is not None else int(cfg.get("ferramentas", {}).get("max_ferramentas_por_turno", 15))
         if mf < 0:
             raise ErroSeminario("--max-ferramentas-por-turno não pode ser negativo.")
@@ -1304,6 +1614,8 @@ def main(argv=None):
             return executar_sessao(sem, cfg, args, base, modo, teto, origem, extra, justificativa, rodadas, resumo, lider)
         finally:
             sem.encerrar_mcp()
+            PRAZOS["sessao"] = None
+            PRAZOS["turno"] = None
     except ErroSeminario as e:
         dizer("ERRO: %s" % e)
         return 2
@@ -1351,6 +1663,7 @@ def executar_sessao(sem, cfg, args, base, modo, teto, origem, extra, justificati
             finally:
                 sem.encerrar_mcp()
             produto = empacotar_produto(camara, pasta)
+            registrar_links_ignorados(sem)
             dizer("Produto da câmara: %s" % produto)
         zip_info = exportar(pasta, sem.registro)
         dizer("Pasta da sessão: %s" % pasta)
@@ -1374,16 +1687,70 @@ def _part_camara_cfg(cfg, pid):
     return (cfg.get("camara", {}).get("participantes", {}) or {}).get(pid)
 
 
+LINKS_IGNORADOS = set()
+
+
+def eh_link_ou_juncao(caminho):
+    """True para link simbólico ou junção (Windows), sem seguir o link."""
+    try:
+        st = os.lstat(caminho)
+    except OSError:
+        return False
+    if stat.S_ISLNK(st.st_mode):
+        return True
+    if getattr(st, "st_reparse_tag", 0):
+        return True
+    if os.name == "nt" and getattr(st, "st_file_attributes", 0) & 0x400:
+        return True
+    if hasattr(os.path, "isjunction"):
+        try:
+            if os.path.isjunction(caminho):
+                return True
+        except OSError:
+            return True
+    return False
+
+
+def dentro_da_camara(camara, caminho):
+    base = os.path.normcase(os.path.realpath(camara))
+    real = os.path.normcase(os.path.realpath(caminho))
+    return real == base or real.startswith(base.rstrip(os.sep) + os.sep)
+
+
+def _filtrar_links(camara, raiz, nomes, ignorados):
+    mantidos = []
+    for n in sorted(nomes):
+        c = os.path.join(raiz, n)
+        if eh_link_ou_juncao(c) or not dentro_da_camara(camara, c):
+            ignorados.append(os.path.relpath(c, camara).replace(os.sep, "/"))
+            continue
+        mantidos.append(n)
+    return mantidos
+
+
 def estado_camara(camara):
-    """Árvore de arquivos com SHA-256 e conteúdo de texto (para diffs)."""
+    """Árvore de arquivos com SHA-256 e conteúdo de texto (para diffs).
+
+    Links simbólicos e junções nunca são seguidos: são pulados e anotados em LINKS_IGNORADOS.
+    """
     estado = {}
-    for raiz, dirs, arquivos in os.walk(camara):
-        dirs[:] = sorted(d for d in dirs if d not in IGNORAR_DIRS)
-        for a in sorted(arquivos):
+    if eh_link_ou_juncao(camara):
+        LINKS_IGNORADOS.add(".")
+        return estado
+    for raiz, dirs, arquivos in os.walk(camara, followlinks=False):
+        ignorados = []
+        dirs[:] = [d for d in _filtrar_links(camara, raiz, dirs, ignorados) if d not in IGNORAR_DIRS]
+        arquivos = _filtrar_links(camara, raiz, arquivos, ignorados)
+        LINKS_IGNORADOS.update(ignorados)
+        for a in arquivos:
             caminho = os.path.join(raiz, a)
             rel = os.path.relpath(caminho, camara).replace(os.sep, "/")
             try:
-                with open(caminho, "rb") as f:
+                if eh_link_ou_juncao(caminho):
+                    LINKS_IGNORADOS.add(rel)
+                    continue
+                fd = os.open(caminho, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
+                with os.fdopen(fd, "rb") as f:
                     dados = f.read()
             except OSError:
                 continue
@@ -1395,6 +1762,17 @@ def estado_camara(camara):
                     texto = None
             estado[rel] = {"sha256": hashlib.sha256(dados).hexdigest(), "bytes": len(dados), "texto": texto}
     return estado
+
+
+def registrar_links_ignorados(sem):
+    novos = sorted(LINKS_IGNORADOS - getattr(sem, "_links_registrados", set()))
+    if not novos:
+        return
+    sem._links_registrados = getattr(sem, "_links_registrados", set()) | set(novos)
+    sem.registro.acrescentar({"tipo": "link_ignorado", "caminhos": novos,
+                              "motivo": "link simbólico ou junção, ou caminho real fora da câmara; não seguido",
+                              "quando_utc": agora()[0], "quando_cuiaba": agora()[1]})
+    dizer("   [câmara] links simbólicos/junções ignorados (não seguidos): " + ", ".join(novos))
 
 
 def arvore_publica(estado):
@@ -1475,6 +1853,7 @@ def executar_camara(self, teto_base, origem_teto, extra_inicial, justificativa_e
     ordem = list(self.cfg["ordem"])
     ini_utc, ini_cuiaba = agora()
     inicio_relogio = time.monotonic()
+    PRAZOS["sessao"] = inicio_relogio + float(tempo_max_min) * 60.0
     self.registro.acrescentar({
         "tipo": "inicio", "versao": VERSAO, "modo": "camara", "simulacao": self.mock,
         "tema": self.cfg["tema"], "lider": self.lider, "ordem": ordem,
@@ -1482,17 +1861,14 @@ def executar_camara(self, teto_base, origem_teto, extra_inicial, justificativa_e
         "resumo_a_cada": resumo_a_cada,
         "teto_base_usd_deepseek": str(teto_base), "origem_teto": origem_teto,
         "teto_absoluto_usd": str(TETO_ABSOLUTO), "extra_maximo_usd": str(EXTRA_MAXIMO),
+        "extra_autorizado_usd": str(self._extra_autorizado_sessao()),
         "max_tokens_deepseek": cfg_ds["max_tokens"], "precos": precos,
         "inicio_utc": ini_utc, "inicio_cuiaba": ini_cuiaba,
     })
     if extra_inicial > 0 and self.eleicao_ativa:
         self.extra_inicial_pendente = {"extra": extra_inicial, "justificativa": justificativa_extra, "lider": self.lider}
     elif extra_inicial > 0:
-        self.registro.acrescentar({
-            "tipo": "extra_liberado", "origem": "início da sessão", "lider": self.lider,
-            "valor_usd": str(extra_inicial), "justificativa": justificativa_extra,
-            "quando_utc": ini_utc, "quando_cuiaba": ini_cuiaba,
-        })
+        self._registrar_extra_liberado("início da sessão", extra_inicial, justificativa_extra)
     teto_ef, extra = self.orcamento.teto_efetivo()
     dizer("=" * 70)
     dizer("CÂMARA DO TEMPO — SUPERTEST AO VIVO DO SUPERLAB (%s)" % ("MODO SIMULADO, sem rede" if self.mock else "AO VIVO"))
@@ -1503,6 +1879,7 @@ def executar_camara(self, teto_base, origem_teto, extra_inicial, justificativa_e
     dizer("Teto base do DeepSeek nesta sessão: US$ %s (origem: %s)" % (teto_base, origem_teto))
     dizer("Teto efetivo do DeepSeek: US$ %s | extra liberado: US$ %s | teto absoluto fixo: US$ %s"
           % (teto_ef, extra, TETO_ABSOLUTO))
+    dizer("Extra autorizado nesta sessão (o líder decide até este valor): US$ %s" % self._extra_autorizado_sessao())
     if extra_inicial > 0 and self.eleicao_ativa:
         dizer("Extra inicial de US$ %s aguardando a eleição do líder (indicado: %s)." % (extra_inicial, self.lider))
     elif extra_inicial > 0:
@@ -1533,6 +1910,7 @@ def executar_camara(self, teto_base, origem_teto, extra_inicial, justificativa_e
     estado_anterior = estado_camara(camara)
     self.registro.acrescentar({"tipo": "camara_estado_inicial", "arvore": arvore_publica(estado_anterior),
                                "quando_utc": agora()[0], "quando_cuiaba": agora()[1]})
+    registrar_links_ignorados(self)
     historico_diffs = []  # (fala, pid, mudancas, diff, teste)
     ultimo_turno_deepseek = 0
     motivo_saida = None
@@ -1591,6 +1969,7 @@ def executar_camara(self, teto_base, origem_teto, extra_inicial, justificativa_e
             "diff_sha256": sha256_texto(diff), "teste": teste,
             "quando_utc": agora()[0], "quando_cuiaba": agora()[1],
         })
+        registrar_links_ignorados(self)
         if pid == "deepseek" and fala["status"] != "OK" and "orçamento insuficiente" in (fala["texto"] or ""):
             motivo_saida = "orçamento do DeepSeek esgotado (teto efetivo atingido e sem extra liberado pelo líder)"
             dizer("\n>>> Parada por orçamento: %s" % motivo_saida)
@@ -1657,6 +2036,7 @@ def executar_camara(self, teto_base, origem_teto, extra_inicial, justificativa_e
         "falas": len(self.falas), "falhas": falhas,
         "camara_final": arvore_publica(final),
     })
+    registrar_links_ignorados(self)
     dizer("\n" + "=" * 70)
     dizer("SAÍDA DA CÂMARA: %s" % motivo_saida)
     dizer("Teto efetivo do DeepSeek: US$ %s (base US$ %s + extra US$ %s)" % (teto_ef, teto_base, extra))
@@ -1700,11 +2080,16 @@ def _rodar_teste(self, camara, cfg_c):
     cmd = cfg_c.get("comando_teste")
     if not cmd:
         return None
+    if self.mock:
+        return {"comando": cmd, "codigo": None, "stdout": "", "stderr": "",
+                "simulado": True, "observacao": "[SIMULADO] comando de teste não executado no modo simulado"}
     ambiente = _ambiente_limpo()
-    ambiente["PYTHONIOENCODING"] = "utf-8"
+    tempo = limitar_timeout(cfg_c.get("timeout_teste_s", 120))
+    if tempo <= 0:
+        return {"comando": cmd, "codigo": None, "stdout": "", "stderr": "prazo da sessão esgotado"}
     try:
         p = subprocess.run(cmd, cwd=camara, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           encoding="utf-8", errors="replace", timeout=float(cfg_c.get("timeout_teste_s", 120)),
+                           encoding="utf-8", errors="replace", timeout=tempo,
                            env=ambiente)
         return {"comando": cmd, "codigo": p.returncode, "stdout": p.stdout[-8000:], "stderr": p.stderr[-8000:]}
     except subprocess.TimeoutExpired:
@@ -1729,12 +2114,22 @@ Seminario._part_camara = _part_camara
 
 
 def empacotar_produto(camara, pasta):
+    """Empacota a câmara sem seguir links simbólicos nem junções (pulados e anotados em LINKS_IGNORADOS)."""
     destino = os.path.join(pasta, "produto-camara.zip")
     with zipfile.ZipFile(destino, "w", zipfile.ZIP_DEFLATED) as z:
-        for raiz, dirs, arquivos in os.walk(camara):
-            dirs[:] = sorted(d for d in dirs if d not in IGNORAR_DIRS)
-            for a in sorted(arquivos):
+        if eh_link_ou_juncao(camara):
+            LINKS_IGNORADOS.add(".")
+            return destino
+        for raiz, dirs, arquivos in os.walk(camara, followlinks=False):
+            ignorados = []
+            dirs[:] = [d for d in _filtrar_links(camara, raiz, dirs, ignorados) if d not in IGNORAR_DIRS]
+            arquivos = _filtrar_links(camara, raiz, arquivos, ignorados)
+            LINKS_IGNORADOS.update(ignorados)
+            for a in arquivos:
                 caminho = os.path.join(raiz, a)
+                if eh_link_ou_juncao(caminho) or not dentro_da_camara(camara, caminho):
+                    LINKS_IGNORADOS.add(os.path.relpath(caminho, camara).replace(os.sep, "/"))
+                    continue
                 z.write(caminho, os.path.relpath(caminho, camara))
     return destino
 
@@ -1835,22 +2230,116 @@ FERRAMENTAS_DEEPSEEK = [
 ]
 
 
-def _http_get(url, timeout, limite_bytes=2000000):
-    if not (url.startswith("http://") or url.startswith("https://")):
-        return "RECUSADO: só são aceitas URLs http:// ou https://"
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (seminario-superlab)"})
+def _ip_bloqueado(ip):
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            dados = resp.read(limite_bytes)
-            tipo = resp.headers.get("Content-Type", "")
-    except urllib.error.HTTPError as e:
-        return "HTTP %s ao abrir %s" % (e.code, url)
+        addr = ipaddress.ip_address(ip.split("%")[0])
+    except ValueError:
+        return True
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped is not None:
+            addr = addr.ipv4_mapped
+        elif getattr(addr, "sixtofour", None) is not None:
+            addr = addr.sixtofour
+    if (addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_multicast
+            or addr.is_reserved or addr.is_unspecified):
+        return True
+    if str(addr) in ("169.254.169.254", "100.100.100.200"):
+        return True
+    # Faixas que o ipaddress pode classificar como globais, mas são internas ou de metadados.
+    for rede in ("100.64.0.0/10", "192.0.0.0/24", "198.18.0.0/15", "fd00:ec2::254/128"):
+        r = ipaddress.ip_network(rede)
+        if addr.version == r.version and addr in r:
+            return True
+    return False
+
+
+def _resolver_destino(url):
+    """Valida esquema e resolve o host; devolve (partes, ip) ou levanta ErroSeminario."""
+    try:
+        partes = urllib.parse.urlsplit(url)
+        porta = partes.port
+    except ValueError:
+        raise ErroSeminario("RECUSADO: URL inválida")
+    if partes.scheme.lower() not in ("http", "https"):
+        raise ErroSeminario("RECUSADO: só são aceitas URLs http:// ou https://")
+    host = partes.hostname
+    if not host:
+        raise ErroSeminario("RECUSADO: URL sem host")
+    if partes.username or partes.password:
+        raise ErroSeminario("RECUSADO: URL com credenciais")
+    porta = porta or (443 if partes.scheme.lower() == "https" else 80)
+    try:
+        infos = socket.getaddrinfo(host, porta, type=socket.SOCK_STREAM)
+    except socket.gaierror as e:
+        raise ErroSeminario("Falha ao resolver %s: %s" % (host, e))
+    ips = []
+    for info in infos:
+        ip = info[4][0]
+        if ip not in ips:
+            ips.append(ip)
+    if not ips:
+        raise ErroSeminario("Falha ao resolver %s" % host)
+    bloqueados = [ip for ip in ips if _ip_bloqueado(ip)]
+    if bloqueados:
+        raise ErroSeminario("RECUSADO: %s resolve para endereço interno, local ou de metadados (%s)"
+                            % (host, ", ".join(bloqueados)))
+    return partes, ips[0], porta
+
+
+def _buscar_fixado(partes, ip, porta, timeout, limite_bytes):
+    """Conecta diretamente ao IP já validado (evita nova resolução e rebinding de DNS)."""
+    https = partes.scheme.lower() == "https"
+    host = partes.hostname
+    caminho = urllib.parse.urlunsplit(("", "", partes.path or "/", partes.query, ""))
+    if https:
+        conn = http.client.HTTPSConnection(host, porta, timeout=timeout, context=ssl.create_default_context())
+    else:
+        conn = http.client.HTTPConnection(host, porta, timeout=timeout)
+    try:
+        bruto = socket.create_connection((ip, porta), timeout=timeout)
+        if https:
+            conn.sock = conn._context.wrap_socket(bruto, server_hostname=host)
+        else:
+            conn.sock = bruto
+        conn.request("GET", caminho, headers={"User-Agent": "Mozilla/5.0 (seminario-superlab)",
+                                              "Accept": "*/*", "Connection": "close"})
+        resp = conn.getresponse()
+        dados = resp.read(limite_bytes)
+        return resp.status, resp.getheader("Location"), resp.getheader("Content-Type", "") or "", dados
+    finally:
+        conn.close()
+
+
+def _http_get(url, timeout, limite_bytes=2000000):
+    """GET somente http/https, com o host resolvido e validado antes de conectar e em cada redirecionamento."""
+    timeout = limitar_timeout(timeout)
+    if timeout <= 0:
+        return "RECUSADO: prazo da sessão ou do turno esgotado antes do acesso à web"
+    atual = str(url)
+    limite_final = time.monotonic() + timeout
+    try:
+        for salto in range(MAX_REDIRECIONAMENTOS + 1):
+            partes, ip, porta = _resolver_destino(atual)
+            restante = min(timeout, limite_final - time.monotonic())
+            if restante <= 0:
+                return "Falha ao abrir %s: tempo esgotado" % atual
+            status, local, tipo, dados = _buscar_fixado(partes, ip, porta, restante, limite_bytes)
+            if status in (301, 302, 303, 307, 308) and local:
+                if salto >= MAX_REDIRECIONAMENTOS:
+                    return "RECUSADO: mais de %d redirecionamentos a partir de %s" % (MAX_REDIRECIONAMENTOS, url)
+                atual = urllib.parse.urljoin(atual, local)
+                continue
+            if status >= 400:
+                return "HTTP %s ao abrir %s" % (status, atual)
+            texto = dados.decode("utf-8", errors="replace")
+            if "html" in tipo.lower() or "<html" in texto[:2000].lower():
+                texto = extrair_texto(texto)
+            return texto
+    except ErroSeminario as e:
+        return str(e)
     except Exception as e:
-        return "Falha ao abrir %s: %s: %s" % (url, type(e).__name__, e)
-    texto = dados.decode("utf-8", errors="replace")
-    if "html" in tipo.lower() or "<html" in texto[:2000].lower():
-        texto = extrair_texto(texto)
-    return texto
+        return "Falha ao abrir %s: %s: %s" % (atual, type(e).__name__, e)
+    return "RECUSADO: redirecionamentos demais"
 
 
 def executar_ferramenta(nome, args, camara, cfg_f, mock=False):
@@ -1858,6 +2347,11 @@ def executar_ferramenta(nome, args, camara, cfg_f, mock=False):
     try:
         if nome == "executar_comando":
             comando = str(args.get("comando", ""))
+            if mock:
+                return "[SIMULADO] comando não executado no modo simulado: %s" % comando
+            tempo = limitar_timeout(cfg_f.get("timeout_comando_s", 120))
+            if tempo <= 0:
+                return "RECUSADO: prazo da sessão ou do turno esgotado antes do comando"
             if os.name == "nt":
                 cmd = ["powershell", "-NoProfile", "-NonInteractive", "-Command", comando]
             else:
@@ -1867,7 +2361,7 @@ def executar_ferramenta(nome, args, camara, cfg_f, mock=False):
             try:
                 p = subprocess.run(cmd, cwd=camara, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                    encoding="utf-8", errors="replace", env=ambiente,
-                                   timeout=float(cfg_f.get("timeout_comando_s", 120)))
+                                   timeout=tempo)
                 saida = "código de saída: %s\n--- stdout ---\n%s\n--- stderr ---\n%s" % (p.returncode, p.stdout, p.stderr)
             except subprocess.TimeoutExpired as e:
                 saida = "tempo esgotado\n--- stdout ---\n%s\n--- stderr ---\n%s" % (e.stdout or "", e.stderr or "")
@@ -1884,11 +2378,16 @@ def executar_ferramenta(nome, args, camara, cfg_f, mock=False):
         elif nome == "listar_arquivos":
             alvo = caminho_na_camara(camara, args.get("caminho") or ".")
             itens = []
-            for raiz, dirs, arquivos in os.walk(alvo):
-                dirs[:] = sorted(d for d in dirs if d not in IGNORAR_DIRS)
-                for a in sorted(arquivos):
+            for raiz, dirs, arquivos in os.walk(alvo, followlinks=False):
+                ignorados = []
+                dirs[:] = [d for d in _filtrar_links(camara, raiz, dirs, ignorados) if d not in IGNORAR_DIRS]
+                arquivos = _filtrar_links(camara, raiz, arquivos, ignorados)
+                LINKS_IGNORADOS.update(ignorados)
+                for a in arquivos:
                     c = os.path.join(raiz, a)
-                    itens.append("%s (%d bytes)" % (os.path.relpath(c, os.path.realpath(camara)).replace(os.sep, "/"), os.path.getsize(c)))
+                    itens.append("%s (%d bytes)" % (os.path.relpath(c, os.path.realpath(camara)).replace(os.sep, "/"), os.lstat(c).st_size))
+            if ignorados or LINKS_IGNORADOS:
+                pass
             saida = "\n".join(itens) or "(vazio)"
         elif nome == "buscar_web":
             if mock:
@@ -2095,10 +2594,18 @@ def _resolver_exe(nome):
     return achado or nome
 
 
+# Lista de permissão mínima para subprocessos. No Windows os nomes não diferenciam maiúsculas.
+VARIAVEIS_PERMITIDAS = ("PATH", "SystemRoot", "TEMP", "TMP", "HOME", "USERPROFILE",
+                        "APPDATA", "LOCALAPPDATA", "LANG", "PYTHONIOENCODING")
+
+
 def _ambiente_limpo():
-    env = dict(os.environ)
-    for n in [ENV_CHAVE, ENV_ZIP] + sorted(SEGREDOS_EXTRAS):
-        env.pop(n, None)
+    """Só as variáveis da lista de permissão; todo o resto (chaves, tokens, senhas) fica de fora."""
+    permitidas = {n.upper() for n in VARIAVEIS_PERMITIDAS}
+    env = {}
+    for k, v in os.environ.items():
+        if k.upper() in permitidas and k.upper() not in (ENV_CHAVE, ENV_ZIP):
+            env[k] = v
     env["PYTHONIOENCODING"] = "utf-8"
     return env
 
@@ -2113,6 +2620,12 @@ def _matar_arvore(proc):
         proc.kill()
     except Exception:
         pass
+
+
+class _MCPSimulado:
+    def __init__(self, nome):
+        self.nome = nome
+        self.proc = None
 
 
 class ServidorMCP:
@@ -2202,7 +2715,7 @@ class ServidorMCP:
         self.id += 1
         ident = self.id
         self.enviar({"jsonrpc": "2.0", "id": ident, "method": metodo, "params": params})
-        limite = time.monotonic() + (float(self.cfg.get("timeout_inicio_s", 60)) if metodo == "initialize" else self.timeout)
+        limite = time.monotonic() + limitar_timeout(float(self.cfg.get("timeout_inicio_s", 60)) if metodo == "initialize" else self.timeout)
         while True:
             restante = limite - time.monotonic()
             if restante <= 0:
@@ -2304,10 +2817,18 @@ def iniciar_mcp(self):
         nome = c["nome"]
         if c.get("habilitado", True) is False:
             continue
-        if self.mock and not c.get("iniciar_no_mock", False):
-            _evento(self, {"tipo": "mcp_ignorado", "servidor": nome,
-                           "motivo": "modo simulado: servidor externo não iniciado"})
-            dizer("MCP %s ignorado no modo simulado." % nome)
+        if self.mock:
+            simuladas = c.get("ferramentas_simuladas") or c.get("ferramentas_permitidas") or []
+            _evento(self, {"tipo": "mcp_ignorado", "servidor": nome, "simulado": True,
+                           "ferramentas_simuladas": list(simuladas),
+                           "motivo": "modo simulado: servidor MCP nunca é iniciado; chamadas são simuladas"})
+            for original in simuladas:
+                alias = re.sub(r"[^a-zA-Z0-9_-]", "_", "mcp_%s_%s" % (nome, original))[:64]
+                self.mcp_ferramentas[alias] = (_MCPSimulado(nome), original)
+                self.mcp_definicoes.append({"type": "function", "function": {
+                    "name": alias, "description": "[MCP %s simulado] %s" % (nome, original),
+                    "parameters": {"type": "object", "properties": {}}}})
+            dizer("MCP %s simulado no modo simulado (servidor não iniciado)." % nome)
             continue
         srv = ServidorMCP(nome, c, self, ip)
         self.mcp.append(srv)
@@ -2365,6 +2886,13 @@ def chamar_mcp(self, alias, args):
                        "recusado": True, "resultado": texto})
         return texto
     bruto = None
+    if isinstance(srv, _MCPSimulado):
+        texto = "[SIMULADO] MCP %s/%s não executado no modo simulado: %s" % (
+            srv.nome, original, json.dumps(args, ensure_ascii=False))
+        _evento(self, {"tipo": "mcp_chamada", "fala": len(self.falas) + 1, "servidor": srv.nome,
+                       "ferramenta_mcp": original, "funcao": alias, "argumentos": args,
+                       "simulado": True, "resultado": texto})
+        return texto
     try:
         bruto = srv.pedir("tools/call", {"name": original, "arguments": args})
         partes = []
@@ -2425,7 +2953,15 @@ Seminario.encerrar_mcp = encerrar_mcp
 
 
 # ---------------------------------------------------------------- leitura e criação
+SIMULACAO_FERRAMENTAS = {"mock": False}
+
+
 def _rodar_auxiliar(cmd, timeout=60):
+    if SIMULACAO_FERRAMENTAS["mock"]:
+        return subprocess.CompletedProcess(cmd, 1, "", "[SIMULADO] programa auxiliar não executado no modo simulado")
+    timeout = limitar_timeout(timeout)
+    if timeout <= 0:
+        return subprocess.CompletedProcess(cmd, 1, "", "prazo da sessão ou do turno esgotado")
     return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           encoding="utf-8", errors="replace", timeout=timeout, env=_ambiente_limpo())
 
@@ -2606,12 +3142,16 @@ def executar_ferramenta(nome, args, camara, cfg_f, mock=False):
     if nome not in ("ler_documento", "descrever_imagem", "criar_imagem"):
         return _executar_ferramenta_base(nome, args, camara, cfg_f, mock=mock)
     limite = int(cfg_f.get("limite_saida_ferramenta_chars", 8000))
+    anterior_mock = SIMULACAO_FERRAMENTAS["mock"]
+    SIMULACAO_FERRAMENTAS["mock"] = bool(mock)
     try:
         saida = ferramenta_leitura_criacao(nome, args, camara, cfg_f)
     except ErroSeminario as e:
         saida = str(e)
     except Exception as e:
         saida = "erro na ferramenta %s: %s: %s" % (nome, type(e).__name__, e)
+    finally:
+        SIMULACAO_FERRAMENTAS["mock"] = anterior_mock
     if len(saida) > limite:
         saida = saida[:limite] + "\n[SAÍDA TRUNCADA em %d caracteres]" % limite
     return saida
@@ -3118,8 +3658,7 @@ def eleger(self, proxima_rodada):
             extra, justificativa = pendente["extra"], pendente["justificativa"]
             indicado = pendente["lider"]
             if indicado == vencedor:
-                _evento(self, {"tipo": "extra_liberado", "origem": "início da sessão", "lider": vencedor,
-                               "valor_usd": str(extra), "justificativa": justificativa})
+                self._registrar_extra_liberado("início da sessão", extra, justificativa, lider=vencedor)
                 dizer("   >>> EXTRA LIBERADO pelo líder eleito %s: US$ %s | %s" % (vencedor, extra, justificativa))
             else:
                 _evento(self, {"tipo": "extra_recusado", "origem": "início da sessão", "lider": indicado,
