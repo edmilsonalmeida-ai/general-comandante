@@ -446,6 +446,7 @@ class TestExtensoes(Base):
         pasta = tempfile.mkdtemp(dir=self.tmp)
         args = argparse.Namespace(simular_falha=[], imagens=None)
         sem = seminario.Seminario(c, args, pasta, True, c["lider"])
+        sem.registro.acrescentar({"tipo": "inicio", "modo": "teste unitário"})
         sem.orcamento = seminario.Orcamento(sem.registro, "0.05", 0.3, 1.2, 1500)
         sem.rodadas = 3
         return sem
@@ -768,8 +769,6 @@ class TestExtensoes(Base):
 
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
 
 
 
@@ -887,6 +886,7 @@ class TestRegressoesAuditoria(Base):
     def _orc(self):
         pasta = tempfile.mkdtemp(dir=self.tmp)
         reg = seminario.Registro(pasta)
+        reg.acrescentar({"tipo": "inicio", "modo": "teste unitário"})
         return reg, seminario.Orcamento(reg, "0.05", 0.3, 1.2, 1500)
 
     def test_r3_liquidar_recusa_usage_negativo_ou_nao_inteiro(self):
@@ -1121,7 +1121,7 @@ class TestRegressoesAuditoria(Base):
         self.assertEqual(len(regs), antes + 1)
         ev = regs[-1]
         self.assertEqual(ev["tipo"], "verificacao_revogacao")
-        self.assertEqual(ev["custo_usd"], "0")
+        self.assertEqual(ev["custo_usd"], 0)
         self.assertTrue(ev["revogada_confirmada"])
         self.assertEqual(rodar(["verificar-registro", "--registro", s]).returncode, 0)
         self.assertFalse([r for r in regs if r["tipo"] == "orcamento_reserva" and r["seq"] > antes])
@@ -1208,3 +1208,258 @@ class TestRegressoesAuditoria(Base):
 
 
 import time
+
+
+class TestReauditoria(Base):
+    def orc(self):
+        pasta = tempfile.mkdtemp(dir=self.tmp)
+        reg = seminario.Registro(pasta)
+        reg.acrescentar({"tipo": "inicio", "modo": "teste unitário"})
+        return reg, seminario.Orcamento(reg, "0.05", 0.3, 1.2, 1500)
+
+    def debate(self, extra=()):
+        p = rodar(["--mock", "--modo", "debate", "--rodadas", "1", "--saida", self.saida] + list(extra))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        return sessoes(self.saida)[-1]
+
+    def test_liquidacao_duplicada_congela_conta(self):
+        reg, orc = self.orc()
+        _, reserva, _, _ = orc.reservar("ds-001", b"{}", "teste")
+        orc.liquidar("ds-001", reserva, {"prompt_tokens": 10, "completion_tokens": 2}, "ok")
+        with self.assertRaises(seminario.ContaCongelada):
+            orc.liquidar("ds-001", reserva, None, "repetida")
+        regs = reg.ler()
+        self.assertEqual(len([r for r in regs if r["tipo"] == "orcamento_liquidacao"]), 1)
+        dup = [r for r in regs if r["tipo"] == "orcamento_liquidacao_duplicada"]
+        self.assertEqual(len(dup), 1)
+        self.assertTrue(dup[0]["conta_congelada"])
+        # Uma nova instância também continua congelada.
+        outro = seminario.Orcamento(seminario.Registro(reg.pasta), "0.05", 0.3, 1.2, 1500)
+        with self.assertRaises(seminario.ContaCongelada):
+            outro.reservar("ds-002", b"{}", "teste")
+        with self.assertRaises(seminario.ContaCongelada):
+            outro.liquidar("ds-002", reserva, None, "depois do congelamento")
+
+    def test_liquidacao_duplicada_para_sessao(self):
+        original = seminario.Orcamento.liquidar
+
+        def duplicar(self_, chamada, reserva, uso, motivo):
+            custo = original(self_, chamada, reserva, uso, motivo)
+            original(self_, chamada, reserva, uso, motivo)
+            return custo
+
+        with mock.patch.object(seminario.Orcamento, "liquidar", duplicar), \
+             contextlib.redirect_stdout(io.StringIO()) as saida:
+            rc = seminario.main(["--mock", "--modo", "debate", "--rodadas", "3", "--saida", self.saida])
+        self.assertEqual(rc, 2, saida.getvalue())
+        regs = registros(sessoes(self.saida)[-1])
+        self.assertEqual(regs[-1]["tipo"], "orcamento_liquidacao_duplicada")
+        self.assertFalse([r for r in regs if r["tipo"] == "fim"])
+        self.assertEqual(len([r for r in regs if r["tipo"] == "orcamento_reserva"]), 1)
+
+    def test_registro_vazio_ou_sem_evento_inicial_falha_sem_testemunha(self):
+        vazio = tempfile.mkdtemp(dir=self.tmp)
+        self.assertFalse(seminario.Registro(vazio).verificar()[0])
+        self.assertEqual(rodar(["verificar-registro", "--registro", vazio]).returncode, 3)
+        with self.assertRaises(seminario.ErroSeminario):
+            seminario.Registro(vazio).acrescentar({"tipo": "turno"})
+
+        cfg = self.config_alterada(lambda c: c.update({"mcp_servers": [
+            {"nome": "falso", "comando": ["{python}", "nao-executar.py"], "ferramentas_simuladas": ["consultar"]}]}))
+        img = os.path.join(self.tmp, "a.png")
+        criar_png(img)
+        p = rodar(["--mock", "--modo", "camara", "--camara", self.camara(), "--max-turnos", "1",
+                   "--saida", self.saida, "--config", cfg, "--imagens", img])
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        s = sessoes(self.saida)[-1]
+        regs = registros(s)
+        self.assertEqual(regs[0]["tipo"], "inicio")
+        self.assertEqual(regs[0]["sessao_id"], os.path.basename(s))
+        self.assertEqual(regs[0]["hash_genese"], seminario.GENESE)
+        self.assertEqual(regs[0]["hash_anterior"], seminario.GENESE)
+        self.assertTrue([r for r in regs[1:] if r["tipo"] == "imagem_anexada"])
+        self.assertTrue([r for r in regs[1:] if r["tipo"] == "mcp_ignorado"])
+
+        led = os.path.join(s, "sessao.jsonl")
+        cab = os.path.join(s, "sessao.cabeca.json")
+        # Reconstrói uma cadeia coerente sem o evento inicial.
+        anterior = seminario.GENESE
+        novos = []
+        for i, r in enumerate(regs[1:], start=1):
+            n = {k: v for k, v in r.items() if k != "hash"}
+            n["seq"] = i
+            n["hash_anterior"] = anterior
+            n["hash"] = seminario.sha256_texto(seminario.canonico(n))
+            anterior = n["hash"]
+            novos.append(n)
+        with open(led, "w", encoding="utf-8") as f:
+            for n in novos:
+                f.write(json.dumps(n, ensure_ascii=False) + "\n")
+        with open(cab, "w", encoding="utf-8") as f:
+            json.dump({"registros": len(novos), "ultimo_hash": anterior}, f)
+        ok, _, motivo = seminario.Registro(s).verificar()
+        self.assertFalse(ok)
+        self.assertIn("inicio", motivo)
+
+        # Sessão trocada: evento inicial com identificador de outra sessão.
+        n = {k: v for k, v in regs[0].items() if k != "hash"}
+        n["sessao_id"] = "outra-sessao"
+        n["hash"] = seminario.sha256_texto(seminario.canonico(n))
+        with open(led, "w", encoding="utf-8") as f:
+            f.write(json.dumps(n, ensure_ascii=False) + "\n")
+        with open(cab, "w", encoding="utf-8") as f:
+            json.dump({"registros": 1, "ultimo_hash": n["hash"]}, f)
+        self.assertFalse(seminario.Registro(s).verificar()[0])
+
+        # Apagar o registro e a cabeça não torna o registro válido.
+        os.remove(led)
+        os.remove(cab)
+        self.assertFalse(seminario.Registro(s).verificar()[0])
+        self.assertEqual(rodar(["verificar-registro", "--registro", s]).returncode, 3)
+
+    def test_ao_vivo_sem_testemunha_exige_opcao_explicita(self):
+        args = ["--modo", "debate", "--rodadas", "1", "--saida", self.saida]
+        with mock.patch.object(seminario, "executar_sessao", return_value=0) as executar, \
+             contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(seminario.main(args), 2)
+            executar.assert_not_called()
+        self.assertIn("AVISO", out.getvalue())
+        self.assertIn("--sem-testemunha", out.getvalue())
+        self.assertFalse(os.path.exists(self.saida))
+
+        with mock.patch.object(seminario, "executar_sessao", return_value=0) as executar, \
+             contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(seminario.main(args + ["--sem-testemunha"]), 0)
+            executar.assert_called_once()
+        self.assertIn("AVISO", out.getvalue())
+
+        t = os.path.join(self.tmp, "testemunha-{sessao}.json")
+        with mock.patch.object(seminario, "executar_sessao", return_value=0) as executar, \
+             contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(seminario.main(args + ["--testemunha", t]), 0)
+            executar.assert_called_once()
+        self.assertNotIn("AVISO", out.getvalue())
+        with mock.patch.object(seminario, "executar_sessao", return_value=0), \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(seminario.main(args + ["--testemunha", t, "--sem-testemunha"]), 2)
+
+    def test_revogacao_so_confirma_custo_zero_com_401(self):
+        cfg = seminario.carregar_config(CONFIG)
+        casos = [
+            (401, "", None, "verificacao_revogacao"),
+            (200, "{}", None, "revogacao_nao_comprovada"),
+            (403, "", None, "revogacao_nao_comprovada"),
+            (500, "", None, "revogacao_nao_comprovada"),
+            (None, "", "TimeoutError: simulado", "revogacao_nao_comprovada"),
+        ]
+        s = self.debate()
+        for status, texto, erro, tipo in casos:
+            with self.subTest(status=status):
+                with mock.patch.dict(os.environ, {"DEEPSEEK_API_KEY": CHAVE_FALSA}), \
+                     mock.patch.object(seminario, "_http_post", return_value=(status, texto, erro)), \
+                     contextlib.redirect_stdout(io.StringIO()) as out:
+                    rc = seminario.verificar_revogada(cfg, s, False, 401)
+                ev = registros(s)[-1]
+                self.assertEqual(ev["tipo"], tipo)
+                if status == 401:
+                    self.assertEqual(rc, 0)
+                    self.assertEqual(ev["custo_usd"], 0)
+                    self.assertIs(ev["revogada"], True)
+                else:
+                    self.assertEqual(rc, 2)
+                    self.assertIs(ev["revogada"], False)
+                    self.assertNotIn("custo_zero", ev)
+                    self.assertEqual(ev["custo_usd"], "desconhecido")
+                if status == 200:
+                    self.assertEqual(ev["nivel"], "ALERTA")
+                    self.assertTrue(ev["chave_ativa"])
+                    self.assertEqual(ev["uso"], "desconhecido")
+                    self.assertIn("ALERTA", out.getvalue())
+        self.assertTrue(seminario.Registro(s).verificar()[0])
+
+    def dns(self, ip):
+        return [(seminario.socket.AF_INET, seminario.socket.SOCK_STREAM, 6, "", (ip, 443))]
+
+    def test_post_recusa_endpoints_diferentes(self):
+        invalidos = [
+            "http://api.deepseek.com/chat/completions",
+            "https://api.deepseek.com:8443/chat/completions",
+            "https://api.deepseek.com.evil.example/chat/completions",
+            "https://evil.example/chat/completions",
+            "https://usuario@api.deepseek.com/chat/completions",
+            "https://127.0.0.1/chat/completions",
+            "https://api.deepseek.com:0/chat/completions",
+            "https://api.deepseek.com\\@evil.example/",
+            "", None,
+        ]
+        with mock.patch.object(seminario, "_enviar_post_fixado") as enviar:
+            for url in invalidos:
+                status, _, erro = seminario._http_post(url, b"{}", CHAVE_FALSA, 5)
+                self.assertIsNone(status, url)
+                self.assertIn("RECUSADO", erro, url)
+            enviar.assert_not_called()
+
+        cfg = self.config_alterada(lambda c: c["deepseek"].update({"url": "https://evil.example/chat/completions"}))
+        p = rodar(["--mock", "--modo", "debate", "--rodadas", "1", "--saida", self.saida, "--config", cfg])
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertIn("api.deepseek.com", p.stdout)
+        self.assertFalse(os.path.exists(self.saida))
+        self.assertEqual(seminario.validar_url_deepseek("https://api.deepseek.com:443/chat/completions"),
+                         "https://api.deepseek.com:443/chat/completions")
+
+    def test_post_bloqueia_ssrf_e_redirecionamentos(self):
+        url = seminario.DEEPSEEK_URL
+        for ip in ("127.0.0.1", "10.0.0.1", "169.254.169.254"):
+            with mock.patch.object(seminario.socket, "getaddrinfo", return_value=self.dns(ip)), \
+                 mock.patch.object(seminario, "_enviar_post_fixado") as enviar:
+                status, _, erro = seminario._http_post(url, b"{}", CHAVE_FALSA, 5)
+                self.assertIsNone(status)
+                self.assertIn("RECUSADO", erro)
+                enviar.assert_not_called()
+
+        with mock.patch.object(seminario.socket, "getaddrinfo", return_value=self.dns("8.8.8.8")):
+            for destino in ("http://169.254.169.254/", "https://evil.example/x", "file:///etc/passwd"):
+                with mock.patch.object(seminario, "_enviar_post_fixado", return_value=(307, destino, "")) as enviar:
+                    status, _, erro = seminario._http_post(url, b"{}", CHAVE_FALSA, 5)
+                    self.assertIsNone(status)
+                    self.assertIn("RECUSADO", erro)
+                    self.assertEqual(enviar.call_count, 1)
+            with mock.patch.object(seminario, "_enviar_post_fixado", return_value=(307, "/chat/completions", "")) as enviar:
+                status, _, erro = seminario._http_post(url, b"{}", CHAVE_FALSA, 5)
+                self.assertIsNone(status)
+                self.assertIn("redirecionamentos", erro)
+                self.assertEqual(enviar.call_count, 4)
+            with mock.patch.object(seminario, "_enviar_post_fixado", return_value=(401, None, "nao")) as enviar:
+                self.assertEqual(seminario._http_post(url, b"{}", CHAVE_FALSA, 5), (401, "nao", None))
+
+        # O segundo salto também é resolvido e validado.
+        with mock.patch.object(seminario.socket, "getaddrinfo",
+                               side_effect=[self.dns("8.8.8.8"), self.dns("127.0.0.1")]), \
+             mock.patch.object(seminario, "_enviar_post_fixado", return_value=(308, "/chat/completions", "")) as enviar:
+            status, _, erro = seminario._http_post(url, b"{}", CHAVE_FALSA, 5)
+            self.assertIsNone(status)
+            self.assertIn("RECUSADO", erro)
+            self.assertEqual(enviar.call_count, 1)
+
+    def test_post_conecta_ao_ip_validado_sem_proxy(self):
+        sock = mock.MagicMock()
+        conexao = mock.MagicMock()
+        resp = conexao.getresponse.return_value
+        resp.status = 200
+        resp.getheader.return_value = None
+        resp.read.return_value = b'{"ok": true}'
+        ctx = conexao._context
+        with mock.patch.dict(os.environ, {"HTTPS_PROXY": "http://127.0.0.1:9", "https_proxy": "http://127.0.0.1:9"}), \
+             mock.patch.object(seminario.socket, "getaddrinfo", return_value=self.dns("8.8.8.8")), \
+             mock.patch.object(seminario.socket, "create_connection", return_value=sock) as criar, \
+             mock.patch.object(seminario.http.client, "HTTPSConnection", return_value=conexao), \
+             mock.patch.object(seminario.urllib.request, "urlopen", side_effect=AssertionError("urlopen não deve ser usado")):
+            res = seminario._http_post(seminario.DEEPSEEK_URL, b"{}", CHAVE_FALSA, 5)
+        self.assertEqual(res, (200, '{"ok": true}', None))
+        self.assertEqual(criar.call_args[0][0], ("8.8.8.8", 443))
+        self.assertEqual(ctx.wrap_socket.call_args[1]["server_hostname"], "api.deepseek.com")
+        self.assertEqual(conexao.request.call_args[0][:2], ("POST", "/chat/completions"))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

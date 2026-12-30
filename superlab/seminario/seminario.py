@@ -26,8 +26,9 @@ import urllib.parse
 import urllib.request
 from decimal import Decimal, InvalidOperation, ROUND_UP
 
-VERSAO = "1.3.0"
+VERSAO = "1.4.0"
 GENESE = "0" * 64
+DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
 ENV_CHAVE = "DEEPSEEK_API_KEY"
 ENV_ZIP = "SEMINARIO_ZIP_PASS"
 AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -91,6 +92,10 @@ class ErroSeminario(Exception):
     pass
 
 
+class ContaCongelada(ErroSeminario):
+    """Orçamento congelado por liquidação duplicada; a sessão deve parar."""
+
+
 def dec(valor, nome):
     try:
         d = Decimal(str(valor).replace(",", "."))
@@ -147,6 +152,8 @@ class Registro:
 
     def __init__(self, pasta, testemunha=None):
         self.pasta = pasta
+        self.sessao_id = os.path.basename(os.path.abspath(pasta))
+        self._ja_gravou = False
         self.caminho = os.path.join(pasta, "sessao.jsonl")
         self.cabeca = os.path.join(pasta, "sessao.cabeca.json")
         self.trava = os.path.join(pasta, "sessao.lock")
@@ -179,14 +186,38 @@ class Registro:
         with open(self.caminho, "r", encoding="utf-8") as f:
             return [l for l in f.read().split("\n") if l.strip()]
 
+    def _novo(self):
+        """Somente uma sessão recém-criada pode ainda não ter registro."""
+        return (not self._ja_gravou and not os.path.lexists(self.caminho) and not os.path.lexists(self.cabeca)
+                and not (self.testemunha and os.path.lexists(self.testemunha)))
+
     def verificar(self):
+        try:
+            linhas = self._ler_linhas()
+        except (OSError, UnicodeError):
+            return False, [], "registro ilegível"
+        if not linhas:
+            if os.path.exists(self.cabeca):
+                return False, [], "o registro está vazio, mas a cabeça existe (registro apagado?)"
+            return False, [], "o registro está vazio ou ausente: falta o evento inicial 'inicio'"
         registros = []
         anterior = GENESE
-        for i, linha in enumerate(self._ler_linhas(), start=1):
+        for i, linha in enumerate(linhas, start=1):
             try:
                 reg = json.loads(linha)
             except ValueError:
                 return False, registros, "linha %d não é JSON válido" % i
+            if not isinstance(reg, dict):
+                return False, registros, "linha %d não é um objeto JSON" % i
+            if i == 1:
+                if reg.get("tipo") != "inicio":
+                    return False, registros, "o primeiro evento não é 'inicio' (evento inicial ausente?)"
+                if reg.get("sessao_id") != self.sessao_id:
+                    return False, registros, "o evento inicial não contém o identificador desta sessão"
+                if reg.get("hash_genese") != GENESE or reg.get("hash_anterior") != GENESE:
+                    return False, registros, "o evento inicial não contém o hash de gênese"
+            elif reg.get("tipo") == "inicio":
+                return False, registros, "evento 'inicio' repetido na linha %d" % i
             h = reg.get("hash")
             corpo = {k: v for k, v in reg.items() if k != "hash"}
             if reg.get("seq") != i:
@@ -242,9 +273,18 @@ class Registro:
 
     def acrescentar(self, dados):
         with TravaArquivo(self.trava):
-            registros = self.ler()
-            anterior = registros[-1]["hash"] if registros else GENESE
             reg = dict(dados)
+            if self._novo():
+                if reg.get("tipo") != "inicio":
+                    raise ErroSeminario("REGISTRO ADULTERADO OU CORROMPIDO: o primeiro evento precisa ser 'inicio'")
+                registros = []
+                reg["sessao_id"] = self.sessao_id
+                reg["hash_genese"] = GENESE
+            else:
+                registros = self.ler()
+                if reg.get("tipo") == "inicio":
+                    raise ErroSeminario("O registro já tem um evento 'inicio'.")
+            anterior = registros[-1]["hash"] if registros else GENESE
             reg["seq"] = len(registros) + 1
             reg["hash_anterior"] = anterior
             reg.pop("hash", None)
@@ -259,6 +299,7 @@ class Registro:
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(tmp, self.cabeca)
+            self._ja_gravou = True
             self._gravar_testemunha(reg["seq"], reg["hash"])
             return reg
 
@@ -314,7 +355,14 @@ class Orcamento:
             "chamadas": len(reservas),
         }
 
+    def _exigir_conta_ativa(self):
+        for r in self.registro.ler():
+            if r.get("tipo") == "orcamento_liquidacao_duplicada":
+                raise ContaCongelada("CONTAS CONGELADAS: liquidação duplicada da chamada %s. A sessão foi interrompida."
+                                     % r.get("chamada"))
+
     def cabe(self, corpo_bytes):
+        self._exigir_conta_ativa()
         pior = self.pior_caso(corpo_bytes)
         registros = self.registro.ler()
         est = self.estado(registros)
@@ -347,6 +395,24 @@ class Orcamento:
             return True, pior, est, teto
 
     def liquidar(self, chamada, reserva, uso, motivo):
+        with TravaArquivo(self.registro.trava + ".orcamento"):
+            registros = self.registro.ler()
+            anterior = next((r for r in registros if r.get("tipo") == "orcamento_liquidacao"
+                             and r.get("chamada") == chamada), None)
+            if anterior is not None:
+                self.registro.acrescentar({
+                    "tipo": "orcamento_liquidacao_duplicada", "chamada": chamada,
+                    "liquidacao_original_seq": anterior["seq"], "liquidacao_original_hash": anterior["hash"],
+                    "custo_original_usd": anterior.get("custo_usd"), "reserva_usd": str(reserva),
+                    "conta_congelada": True, "motivo": motivo,
+                    "quando_utc": agora()[0], "quando_cuiaba": agora()[1],
+                })
+                raise ContaCongelada("CONTAS CONGELADAS: a chamada %s já foi liquidada. A sessão foi interrompida."
+                                     % chamada)
+            self._exigir_conta_ativa()
+            return self._liquidar(chamada, reserva, uso, motivo)
+
+    def _liquidar(self, chamada, reserva, uso, motivo):
         uso_valido = False
         uso_invalido = None
         if uso:
@@ -527,25 +593,77 @@ def executar_cli(part, prompt, timeout, pasta_tmp, cwd=None, camara=None):
     return res
 
 
+def validar_url_deepseek(url):
+    """A chave do DeepSeek só pode ser enviada para https://api.deepseek.com na porta 443."""
+    if not isinstance(url, str) or not url or any(c.isspace() or ord(c) < 32 or ord(c) == 127 or c == "\\" for c in url):
+        raise ErroSeminario("RECUSADO: endereço do DeepSeek inválido; use somente https://api.deepseek.com.")
+    try:
+        p = urllib.parse.urlsplit(url)
+        porta = p.port
+    except ValueError:
+        raise ErroSeminario("RECUSADO: endereço do DeepSeek inválido; use somente https://api.deepseek.com.")
+    if (p.scheme.lower() != "https" or p.hostname != "api.deepseek.com"
+            or (porta is not None and porta != 443) or p.netloc.endswith(":")
+            or p.username is not None or p.password is not None or p.fragment):
+        raise ErroSeminario("RECUSADO: o endereço do DeepSeek é fixo em https://api.deepseek.com (porta 443).")
+    return url
+
+
+def _enviar_post_fixado(partes, ip, porta, corpo_bytes, chave, timeout):
+    """POST direto ao IP validado, sem usar proxies do ambiente."""
+    host = partes.hostname
+    caminho = urllib.parse.urlunsplit(("", "", partes.path or "/", partes.query, ""))
+    conn = http.client.HTTPSConnection(host, porta, timeout=timeout, context=ssl.create_default_context())
+    bruto = None
+    try:
+        bruto = socket.create_connection((ip, porta), timeout=timeout)
+        conn.sock = conn._context.wrap_socket(bruto, server_hostname=host)
+        conn.request("POST", caminho, body=corpo_bytes, headers={
+            "Content-Type": "application/json", "Accept": "application/json",
+            "Authorization": "Bearer " + chave, "Connection": "close"})
+        resp = conn.getresponse()
+        dados = resp.read()
+        return resp.status, resp.getheader("Location"), dados.decode("utf-8", errors="replace")
+    finally:
+        if conn.sock is None and bruto is not None:
+            try:
+                bruto.close()
+            except OSError:
+                pass
+        conn.close()
+
+
 def _http_post(url, corpo_bytes, chave, timeout):
     timeout = limitar_timeout(timeout)
     if timeout <= 0:
         return None, "", "prazo da sessão ou do turno esgotado antes do envio"
-    req = urllib.request.Request(url, data=corpo_bytes, method="POST")
-    req.add_header("Content-Type", "application/json")
-    req.add_header("Accept", "application/json")
-    req.add_header("Authorization", "Bearer " + chave)
+    atual = url
+    limite_final = time.monotonic() + timeout
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.status, resp.read().decode("utf-8", errors="replace"), None
-    except urllib.error.HTTPError as e:
-        try:
-            corpo = e.read().decode("utf-8", errors="replace")
-        except Exception:
-            corpo = ""
-        return e.code, corpo, None
+        for salto in range(MAX_REDIRECIONAMENTOS + 1):
+            validar_url_deepseek(atual)
+            partes, ip, porta = _resolver_destino(atual)
+            restante = min(timeout, limite_final - time.monotonic())
+            if restante <= 0:
+                return None, "", "tempo esgotado"
+            status, local, texto = _enviar_post_fixado(partes, ip, porta, corpo_bytes, chave, restante)
+            if status in (301, 302, 303, 307, 308) and local:
+                if salto >= MAX_REDIRECIONAMENTOS:
+                    return None, "", "RECUSADO: mais de %d redirecionamentos" % MAX_REDIRECIONAMENTOS
+                destino = urllib.parse.urljoin(atual, local)
+                validar_url_deepseek(destino)
+                # Somente 307 e 308 preservam o POST. Reenviar uma chamada paga poderia duplicar o custo;
+                # 301, 302 e 303 mudariam o método. Em todos os casos fora desses dois, recusa-se.
+                if status not in (307, 308):
+                    return None, "", "RECUSADO: redirecionamento HTTP %d não permitido para o POST do DeepSeek" % status
+                atual = destino
+                continue
+            return status, texto, None
+    except ErroSeminario as e:
+        return None, "", str(e)
     except Exception as e:
         return None, "", "%s: %s" % (type(e).__name__, e)
+    return None, "", "RECUSADO: redirecionamentos demais"
 
 
 def montar_requisicao_deepseek(cfg_ds, mensagens):
@@ -766,6 +884,8 @@ class Seminario:
         return cab + "\n\n" + historico + nota + tarefa
 
     def turno(self, pid, rodada, tipo_fala="fala"):
+        if hasattr(self, "orcamento"):
+            self.orcamento._exigir_conta_ativa()
         part = self.cfg["participantes"][pid]
         pedido_resumo = tipo_fala == "resumo"
         prompt = self.montar_prompt(pid, rodada, pedido_resumo)
@@ -877,6 +997,7 @@ class Seminario:
         return None
 
     def _tentar_extra_meio_sessao(self, rodada):
+        self.orcamento._exigir_conta_ativa()
         fala = self._ultima_fala_lider()
         if fala is None or fala["n"] in self.extras_usados_fala:
             return False
@@ -970,6 +1091,7 @@ class Seminario:
         ordem = list(self.cfg["ordem"])
         self.registro.acrescentar({
             "tipo": "inicio", "versao": VERSAO, "modo": "simulado" if self.mock else "ao_vivo",
+            "testemunha_externa": bool(self.registro.testemunha),
             "tema": self.cfg["tema"], "lider": self.lider, "ordem": ordem, "rodadas": rodadas,
             "regra_encerramento": self.cfg.get("regra_encerramento"),
             "resumo_a_cada": resumo_a_cada,
@@ -979,6 +1101,7 @@ class Seminario:
             "max_tokens_deepseek": cfg_ds["max_tokens"], "precos": precos,
             "inicio_utc": ini_utc, "inicio_cuiaba": ini_cuiaba,
         })
+        _preparar_apos_inicio(self)
         if extra_inicial > 0 and self.eleicao_ativa:
             self.extra_inicial_pendente = {"extra": extra_inicial, "justificativa": justificativa_extra, "lider": self.lider}
         elif extra_inicial > 0:
@@ -1170,7 +1293,7 @@ def gerar_conversa(registros, pasta):
     especiais = [r for r in registros if r.get("tipo") in (
         "truncamento", "resumo_parcial", "resumo_parcial_falhou", "orcamento_recusa", "orcamento_reserva_mantida",
         "extra_liberado", "extra_recusado", "saida_da_camara", "snapshot_truncado", "ferramenta", "imagem_anexada", "nivel_fallback",
-        "verificacao_revogacao", "link_ignorado", "orcamento_usage_invalido", "orcamento_reserva_duplicada")]
+        "verificacao_revogacao", "revogacao_nao_comprovada", "orcamento_liquidacao_duplicada", "link_ignorado", "orcamento_usage_invalido", "orcamento_reserva_duplicada")]
     if not especiais:
         l.append("- Nenhum truncamento, resumo parcial, bloqueio de orçamento ou liberação de extra.")
     for r in especiais:
@@ -1397,6 +1520,10 @@ def carregar_config(caminho):
     for pid in cfg["ordem"]:
         if pid not in cfg["participantes"]:
             raise ErroSeminario("Participante da ordem não configurado: " + pid)
+    ds = cfg.get("deepseek") or {}
+    if "url" not in ds:
+        raise ErroSeminario("O endereço do DeepSeek é obrigatório: %s" % DEEPSEEK_URL)
+    validar_url_deepseek(ds["url"])
     return cfg
 
 
@@ -1466,6 +1593,7 @@ def verificar_revogada(cfg, pasta_sessao, mock, mock_status, testemunha=None):
     if not chave and not mock:
         raise ErroSeminario("Defina %s com a chave já revogada antes de verificar." % ENV_CHAVE)
     ds = cfg["deepseek"]
+    validar_url_deepseek(ds.get("url"))
     corpo = {"model": ds["modelo"], "messages": [{"role": "user", "content": "ping"}], "max_tokens": 1, "stream": False}
     corpo_bytes = json.dumps(corpo, ensure_ascii=False).encode("utf-8")
     ini = agora()
@@ -1474,25 +1602,45 @@ def verificar_revogada(cfg, pasta_sessao, mock, mock_status, testemunha=None):
     else:
         status, texto, erro = _http_post(ds["url"], corpo_bytes, chave, 60)
     fim = agora()
-    revogada = status == 401
-    registro.acrescentar({
-        "tipo": "verificacao_revogacao",
+    revogada = status == 401 and not erro
+    evento = {
+        "tipo": "verificacao_revogacao" if revogada else "revogacao_nao_comprovada",
         "inicio_utc": ini[0], "inicio_cuiaba": ini[1], "fim_utc": fim[0], "fim_cuiaba": fim[1],
         "requisicao_bruta": {"url": ds["url"], "metodo": "POST",
                              "cabecalhos": {"Content-Type": "application/json", "Authorization": "[REMOVIDO]"},
                              "corpo": corpo},
         "resposta_bruta": {"status": status, "corpo": texto, "erro": erro},
-        "status_http": status, "revogada_confirmada": revogada, "modo": "simulado" if mock else "real",
-        "custo_usd": "0", "custo_zero": True,
-        "observacao": "chamada com chave revogada: recusada com 401, sem custo e sem reserva de orçamento",
+        "status_http": status, "revogada": revogada, "revogada_confirmada": revogada,
+        "modo": "simulado" if mock else "real",
         "sha256": {"requisicao": sha256_texto(corpo_bytes.decode("utf-8")), "resposta": sha256_texto(texto or "")},
-    })
+    }
+    if revogada:
+        evento.update({"custo_usd": 0, "custo_zero": True,
+                       "observacao": "chamada com chave revogada: recusada com 401, sem custo e sem reserva de orçamento"})
+    elif status == 200:
+        evento.update({"nivel": "ALERTA", "chave_ativa": True, "custo_usd": "desconhecido",
+                       "uso": "desconhecido", "observacao": "ALERTA: a chave ainda está ativa; uso e custo desconhecidos"})
+    else:
+        evento.update({"custo_usd": "desconhecido", "uso": "desconhecido",
+                       "observacao": "revogação não comprovada: resposta diferente de 401 ou erro de rede; uso e custo desconhecidos"})
+    registro.acrescentar(evento)
     if varrer_segredos(pasta_sessao):
         raise ErroSeminario("Valor de segredo encontrado no registro de revogação.")
+    if status == 200:
+        dizer("ALERTA: a chave do DeepSeek ainda está ATIVA (HTTP 200). Uso e custo desconhecidos. Revogue a chave no painel.")
     dizer("Verificação de revogação: HTTP %s -> %s" % (status, "chave REVOGADA confirmada (401)" if revogada
                                                     else "NÃO confirmada (esperado 401)"))
     dizer("Registro: %s" % os.path.join(pasta_sessao, "sessao.jsonl"))
     return 0 if revogada else 2
+
+
+def _preparar_apos_inicio(self):
+    if getattr(self, "_preparar_apos_inicio_ativo", False):
+        return
+    if getattr(self, "_preparar_apos_inicio", False):
+        self._preparar_apos_inicio = False
+        self.preparar_imagens()
+        self.iniciar_mcp()
 
 
 def _extra_autorizado_sessao(self):
@@ -1549,6 +1697,8 @@ def main(argv=None):
                     help="extra máximo que o líder pode liberar nesta sessão (0 a 1.00; padrão 1.00)")
     ap.add_argument("--testemunha", default=None,
                     help="arquivo de testemunha externa do registro, fora da pasta da sessão")
+    ap.add_argument("--sem-testemunha", action="store_true",
+                    help="permite rodar ao vivo sem testemunha externa (não recomendado)")
     ap.add_argument("--rodadas", type=int, default=None, help="número de rodadas definido pelo líder")
     ap.add_argument("--resumo-a-cada", type=int, default=None, help="líder escreve resumo parcial a cada N rodadas")
     ap.add_argument("--saida", default=None, help="pasta onde criar a pasta da sessão")
@@ -1595,6 +1745,17 @@ def main(argv=None):
         if resumo is not None and int(resumo) < 1:
             raise ErroSeminario("--resumo-a-cada precisa ser pelo menos 1.")
         resumo = int(resumo) if resumo else None
+        tem_testemunha = bool(_testemunha_de(args, cfg))
+        if args.sem_testemunha and tem_testemunha:
+            raise ErroSeminario("Use --testemunha ou --sem-testemunha, não os dois.")
+        if not tem_testemunha and not args.mock:
+            dizer("AVISO: nenhuma testemunha externa foi configurada. É fortemente recomendado usar --testemunha "
+                  "<arquivo> nas sessões ao vivo; sem ela, uma reversão do registro pode não ser detectada.")
+            if not args.sem_testemunha:
+                raise ErroSeminario("Sessão ao vivo sem testemunha externa recusada. Informe --testemunha <arquivo> "
+                                    "ou, para aceitar o risco, passe --sem-testemunha explicitamente.")
+        elif not tem_testemunha:
+            dizer("AVISO: sessão simulada sem testemunha externa. Nas sessões ao vivo, use --testemunha <arquivo>.")
         os.makedirs(base, exist_ok=True)
         pasta = os.path.join(base, ("simulado-" if args.mock else "aovivo-") + dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
         os.makedirs(pasta)
@@ -1624,8 +1785,7 @@ def main(argv=None):
 def executar_sessao(sem, cfg, args, base, modo, teto, origem, extra, justificativa, rodadas, resumo, lider):
         pasta = sem.pasta
         if modo == "debate":
-            sem.preparar_imagens()
-            sem.iniciar_mcp()
+            sem._preparar_apos_inicio = True
             try:
                 sem.executar(teto, origem, extra, justificativa, rodadas, resumo)
             finally:
@@ -1656,8 +1816,7 @@ def executar_sessao(sem, cfg, args, base, modo, teto, origem, extra, justificati
             max_turnos = args.max_turnos if args.max_turnos is not None else int(cfg_c.get("max_turnos", 30))
             if tempo <= 0 or max_turnos < 1:
                 raise ErroSeminario("Tempo máximo e máximo de turnos precisam ser positivos.")
-            sem.preparar_imagens()
-            sem.iniciar_mcp()
+            sem._preparar_apos_inicio = True
             try:
                 sem.executar_camara(teto, origem, extra, justificativa, max_turnos, tempo, resumo)
             finally:
@@ -1856,6 +2015,7 @@ def executar_camara(self, teto_base, origem_teto, extra_inicial, justificativa_e
     PRAZOS["sessao"] = inicio_relogio + float(tempo_max_min) * 60.0
     self.registro.acrescentar({
         "tipo": "inicio", "versao": VERSAO, "modo": "camara", "simulacao": self.mock,
+        "testemunha_externa": bool(self.registro.testemunha),
         "tema": self.cfg["tema"], "lider": self.lider, "ordem": ordem,
         "max_turnos": max_turnos, "tempo_max_min": tempo_max_min, "camara": camara,
         "resumo_a_cada": resumo_a_cada,
@@ -1865,6 +2025,7 @@ def executar_camara(self, teto_base, origem_teto, extra_inicial, justificativa_e
         "max_tokens_deepseek": cfg_ds["max_tokens"], "precos": precos,
         "inicio_utc": ini_utc, "inicio_cuiaba": ini_cuiaba,
     })
+    _preparar_apos_inicio(self)
     if extra_inicial > 0 and self.eleicao_ativa:
         self.extra_inicial_pendente = {"extra": extra_inicial, "justificativa": justificativa_extra, "lider": self.lider}
     elif extra_inicial > 0:

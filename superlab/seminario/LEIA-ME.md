@@ -194,7 +194,7 @@ Depois de revogar a chave no painel do DeepSeek, coloque a chave revogada na var
 python .\seminario.py verify-revoked --registro .\sessoes\<pasta-da-sessao>
 ```
 
-A verificação só é aceita **depois do fim da sessão** (o registro precisa ter o evento `fim`) e exige `--registro`. O programa faz uma única chamada. Se a resposta for **401**, a revogação fica confirmada. Qualquer outra resposta significa que a revogação não foi confirmada. O resultado é acrescentado ao registro da própria sessão como evento `verificacao_revogacao`, com `custo_usd` igual a 0, e entra na cadeia de hashes.
+A verificação só é aceita **depois do fim da sessão** (o registro precisa ter o evento `fim`) e exige `--registro`. O programa faz uma única chamada. Se a resposta for **401**, a revogação fica confirmada. Qualquer outra resposta significa que a revogação não foi confirmada. Somente a resposta **401** é acrescentada ao registro da sessão como evento `verificacao_revogacao`, com `custo_usd` igual a 0 e `revogada` verdadeiro. Qualquer outro status ou erro de rede gera `revogacao_nao_comprovada`, com custo e uso desconhecidos. Uma resposta **200** é um **ALERTA**: a chave ainda está ativa.
 
 ## 10. Como me mandar o resultado
 
@@ -416,8 +416,18 @@ Remove-Item Env:GITHUB_PERSONAL_ACCESS_TOKEN
    python .\seminario.py verificar-registro --registro .\sessoes\<pasta-da-sessao> --testemunha C:\Users\superlab-horus\SUPERLAB-HORUS\testemunhas\<pasta-da-sessao>.json
    ```
 
-   Sem testemunha, uma reversão que também reescreva a cabeça de forma coerente não é detectada. Por isso a testemunha é recomendada nas sessões ao vivo.
+   Sem testemunha, uma reversão que também reescreva a cabeça de forma coerente não é detectada. Por isso a testemunha é fortemente recomendada nas sessões ao vivo e exigida por padrão desde a versão 1.4.0 (seção 17).
 8. **Senha do ZIP** fora da linha de comando (seção 8).
 9. **Revogação** registrada na sessão, com custo zero, só depois do fim (seção 9).
 10. **Prazo.** O tempo máximo da câmara vale também dentro das operações longas. Cada chamada de CLI, da API, de ferramenta, de MCP, de teste ou auxiliar recebe como tempo limite o menor valor entre o seu próprio limite, o tempo restante do turno e o tempo restante da sessão. Se o prazo já acabou, a operação nem começa.
 11. **Conversa completa.** `conversa-completa.md` inclui todas as falas e também as etapas intermediárias dos turnos do DeepSeek com ferramentas (`deepseek_etapa`), com o texto e as ferramentas pedidas em cada etapa, além das chamadas MCP.
+
+## 17. Correções da segunda auditoria (versão 1.4.0)
+
+1. **Liquidação duplicada.** Se a mesma chamada for liquidada uma segunda vez, o programa registra `orcamento_liquidacao_duplicada`, congela o orçamento e interrompe a sessão. Um orçamento congelado não aceita novas reservas, liquidações nem liberações de extra.
+2. **Evento inicial obrigatório.** O primeiro evento do registro precisa ser `inicio`, com o identificador da sessão (`sessao_id`) e o hash de gênese (`hash_genese`). Um registro vazio ou sem esse evento falha na verificação, mesmo sem testemunha. As imagens e os conectores MCP só são preparados depois desse evento.
+3. **Testemunha nas sessões ao vivo.** A testemunha externa é fortemente recomendada. Para rodar ao vivo, informe `--testemunha <arquivo>`. Sem ela, o programa mostra um aviso e recusa a sessão, a menos que você passe `--sem-testemunha` explicitamente, aceitando o risco.
+4. **Revogação.** Somente HTTP 401 comprova a revogação e registra custo zero (seção 9).
+5. **Endereço fixo do DeepSeek.** O programa só envia a chave para `https://api.deepseek.com` na porta 443. Qualquer outro endereço na configuração é recusado antes de iniciar a sessão. A conexão vai direto ao IP público já validado, sem proxies do ambiente, e cada redirecionamento é conferido (no máximo 3). Redirecionamentos para outro endereço são recusados; no mesmo endereço, só 307 e 308 são seguidos.
+
+Registros criados por versões anteriores não têm `sessao_id` nem `hash_genese` no evento inicial e, por isso, não passam na verificação desta versão.
