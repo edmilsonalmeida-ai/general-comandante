@@ -93,13 +93,14 @@ Remove-Item Env:DEEPSEEK_API_KEY
 | `--missao <arquivo.md>` | Arquivo usado como `MISSAO.md` quando a câmara é criada. |
 | `--tempo-max-min <min>` | Tempo máximo da câmara. Padrão: 60. |
 | `--max-turnos <n>` | Máximo de turnos na câmara. Padrão: 30. |
-| `--rodadas <n>` | No debate, número de rodadas definido pelo líder. |
-| `--lider <gpt\|grok\|deepseek>` | Líder da sessão. Padrão: o campo `lider` da configuração (`gpt`). |
+| `--rodadas <n>` | No debate, número inicial de rodadas. O líder vigente pode mudar com DEFINIR_RODADAS. |
+| `--lider <gpt\|grok\|deepseek>` | Indica o participante autorizado a usar um extra inicial, se for eleito. O líder é escolhido por votação (seção 13). |
 | `--resumo-a-cada <n>` | A cada N rodadas, o líder escreve um resumo parcial. Os turnos seguintes recebem esse resumo mais as falas recentes, em vez do histórico inteiro. A transcrição integral continua guardada. |
 | `--teto-usd <valor>` | Teto base do DeepSeek na sessão. Padrão: 0.05. Não aceita mais que 0.05. |
 | `--extra-usd <valor>` | Extra liberado pelo líder no início. Padrão: 0. Máximo: 1.00. |
 | `--justificativa-extra "..."` | Obrigatória quando o extra é maior que zero. |
 | `--max-ferramentas-por-turno <n>` | Máximo de ferramentas que o DeepSeek pode usar num turno. Padrão: 15. |
+| `--imagens <arquivo> [...]` | Anexa imagens à sessão (seção 14). |
 | `--config <arquivo>` | Outra configuração. |
 
 Exemplo com resumo parcial a cada 2 rodadas:
@@ -116,7 +117,7 @@ python .\seminario.py --mock --modo debate --rodadas 4 --resumo-a-cada 2
 - O teto aparece no início, fica gravado no registro e aparece no topo da `conversa-completa.md`.
 - No fim, o programa mostra e grava o **custo real** ao lado do **total reservado**, para você ajustar o teto nas próximas sessões.
 
-Liberar o extra no início, pelo líder `grok`:
+Pedir um extra inicial para o caso de `grok` ser eleito líder da rodada 1:
 
 ```powershell
 python .\seminario.py --extra-usd 0.20 --lider grok --justificativa-extra "mais rodadas para fechar o plugin"
@@ -204,3 +205,182 @@ python -m unittest test_seminario -v
 ```
 
 Os testes usam somente o modo simulado.
+
+## 13. Liderança por mérito e rodízio
+
+A liderança é decidida em cada rodada, por mérito: vence **a melhor proposta ou ideia, sustentada por evidências**.
+
+1. Na abertura, cada participante apresenta uma proposta. Depois, todos votam para escolher o líder da rodada 1.
+2. Ao fim de cada rodada, se ainda houver uma próxima rodada, cada participante escreve numa linha própria:
+   ~~~text
+   VOTO_LIDER: <nome> | <justificativa pelos critérios>
+   ~~~
+   Use os nomes `gpt`, `grok` ou `deepseek`. Não é permitido votar em si mesmo. Voto sem justificativa, voto duplicado, voto em nome desconhecido e voto de participante que falhou são descartados.
+3. Em caso de empate, vence quem fez a contribuição com evidência mais recente. Para deixar isso claro, escreva `EVIDENCIA: <prova>` numa linha própria. Se ainda houver empate, continua o líder atual, se ele puder continuar; caso contrário, vale a ordem dos participantes.
+4. **Ninguém lidera mais de 3 rodadas consecutivas.** Quem completou 3 fica impedido na 4ª. Os votos para ele são descartados e vence o próximo colocado entre os elegíveis. Na rodada seguinte, ele volta a poder ser eleito. Esse limite está fixo no código.
+
+Somente enquanto lidera, o participante pode:
+- definir o número de rodadas: `DEFINIR_RODADAS: <total>` (sem ultrapassar o máximo de turnos da câmara);
+- liberar orçamento extra: `LIBERAR_EXTRA: <valor> | <justificativa>`, dentro do teto;
+- definir o nível de outro participante: `DEFINIR_NIVEL: <participante> | <modelo/esforco>`;
+- encerrar a câmara: `SAIR_DA_CAMARA: <motivo>`.
+
+`--lider` e o campo `lider` não escolhem mais o líder por conta própria. Eles indicam qual participante poderia usar um extra inicial pedido com `--extra-usd`; esse extra só é liberado se esse participante for eleito para a rodada 1.
+
+Cada voto, justificativa, apuração, impedimento e troca de liderança aparece na tela durante a sessão e fica gravado em `sessao.jsonl` e em `conversa-completa.md`.
+
+As propostas e votações são chamadas adicionais e também contam no orçamento do DeepSeek. Elas não contam como turnos de trabalho no limite `--max-turnos`. Para economizar, não há votação depois da última rodada. Para voltar ao comportamento antigo, com líder fixo, coloque `"lideranca": {"eleicao": false}` na configuração.
+
+## 14. Força máxima
+
+Cada participante decide quais ferramentas e qual nível de modelo e esforço usar. A câmara apenas deixa os recursos disponíveis; ninguém é obrigado a usar o nível máximo.
+
+A seção `niveis`, em `seminario_config.json`, define o padrão de cada participante e os modelos e esforços permitidos:
+
+| Participante | Padrão | Opções configuradas |
+| --- | --- | --- |
+| GPT (Codex) | `gpt-6.2-sol/high` | `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6.1-terra`; esforços `low`, `medium`, `high`, `xhigh`, `max`, `ultra` |
+| Grok | `grok-4.6/high` | `grok-4.7`, `grok-4.6`, `grok-4.5`; esforços `low`, `medium`, `high`, `xhigh` |
+| DeepSeek | `deepseek-flash/none` | `deepseek-flash`, `deepseek-reasoner`, `deepseek-v4-pro`; esforços `none`, `low`, `high`, `max` |
+
+O participante pede outro nível numa linha própria:
+~~~text
+PEDIR_NIVEL: <modelo/esforco>
+~~~
+O pedido vale a partir do próximo turno dele. Sem pedido, continua o nível atual. Pedidos para modelos ou esforços fora da lista são recusados. Cada escolha e o nível usado em cada turno ficam no registro e na transcrição. Se um nível mais caro do DeepSeek não couber no orçamento, ele volta ao padrão, e isso também é registrado. A reserva de pior caso continua obrigatória antes de cada chamada.
+
+- Codex recebe `--model <modelo>` e `-c model_reasoning_effort="<esforco>"`.
+- Grok recebe `--model <modelo>` e `--reasoning-effort <esforco>`. Use somente modelos incluídos na assinatura; não configure modelos de terceiros que gastem crédito pré-pago.
+- A disponibilidade de cada modelo e de cada esforço depende da versão do CLI e da conta. Confira no seu PC.
+- O nome `deepseek-reasoner` foi desativado pela DeepSeek em 24/07/2026. Nesta configuração, ele é enviado como `deepseek-flash` com o modo de raciocínio ligado (`thinking`). O `deepseek-v4-pro` custa mais: US$ 1,32 por milhão de tokens de entrada e US$ 3,96 por milhão de saída, na tarifa de pico consultada em 30/12/2026. Quando há ferramentas, o campo `reasoning_content` é devolvido à API nas chamadas seguintes.
+
+### Imagens e documentos
+
+Coloque imagens na câmara ou passe arquivos pela linha de comando:
+~~~powershell
+python .\seminario.py --camara C:\Users\superlab-horus\SUPERLAB-HORUS\camara\teste --imagens C:\Users\superlab-horus\SUPERLAB-HORUS\entrada\figura1.png C:\Users\superlab-horus\SUPERLAB-HORUS\entrada\figura2.jpg
+~~~
+As imagens externas são copiadas para `anexos/` dentro da câmara. São aceitos PNG, JPG, GIF e WEBP. A seção `imagens` define se a câmara procura imagens automaticamente e quantas entram por turno (padrão: 8).
+
+- O Codex recebe as imagens anexadas com `--image=<arquivo>`.
+- O Grok recebe os caminhos das imagens e pode abri-las com as ferramentas dele. Não foi confirmado um parâmetro próprio do Grok CLI para anexar imagens no modo não interativo.
+- O DeepSeek recebe a ferramenta `descrever_imagem`, que devolve metadados e o texto reconhecido pelo Tesseract. Ele também tem `ler_documento` (PDF, TXT, MD, CSV, JSON e DOCX) e `criar_imagem`, que salva um SVG e tenta gerar o PNG com cairosvg ou Inkscape.
+- O `produto-camara.zip` inclui todo o conteúdo final da câmara, inclusive as imagens anexadas e as geradas.
+
+### Instalações opcionais
+
+O programa continua funcionando só com a biblioteca padrão do Python. Se faltar uma ferramenta opcional, ele informa isso e continua.
+
+~~~powershell
+python -m pip install --user Pillow matplotlib pypdf
+~~~
+
+| Recurso | Para que serve | Instalação no Windows |
+| --- | --- | --- |
+| Pillow | Criar e editar imagens | `python -m pip install --user Pillow` |
+| matplotlib | Criar gráficos | `python -m pip install --user matplotlib` |
+| pypdf | Ler PDF sem Poppler | `python -m pip install --user pypdf` |
+| Poppler (`pdftotext`) | Ler PDF | Instale o Poppler para Windows e deixe a pasta `bin` disponível no PATH da janela |
+| Tesseract | OCR em imagens | Instale o Tesseract para Windows e deixe o executável disponível no PATH da janela |
+| cairosvg ou Inkscape | Converter SVG em PNG | `python -m pip install --user cairosvg` (pode exigir bibliotecas Cairo) ou instalar o Inkscape |
+| 7-Zip | ZIP AES-256 da sessão | Use uma versão portátil ou instalada, com `7z.exe` disponível |
+
+Se um instalador pedir privilégios de administrador, prefira uma versão portátil.
+
+## 15. Conectores MCP (opcional)
+
+Nenhum conector vem ligado. Configure somente os que quiser.
+
+### Regras obrigatórias
+
+- Nunca conecte o projeto Neon `wandering-dream-30529528` nem qualquer coisa do **CoorDIA**.
+- Nunca grave tokens em arquivos, no GitHub ou no chat. Use variáveis de ambiente definidas somente na janela do PowerShell.
+- Não dê acesso a pastas pessoais nem a dados de saúde.
+- A câmara continua sendo o diretório de trabalho.
+
+### Token recomendado do GitHub
+
+Use o servidor MCP oficial do GitHub (https://github.com/github/github-mcp-server). Crie um **fine-grained personal access token**, com validade curta, acesso **somente leitura** e limitado ao repositório do laboratório, `edmilsonalmeida-ai/general-comandante`. Baixe o executável oficial `github-mcp-server.exe` e deixe-o no PATH da janela.
+
+~~~powershell
+$env:GITHUB_PERSONAL_ACCESS_TOKEN = "cole-aqui-o-token-somente-leitura"
+python -m pip install --user mcp-server-fetch
+~~~
+
+O segundo recomendado é o servidor de leitura de páginas **mcp-server-fetch**, restrito a sites de documentação. Outra opção para documentação é o Context7 (`npx -y @upstash/context7-mcp`).
+
+### Codex (GPT)
+
+Edite `C:\Users\superlab-horus\.codex\config.toml`:
+~~~toml
+[mcp_servers.github]
+command = "github-mcp-server"
+args = ["stdio", "--read-only"]
+env_vars = ["GITHUB_PERSONAL_ACCESS_TOKEN"]
+
+[mcp_servers.documentacao]
+command = "python"
+args = ["-m", "mcp_server_fetch", "--allowed-hosts", "docs.python.org", "learn.microsoft.com", "docs.github.com"]
+~~~
+Também é possível adicionar pela linha de comando:
+~~~powershell
+codex mcp add documentacao -- python -m mcp_server_fetch --allowed-hosts docs.python.org
+codex mcp list
+~~~
+Documentação: https://developers.openai.com/codex/mcp
+
+### Grok CLI
+
+Edite `C:\Users\superlab-horus\.grok\config.toml`:
+~~~toml
+[mcp_servers.github]
+
+command = "github-mcp-server"
+args = ["stdio", "--read-only"]
+
+[mcp_servers.documentacao]
+command = "python"
+args = ["-m", "mcp_server_fetch", "--allowed-hosts", "docs.python.org", "learn.microsoft.com", "docs.github.com"]
+~~~
+Pela linha de comando, para um servidor sem token:
+~~~powershell
+grok mcp add documentacao -- python -m mcp_server_fetch --allowed-hosts docs.python.org
+grok mcp list
+grok mcp doctor
+~~~
+Não passe o token diretamente no comando `grok mcp add -e ...`, porque o valor pode ficar salvo na configuração. Documentação: https://docs.grok.com/build/features/mcp-servers
+
+### DeepSeek, pelo seminario.py
+
+Na configuração do seminário, `mcp_servers` começa vazio. Para ligar os conectores, copie a configuração e edite a cópia:
+~~~powershell
+Copy-Item .\seminario_config.json .\seminario_config_mcp.json
+~~~
+Troque a lista `mcp_servers` da cópia por:
+~~~json
+"mcp_servers": [
+  {
+    "nome": "github",
+    "comando": ["github-mcp-server", "stdio", "--read-only"],
+    "env_vars": ["GITHUB_PERSONAL_ACCESS_TOKEN"],
+    "timeout_s": 60
+  },
+  {
+    "nome": "documentacao",
+    "comando": ["{python}", "-m", "mcp_server_fetch", "--allowed-hosts", "docs.python.org", "learn.microsoft.com", "docs.github.com"],
+    "timeout_s": 60
+  }
+]
+~~~
+Depois rode com `--config .\seminario_config_mcp.json`.
+
+O programa inicia somente servidores stdio, na pasta da câmara; faz a inicialização do MCP, chama `tools/list` (inclusive as páginas seguintes) e oferece as ferramentas ao DeepSeek. Cada chamada é registrada. No fim, mesmo em caso de erro, os servidores são encerrados. As chamadas seguintes do DeepSeek continuam sujeitas ao orçamento e ao limite de ferramentas por turno.
+
+Campos opcionais: `ferramentas_permitidas`, `ferramentas_bloqueadas`, `habilitado`, `obrigatorio`, `timeout_inicio_s`, `timeout_s` e `env` (somente valores sem segredo). No modo `--mock`, servidores externos não são iniciados, a menos que tenham `"iniciar_no_mock": true`.
+
+O Codex e o Grok recebem o token do GitHub do ambiente para poderem usar os próprios conectores MCP. O DeepSeek e os comandos de ferramentas dele não recebem esse token. A exportação procura a chave do DeepSeek, a senha do ZIP e os tokens antes de gerar os arquivos.
+
+Ao terminar:
+~~~powershell
+Remove-Item Env:GITHUB_PERSONAL_ACCESS_TOKEN
+~~~

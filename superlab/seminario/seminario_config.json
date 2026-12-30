@@ -83,6 +83,35 @@
       "saida_por_milhao": 1.2,
       "entrada_sem_cache_fora_pico_por_milhao": 0.15,
       "saida_fora_pico_por_milhao": 0.6
+    },
+    "precos_por_modelo": {
+      "deepseek-flash": {
+        "entrada_sem_cache_por_milhao": 0.3,
+        "saida_por_milhao": 1.2,
+        "fonte": "https://api-docs.deepseek.com/quick_start/pricing",
+        "consultado_em": "2026-12-30"
+      },
+      "deepseek-v4-pro": {
+        "entrada_sem_cache_por_milhao": 1.32,
+        "saida_por_milhao": 3.96,
+        "fonte": "https://api-docs.deepseek.com/quick_start/pricing",
+        "consultado_em": "2026-12-30"
+      },
+      "deepseek-reasoner": {
+        "entrada_sem_cache_por_milhao": 0.3,
+        "saida_por_milhao": 1.2,
+        "fonte": "https://api-docs.deepseek.com/quick_start/pricing",
+        "consultado_em": "2026-12-30"
+      }
+    },
+    "aliases": {
+      "deepseek-reasoner": "deepseek-flash"
+    },
+    "max_tokens_por_esforco": {
+      "none": 1500,
+      "low": 3000,
+      "high": 6000,
+      "max": 12000
     }
   },
   "modo": "camara",
@@ -153,5 +182,77 @@
     "timeout_web_s": 30,
     "limite_saida_ferramenta_chars": 8000,
     "url_busca": "https://html.duckduckgo.com/html/?q={consulta}"
-  }
+  },
+  "lideranca": {
+    "eleicao": true,
+    "max_rodadas": 100,
+    "criterio": "Melhor proposta ou ideia, sustentada por evidências. Sem voto em si mesmo. No máximo 3 rodadas consecutivas por líder."
+  },
+  "niveis": {
+    "gpt": {
+      "padrao": {
+        "modelo": "gpt-6.2-sol",
+        "esforco": "high"
+      },
+      "modelos": [
+        "gpt-6.2-sol",
+        "gpt-6.3-astra",
+        "gpt-6.1-terra"
+      ],
+      "esforcos": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ]
+    },
+    "grok": {
+      "padrao": {
+        "modelo": "grok-4.6",
+        "esforco": "high"
+      },
+      "modelos": [
+        "grok-4.7",
+        "grok-4.6",
+        "grok-4.5"
+      ],
+      "esforcos": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ]
+    },
+    "deepseek": {
+      "padrao": {
+        "modelo": "deepseek-flash",
+        "esforco": "none"
+      },
+      "modelos": [
+        "deepseek-flash",
+        "deepseek-reasoner",
+        "deepseek-v4-pro"
+      ],
+      "esforcos": [
+        "none",
+        "low",
+        "high",
+        "max"
+      ],
+      "esforcos_por_modelo": {
+        "deepseek-reasoner": [
+          "low",
+          "high",
+          "max"
+        ]
+      }
+    }
+  },
+  "imagens": {
+    "detectar_na_camara": true,
+    "max_por_turno": 8
+  },
+  "mcp_servers": []
 }

@@ -21,7 +21,7 @@ import urllib.parse
 import urllib.request
 from decimal import Decimal, InvalidOperation, ROUND_UP
 
-VERSAO = "1.1.0"
+VERSAO = "1.2.0"
 GENESE = "0" * 64
 ENV_CHAVE = "DEEPSEEK_API_KEY"
 ENV_ZIP = "SEMINARIO_ZIP_PASS"
@@ -286,8 +286,16 @@ class Orcamento:
 
     def liquidar(self, chamada, reserva, uso, motivo):
         if uso and isinstance(uso.get("prompt_tokens"), int) and isinstance(uso.get("completion_tokens"), int):
+            saida_tokens = uso["completion_tokens"]
+            detalhes = uso.get("completion_tokens_details") or {}
+            raciocinio = detalhes.get("reasoning_tokens") if isinstance(detalhes, dict) else 0
+            if isinstance(raciocinio, int) and raciocinio > saida_tokens:
+                saida_tokens = raciocinio
+            total = uso.get("total_tokens")
+            if isinstance(total, int) and total - uso["prompt_tokens"] > saida_tokens:
+                saida_tokens = total - uso["prompt_tokens"]
             custo = (Decimal(uso["prompt_tokens"]) * self.preco_entrada +
-                     Decimal(uso["completion_tokens"]) * self.preco_saida) / Decimal(1000000)
+                     Decimal(saida_tokens) * self.preco_saida) / Decimal(1000000)
             base = "usage da API, tarifado pelo preço de pico sem cache"
         else:
             custo = reserva
@@ -325,7 +333,15 @@ def executar_cli(part, prompt, timeout, pasta_tmp, cwd=None, camara=None):
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(prompt)
         comando = list(part["comando_prompt_longo"])
+    extras = list(part.get("_args_extras") or [])
     comando = [c.replace("{prompt}", prompt).replace("{prompt_file}", arquivo_prompt or "").replace("{camara}", camara or "") for c in comando]
+    if extras:
+        if len(comando) >= 2 and comando[1] == "exec":
+            comando[2:2] = extras
+        else:
+            comando[1:1] = extras
+    if os.name == "nt" and comando:
+        comando[0] = shutil.which(comando[0]) or comando[0]
     ambiente = dict(os.environ)
     ambiente.pop(ENV_CHAVE, None)
     ambiente.pop(ENV_ZIP, None)
@@ -422,6 +438,7 @@ def montar_requisicao_deepseek(cfg_ds, mensagens):
         "max_tokens": int(cfg_ds["max_tokens"]),
         "stream": False,
     }
+    corpo.update(cfg_ds.get("_parametros") or {})
     corpo_bytes = json.dumps(corpo, ensure_ascii=False).encode("utf-8")
     res.requisicao = {
         "url": cfg_ds["url"],
@@ -485,6 +502,20 @@ class TransporteMock:
             return None, "", "TimeoutError: simulado"
         corpo = json.loads(corpo_bytes.decode("utf-8"))
         ultima = corpo["messages"][-1]["content"]
+        especial = mock_texto_eleicao("deepseek", ultima or "") if isinstance(ultima, str) else None
+        if especial is None:
+            especial_mcp = mcp_mock_chamadas(corpo)
+            if especial_mcp:
+                resp = {"id": "mock-%d" % self.enviados, "model": corpo["model"],
+                        "choices": [{"index": 0, "message": {"role": "assistant", "content": "",
+                                    "tool_calls": especial_mcp}, "finish_reason": "tool_calls"}],
+                        "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120}}
+                return 200, json.dumps(resp, ensure_ascii=False), None
+        if especial is not None:
+            resp = {"id": "mock-%d" % self.enviados, "model": corpo["model"],
+                    "choices": [{"index": 0, "message": {"role": "assistant", "content": especial}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120}}
+            return 200, json.dumps(resp, ensure_ascii=False), None
         if corpo.get("tools") and corpo["messages"][-1].get("role") != "tool":
             chamadas = [
                 {"id": "call_mock_1", "type": "function", "function": {"name": "listar_arquivos", "arguments": "{}"}},
@@ -525,7 +556,10 @@ def cli_mock(pid, nome, prompt, falhar=False):
         res.erro = "código de saída 1"
         return res
     forcado = os.environ.get("SEMINARIO_MOCK_%s_TEXTO" % pid.upper())
-    if "pedido de RESUMO PARCIAL" in prompt:
+    especial = mock_texto_eleicao(pid, prompt)
+    if especial is not None:
+        texto = especial
+    elif "pedido de RESUMO PARCIAL" in prompt:
         texto = "[SIMULADO] %s (resumo): síntese do debate até aqui, com pontos de acordo e divergência." % nome
     elif forcado:
         texto = forcado
@@ -561,6 +595,9 @@ class Seminario:
         self.modo = "debate"
         self.camara = None
         self.max_ferramentas = 15
+        self.eleicao_ativa = bool((cfg.get("lideranca") or {}).get("eleicao", True))
+        self.mandato = 0
+        self.tipo_turno_atual = "fala"
 
     def _formatar(self, falas):
         return "\n\n".join("[Rodada %s | %s]\n%s" % (f["rodada"], f["nome"], f["texto"]) for f in falas)
@@ -614,20 +651,44 @@ class Seminario:
         part = self.cfg["participantes"][pid]
         pedido_resumo = tipo_fala == "resumo"
         prompt = self.montar_prompt(pid, rodada, pedido_resumo)
+        if pid == "deepseek" and self.cfg.get("niveis"):
+            self._prompt_preparo = prompt
+            preparar_deepseek(self)
         ini_utc, ini_cuiaba = agora()
         rotulo = part["nome"] + (" (resumo do líder)" if pedido_resumo else "")
+        if tipo_fala == "proposta":
+            rotulo += " (proposta de abertura)"
+        elif tipo_fala == "votacao":
+            rotulo += " (voto para líder)" 
         dizer("\n--- Rodada %d | %s ---" % (rodada, rotulo))
         timeout = float(self.cfg.get("timeout_turno_s", 240))
         orc_info = None
+        tipo_atual = getattr(self, "tipo_turno_atual", tipo_fala)
+        nivel = dict(_niveis(self)[pid]) if pid in (self.cfg.get("niveis") or {}) else None
+        imagens = list(getattr(self, "imagens_turno", [])) if tipo_atual not in ("proposta", "votacao") else []
+        lider_na_fala = self.lider
+        args_extras = []
+        if part["tipo"] == "cli":
+            if nivel:
+                if pid == "gpt":
+                    args_extras += ["--model", nivel["modelo"], "-c", "model_reasoning_effort=" + json.dumps(nivel["esforco"])]
+                elif pid == "grok":
+                    args_extras += ["--model", nivel["modelo"], "--reasoning-effort", nivel["esforco"]]
+            if pid == "gpt":
+                args_extras += ["--image=" + im for im in imagens]
+        if nivel:
+            dizer("   (nível: %s — %s)" % (_desc_nivel(nivel), nivel.get("origem")))
         if part["tipo"] == "api":
             res, orc_info = self._turno_deepseek(part, prompt, timeout, rodada)
         elif self.mock:
             res = cli_mock(pid, part["nome"], prompt, falhar=pid in self.args.simular_falha)
-            if self.modo == "camara" and res.ok and pid not in self.args.simular_falha:
+            if self.modo == "camara" and res.ok and pid not in self.args.simular_falha and tipo_atual not in ("proposta", "votacao"):
                 mock_editar_camara(pid, self.camara, len(self.falas) + 1)
         else:
-            if self.modo == "camara":
+            if self.modo == "camara" and tipo_atual not in ("proposta", "votacao"):
                 part = self._part_camara(pid, part)
+            part = dict(part)
+            part["_args_extras"] = args_extras
             res = executar_cli(part, prompt, timeout, self.pasta, cwd=self.camara, camara=self.camara)
         fim_utc, fim_cuiaba = agora()
         status = "OK" if res.ok else "FALHOU"
@@ -657,7 +718,18 @@ class Seminario:
         }
         if orc_info:
             registro["orcamento"] = orc_info
+        if nivel:
+            registro["nivel"] = nivel
+        registro["lider_no_turno"] = lider_na_fala
+        if imagens:
+            registro["imagens"] = [{"arquivo": im, "sha256": sha256_arquivo(im)} for im in imagens]
+        if args_extras:
+            registro["argumentos_nivel_e_imagens"] = args_extras
+        self.falas[-1]["lider_no_turno"] = lider_na_fala
+        self.falas[-1]["mandato"] = getattr(self, "mandato", 0)
         self.registro.acrescentar(registro)
+        if res.ok:
+            processar_poderes(self, pid, n, texto, lider_na_fala, rodada, tipo_atual)
         if pedido_resumo and res.ok:
             self.resumo_atual = (n, texto, rotulo)
             self.registro.acrescentar({
@@ -676,6 +748,11 @@ class Seminario:
     def _ultima_fala_lider(self):
         for f in reversed(self.falas):
             if f["pid"] == self.lider and f["status"] == "OK":
+                if getattr(self, "eleicao_ativa", False):
+                    if f.get("tipo_fala") in ("proposta", "votacao") or f.get("lider_no_turno") != self.lider:
+                        continue
+                    if f.get("mandato") != getattr(self, "mandato", 0):
+                        return None
                 return f
         return None
 
@@ -723,7 +800,7 @@ class Seminario:
         return True
 
     def _turno_deepseek(self, part, prompt, timeout, rodada):
-        cfg_ds = self.cfg["deepseek"]
+        cfg_ds = _cfg_ds_ativa(self)
         mensagens = [{"role": "system", "content": part["papel"]}, {"role": "user", "content": prompt}]
         chave = os.environ.get(ENV_CHAVE, "")
         res, corpo_bytes = montar_requisicao_deepseek(cfg_ds, mensagens)
@@ -782,7 +859,9 @@ class Seminario:
             "max_tokens_deepseek": cfg_ds["max_tokens"], "precos": precos,
             "inicio_utc": ini_utc, "inicio_cuiaba": ini_cuiaba,
         })
-        if extra_inicial > 0:
+        if extra_inicial > 0 and self.eleicao_ativa:
+            self.extra_inicial_pendente = {"extra": extra_inicial, "justificativa": justificativa_extra, "lider": self.lider}
+        elif extra_inicial > 0:
             self.registro.acrescentar({
                 "tipo": "extra_liberado", "origem": "início da sessão", "lider": self.lider,
                 "valor_usd": str(extra_inicial), "justificativa": justificativa_extra,
@@ -792,11 +871,13 @@ class Seminario:
         dizer("=" * 70)
         dizer("SEMINÁRIO AO VIVO DO SUPERLAB  (%s)" % ("MODO SIMULADO, sem rede" if self.mock else "AO VIVO"))
         dizer("Tema: %s" % self.cfg["tema"])
-        dizer("Líder da sessão: %s | Ordem: %s | Rodadas: %d" % (self.lider, " -> ".join(ordem), rodadas))
+        dizer("Líder da sessão: %s | Ordem: %s | Rodadas: %d" % (("a eleger" if self.eleicao_ativa else self.lider), " -> ".join(ordem), rodadas))
         dizer("Teto base do DeepSeek nesta sessão: US$ %s (origem: %s)" % (teto_base, origem_teto))
         dizer("Teto efetivo do DeepSeek: US$ %s | extra liberado: US$ %s | teto absoluto fixo: US$ %s"
               % (teto_ef, extra, TETO_ABSOLUTO))
-        if extra_inicial > 0:
+        if extra_inicial > 0 and self.eleicao_ativa:
+            dizer("Extra inicial de US$ %s aguardando a eleição do líder (indicado: %s)." % (extra_inicial, self.lider))
+        elif extra_inicial > 0:
             dizer("EXTRA LIBERADO pelo líder %s no início: US$ %s | %s" % (self.lider, extra_inicial, justificativa_extra))
         if resumo_a_cada:
             dizer("Resumo parcial: o líder escreve um resumo a cada %d rodada(s)." % resumo_a_cada)
@@ -805,7 +886,7 @@ class Seminario:
         mod = self.cfg["moderador"]
         nomes = ", ".join(self.cfg["participantes"][p]["nome"] for p in ordem)
         abertura = mod["abertura"].format(
-            tema=self.cfg["tema"], participantes=nomes, lider=self.lider, rodadas=rodadas,
+            tema=self.cfg["tema"], participantes=nomes, lider=("a eleger pelos participantes" if self.eleicao_ativa else self.lider), rodadas=rodadas,
             ordem=" -> ".join(ordem), regra=self.cfg.get("regra_encerramento", ""))
         self.falas.append({"n": 1, "rodada": 0, "pid": "moderador", "nome": mod["nome"], "texto": abertura,
                            "status": "OK", "tipo_fala": "abertura"})
@@ -821,11 +902,17 @@ class Seminario:
         dizer("\n--- %s ---" % mod["nome"])
         dizer(abertura)
 
-        for rodada in range(1, rodadas + 1):
+        if self.eleicao_ativa:
+            eleger(self, 1)
+        rodada = 1
+        while rodada <= self.rodadas:
             for pid in ordem:
                 self.turno(pid, rodada)
             if resumo_a_cada and rodada % resumo_a_cada == 0:
                 self.turno(self.lider, rodada, tipo_fala="resumo")
+            if self.eleicao_ativa and rodada < self.rodadas:
+                eleger(self, rodada + 1)
+            rodada += 1
 
         registros = self.registro.ler()
         est = Orcamento.estado(registros)
@@ -856,7 +943,7 @@ class Seminario:
 
 def _segredos():
     vals = []
-    for nome in (ENV_CHAVE, ENV_ZIP):
+    for nome in [ENV_CHAVE, ENV_ZIP] + sorted(SEGREDOS_EXTRAS):
         v = os.environ.get(nome, "")
         if v and len(v) >= 6:
             vals.append(v)
@@ -873,15 +960,40 @@ def varrer_segredos(pasta):
             caminho = os.path.join(raiz, a)
             with open(caminho, "rb") as f:
                 dados = f.read()
-            for s in segredos:
-                if s in dados:
-                    achados.append(os.path.relpath(caminho, pasta))
+            achou = any(s in dados for s in segredos)
+            if not achou and a.endswith(".zip") and zipfile.is_zipfile(caminho):
+                try:
+                    with zipfile.ZipFile(caminho) as z:
+                        for info in z.infolist():
+                            if info.flag_bits & 1:
+                                continue
+                            conteudo = z.read(info)
+                            if any(s in conteudo for s in segredos):
+                                achou = True
+                                break
+                except (OSError, RuntimeError, NotImplementedError, zipfile.BadZipFile):
+                    pass
+            if achou:
+                achados.append(os.path.relpath(caminho, pasta))
     return achados
 
 
 def gerar_conversa(registros, pasta):
     inicio = next((r for r in registros if r.get("tipo") == "inicio"), {})
     fim = next((r for r in registros if r.get("tipo") == "fim"), {})
+    eventos_da_fala = {}
+    eventos_apos_fala = {}
+    ultima_fala = None
+    for r in registros:
+        t = r.get("tipo")
+        if t == "turno":
+            ultima_fala = r["fala"]
+        elif t in ("nivel_fallback", "nivel_escolhido", "nivel_recusado", "rodadas_definidas", "rodadas_recusadas", "poder_recusado"):
+            eventos_da_fala.setdefault(r.get("fala"), []).append(r)
+        elif t in ("voto_lider", "apuracao_lider", "lider_impedido", "troca_lider", "lider_mantido",
+                   "mcp_iniciado", "mcp_falhou", "mcp_ignorado", "mcp_encerrado"):
+            alvo = ultima_fala if ultima_fala is not None else 0
+            eventos_apos_fala.setdefault(alvo, []).extend(["", "- " + descrever_evento(r)])
     ferramentas_da_fala = {}
     for r in registros:
         if r.get("tipo") == "ferramenta":
@@ -893,7 +1005,11 @@ def gerar_conversa(registros, pasta):
     l.append("")
     l.append("- Tema: %s" % inicio.get("tema", ""))
     l.append("- Modo: %s" % inicio.get("modo", ""))
-    l.append("- Líder da sessão: %s" % inicio.get("lider", ""))
+    apuracoes = [x for x in registros if x.get("tipo") == "apuracao_lider"]
+    if apuracoes:
+        l.append("- Líderes eleitos por rodada: " + "; ".join("rodada %s: %s" % (x["rodada_eleita"], x["vencedor"]) for x in apuracoes))
+    else:
+        l.append("- Líder da sessão: %s" % inicio.get("lider", ""))
     if inicio.get("modo") == "camara":
         l.append("- Câmara: %s | Máximo de turnos: %s | Tempo máximo: %s min" % (
             inicio.get("camara", ""), inicio.get("max_turnos", ""), inicio.get("tempo_max_min", "")))
@@ -929,7 +1045,7 @@ def gerar_conversa(registros, pasta):
     l.append("")
     especiais = [r for r in registros if r.get("tipo") in (
         "truncamento", "resumo_parcial", "resumo_parcial_falhou", "orcamento_recusa", "orcamento_reserva_mantida",
-        "extra_liberado", "extra_recusado", "saida_da_camara", "snapshot_truncado", "ferramenta")]
+        "extra_liberado", "extra_recusado", "saida_da_camara", "snapshot_truncado", "ferramenta", "imagem_anexada", "nivel_fallback")]
     if not especiais:
         l.append("- Nenhum truncamento, resumo parcial, bloqueio de orçamento ou liberação de extra.")
     for r in especiais:
@@ -937,6 +1053,7 @@ def gerar_conversa(registros, pasta):
             {k: v for k, v in r.items() if k not in ("hash", "hash_anterior", "seq", "tipo")}, ensure_ascii=False)))
     l.append("")
     l.append("## Conversa (verbatim, em ordem cronológica)")
+    l.extend(eventos_apos_fala.get(0, []))
     for r in registros:
         if r.get("tipo") != "turno":
             continue
@@ -945,8 +1062,19 @@ def gerar_conversa(registros, pasta):
         l.append("")
         l.append("- Início: %s (UTC) | %s (Cuiabá)" % (r["inicio_utc"], r["inicio_cuiaba"]))
         l.append("- Fim: %s (UTC) | %s (Cuiabá)" % (r["fim_utc"], r["fim_cuiaba"]))
+        if r.get("nivel"):
+            l.append("- Nível usado: %s (%s)" % (_desc_nivel(r["nivel"]), r["nivel"].get("origem", "")))
+        if r.get("imagens"):
+            l.append("- Imagens disponibilizadas: " + ", ".join(os.path.basename(i["arquivo"]) for i in r["imagens"]))
+        if "lider_no_turno" in r:
+            l.append("- Líder no turno: %s" % (r.get("lider_no_turno") or "ainda não eleito"))
         l.append("")
         l.append(r["texto"])
+        for ev in eventos_da_fala.get(r["fala"], []):
+            l.append("")
+            l.append("- " + descrever_evento(ev))
+        for bloco in eventos_apos_fala.get(r["fala"], []):
+            l.append(bloco)
         for f in ferramentas_da_fala.get(r["fala"], []):
             l.append("")
             l.append("#### Ferramenta usada por %s: %s" % (r["nome"], f.get("ferramenta")))
@@ -1129,6 +1257,7 @@ def main(argv=None):
     ap.add_argument("--max-turnos", type=int, default=None, help="máximo de turnos na câmara (padrão 30)")
     ap.add_argument("--missao", default=None, help="arquivo Markdown usado como MISSAO.md ao criar a câmara")
     ap.add_argument("--max-ferramentas-por-turno", type=int, default=None, help="máximo de ferramentas do DeepSeek por turno (padrão 15)")
+    ap.add_argument("--imagens", nargs="+", default=None, help="imagens PNG, JPG, GIF ou WEBP para anexar à sessão")
     args = ap.parse_args(argv)
     args.simular_falha = [s.strip() for s in args.simular_falha.split(",") if s.strip()]
     if args.simular_falha and not args.mock:
@@ -1149,6 +1278,11 @@ def main(argv=None):
             return verificar_revogada(cfg, base, args.mock, args.mock_status)
 
         validar_precos(cfg)
+        validar_niveis(cfg)
+        for srv in _lista_mcp(cfg):
+            for n in srv.get("env_vars", []) or []:
+                if isinstance(n, str) and n not in (ENV_CHAVE, ENV_ZIP):
+                    SEGREDOS_EXTRAS.add(n)
         teto, origem, extra, justificativa, lider = resolver_orcamento(cfg, args)
         rodadas = args.rodadas if args.rodadas is not None else int(cfg.get("rodadas", 3))
         if rodadas < 1:
@@ -1166,8 +1300,24 @@ def main(argv=None):
             raise ErroSeminario("--max-ferramentas-por-turno não pode ser negativo.")
         sem.max_ferramentas = mf
         modo = args.modo or cfg.get("modo", "camara")
+        try:
+            return executar_sessao(sem, cfg, args, base, modo, teto, origem, extra, justificativa, rodadas, resumo, lider)
+        finally:
+            sem.encerrar_mcp()
+    except ErroSeminario as e:
+        dizer("ERRO: %s" % e)
+        return 2
+
+
+def executar_sessao(sem, cfg, args, base, modo, teto, origem, extra, justificativa, rodadas, resumo, lider):
+        pasta = sem.pasta
         if modo == "debate":
-            sem.executar(teto, origem, extra, justificativa, rodadas, resumo)
+            sem.preparar_imagens()
+            sem.iniciar_mcp()
+            try:
+                sem.executar(teto, origem, extra, justificativa, rodadas, resumo)
+            finally:
+                sem.encerrar_mcp()
         else:
             cfg_c = cfg.get("camara", {})
             nome_sessao = os.path.basename(pasta)
@@ -1185,7 +1335,7 @@ def main(argv=None):
                     with open(args.missao, "r", encoding="utf-8") as f:
                         conteudo = f.read()
                 else:
-                    conteudo = MISSAO_PADRAO.format(tema=cfg["tema"], lider=lider)
+                    conteudo = MISSAO_PADRAO.format(tema=cfg["tema"], lider=("eleito por votação em cada rodada" if sem.eleicao_ativa else lider))
                 with open(missao_path, "w", encoding="utf-8") as f:
                     f.write(conteudo)
             sem.modo = "camara"
@@ -1194,7 +1344,12 @@ def main(argv=None):
             max_turnos = args.max_turnos if args.max_turnos is not None else int(cfg_c.get("max_turnos", 30))
             if tempo <= 0 or max_turnos < 1:
                 raise ErroSeminario("Tempo máximo e máximo de turnos precisam ser positivos.")
-            sem.executar_camara(teto, origem, extra, justificativa, max_turnos, tempo, resumo)
+            sem.preparar_imagens()
+            sem.iniciar_mcp()
+            try:
+                sem.executar_camara(teto, origem, extra, justificativa, max_turnos, tempo, resumo)
+            finally:
+                sem.encerrar_mcp()
             produto = empacotar_produto(camara, pasta)
             dizer("Produto da câmara: %s" % produto)
         zip_info = exportar(pasta, sem.registro)
@@ -1204,9 +1359,6 @@ def main(argv=None):
         dizer("Arquivos: sessao.jsonl, conversa-completa.md, manifest.json")
         dizer(zip_info)
         return 0
-    except ErroSeminario as e:
-        dizer("ERRO: %s" % e)
-        return 2
 
 
 
@@ -1333,7 +1485,9 @@ def executar_camara(self, teto_base, origem_teto, extra_inicial, justificativa_e
         "max_tokens_deepseek": cfg_ds["max_tokens"], "precos": precos,
         "inicio_utc": ini_utc, "inicio_cuiaba": ini_cuiaba,
     })
-    if extra_inicial > 0:
+    if extra_inicial > 0 and self.eleicao_ativa:
+        self.extra_inicial_pendente = {"extra": extra_inicial, "justificativa": justificativa_extra, "lider": self.lider}
+    elif extra_inicial > 0:
         self.registro.acrescentar({
             "tipo": "extra_liberado", "origem": "início da sessão", "lider": self.lider,
             "valor_usd": str(extra_inicial), "justificativa": justificativa_extra,
@@ -1345,11 +1499,13 @@ def executar_camara(self, teto_base, origem_teto, extra_inicial, justificativa_e
     dizer("Câmara: %s" % camara)
     dizer("Tema: %s" % self.cfg["tema"])
     dizer("Líder da sessão: %s | Ordem: %s | Máximo de turnos: %d | Tempo máximo: %s min"
-          % (self.lider, " -> ".join(ordem), max_turnos, tempo_max_min))
+          % (("a eleger" if self.eleicao_ativa else self.lider), " -> ".join(ordem), max_turnos, tempo_max_min))
     dizer("Teto base do DeepSeek nesta sessão: US$ %s (origem: %s)" % (teto_base, origem_teto))
     dizer("Teto efetivo do DeepSeek: US$ %s | extra liberado: US$ %s | teto absoluto fixo: US$ %s"
           % (teto_ef, extra, TETO_ABSOLUTO))
-    if extra_inicial > 0:
+    if extra_inicial > 0 and self.eleicao_ativa:
+        dizer("Extra inicial de US$ %s aguardando a eleição do líder (indicado: %s)." % (extra_inicial, self.lider))
+    elif extra_inicial > 0:
         dizer("EXTRA LIBERADO pelo líder %s no início: US$ %s | %s" % (self.lider, extra_inicial, justificativa_extra))
     dizer("=" * 70)
 
@@ -1359,7 +1515,7 @@ def executar_camara(self, teto_base, origem_teto, extra_inicial, justificativa_e
     abertura = ("A câmara foi fechada. Missão:\n\n" + missao.strip() +
                 "\n\nTodos os participantes podem usar ferramentas. Os participantes entram e só saem com um resultado. O líder (%s) encerra escrevendo "
                 "SAIR_DA_CAMARA: <motivo>. Limites: orçamento do DeepSeek, %s minutos e %d turnos."
-                % (self.lider, tempo_max_min, max_turnos))
+                % (("a eleger pelos participantes" if self.eleicao_ativa else self.lider), tempo_max_min, max_turnos))
     self.falas.append({"n": 1, "rodada": 0, "pid": "moderador", "nome": mod["nome"], "texto": abertura,
                        "status": "OK", "tipo_fala": "abertura"})
     self.registro.acrescentar({
@@ -1382,10 +1538,35 @@ def executar_camara(self, teto_base, origem_teto, extra_inicial, justificativa_e
     motivo_saida = None
     turno = 0
     rodada = 1
+    self.limite_turnos_fixo = max_turnos
+    if self.eleicao_ativa:
+        eleger(self, 1)
+    votar_antes_da_proxima = False
     while True:
+        if self.eleicao_ativa and getattr(self, "eleicao_bloqueada_orcamento", False):
+            motivo_saida = "orçamento do DeepSeek esgotado durante a eleição (sem extra liberado pelo líder)"
+            dizer("\n>>> Parada por orçamento: %s" % motivo_saida)
+            break
         if turno >= max_turnos:
             motivo_saida = "limite de turnos atingido (%d)" % max_turnos
             break
+        definidas = getattr(self, "rodadas_definidas", None)
+        if definidas and turno >= definidas * len(ordem):
+            motivo_saida = "número de rodadas definido pelo líder atingido (%d)" % definidas
+            break
+        if votar_antes_da_proxima:
+            votar_antes_da_proxima = False
+            if (time.monotonic() - inicio_relogio) / 60.0 >= float(tempo_max_min):
+                motivo_saida = "tempo máximo atingido (%s min)" % tempo_max_min
+                break
+            eleger(self, turno // len(ordem) + 1)
+            if getattr(self, "eleicao_bloqueada_orcamento", False):
+                motivo_saida = "orçamento do DeepSeek esgotado durante a eleição (sem extra liberado pelo líder)"
+                dizer("\n>>> Parada por orçamento: %s" % motivo_saida)
+                break
+            if (time.monotonic() - inicio_relogio) / 60.0 >= float(tempo_max_min):
+                motivo_saida = "tempo máximo atingido (%s min)" % tempo_max_min
+                break
         if (time.monotonic() - inicio_relogio) / 60.0 >= float(tempo_max_min):
             motivo_saida = "tempo máximo atingido (%s min)" % tempo_max_min
             break
@@ -1450,6 +1631,8 @@ def executar_camara(self, teto_base, origem_teto, extra_inicial, justificativa_e
                 break
             elif achou is not None:
                 dizer("   (sinal SAIR_DA_CAMARA ignorado: só o líder %s pode encerrar)" % self.lider)
+        if turno % len(ordem) == 0 and self.eleicao_ativa:
+            votar_antes_da_proxima = True
         if turno % len(ordem) == 0 and resumo_a_cada and rodada % resumo_a_cada == 0:
             self.contexto_camara = self._contexto_camara(self.lider, missao, depois, historico_diffs,
                                                          ultimo_turno_deepseek, limite_snapshot, turno, max_turnos)
@@ -1517,9 +1700,7 @@ def _rodar_teste(self, camara, cfg_c):
     cmd = cfg_c.get("comando_teste")
     if not cmd:
         return None
-    ambiente = dict(os.environ)
-    ambiente.pop(ENV_CHAVE, None)
-    ambiente.pop(ENV_ZIP, None)
+    ambiente = _ambiente_limpo()
     ambiente["PYTHONIOENCODING"] = "utf-8"
     try:
         p = subprocess.run(cmd, cwd=camara, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -1681,9 +1862,7 @@ def executar_ferramenta(nome, args, camara, cfg_f, mock=False):
                 cmd = ["powershell", "-NoProfile", "-NonInteractive", "-Command", comando]
             else:
                 cmd = ["sh", "-c", comando]
-            ambiente = dict(os.environ)
-            ambiente.pop(ENV_CHAVE, None)
-            ambiente.pop(ENV_ZIP, None)
+            ambiente = _ambiente_limpo()
             ambiente["PYTHONIOENCODING"] = "utf-8"
             try:
                 p = subprocess.run(cmd, cwd=camara, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -1736,7 +1915,7 @@ def executar_ferramenta(nome, args, camara, cfg_f, mock=False):
 
 def _turno_deepseek_ferramentas(self, part, prompt, timeout, rodada):
     """Turno do DeepSeek com ferramentas, executadas pelo orquestrador dentro da câmara."""
-    cfg_ds = self.cfg["deepseek"]
+    cfg_ds = _cfg_ds_ativa(self)
     cfg_f = self.cfg.get("ferramentas", {})
     papel = part["papel"]
     if self.modo == "camara":
@@ -1753,8 +1932,12 @@ def _turno_deepseek_ferramentas(self, part, prompt, timeout, rodada):
         rodada_api += 1
         corpo = {"model": cfg_ds["modelo"], "messages": mensagens, "max_tokens": int(cfg_ds["max_tokens"]), "stream": False}
         if usadas < max_f:
-            corpo["tools"] = FERRAMENTAS_DEEPSEEK
+            if self.modo == "camara":
+                corpo["tools"] = list(FERRAMENTAS_DEEPSEEK) + list(getattr(self, "mcp_definicoes", []))
+            else:
+                corpo["tools"] = list(getattr(self, "mcp_definicoes", []))
             corpo["tool_choice"] = "auto"
+        corpo.update(cfg_ds.get("_parametros") or {})
         corpo_bytes = json.dumps(corpo, ensure_ascii=False).encode("utf-8")
         res = Resultado()
         res.requisicao = {"url": cfg_ds["url"], "metodo": "POST",
@@ -1815,7 +1998,10 @@ def _turno_deepseek_ferramentas(self, part, prompt, timeout, rodada):
             res.requisicao = res.requisicao
             return res, {"chamadas": chamadas, "ferramentas_usadas": usadas}
         # executa as ferramentas pedidas
-        mensagens.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": tool_calls})
+        assistente = {"role": "assistant", "content": msg.get("content") or "", "tool_calls": tool_calls}
+        if msg.get("reasoning_content") is not None:
+            assistente["reasoning_content"] = msg.get("reasoning_content")
+        mensagens.append(assistente)
         if msg.get("content"):
             dizer("   [DeepSeek] " + msg["content"].strip())
         for tc in tool_calls:
@@ -1829,8 +2015,13 @@ def _turno_deepseek_ferramentas(self, part, prompt, timeout, rodada):
                 resultado = "RECUSADO: limite de %d ferramentas por turno atingido" % max_f
             else:
                 usadas += 1
-                resultado = executar_ferramenta(nome, args if isinstance(args, dict) else {}, self.camara or self.pasta,
-                                                cfg_f, mock=self.mock)
+                if nome in getattr(self, "mcp_ferramentas", {}):
+                    resultado = chamar_mcp(self, nome, args if isinstance(args, dict) else {})
+                elif self.modo == "debate":
+                    resultado = "RECUSADO: no modo debate só estão disponíveis as ferramentas MCP."
+                else:
+                    resultado = executar_ferramenta(nome, args if isinstance(args, dict) else {}, self.camara or self.pasta,
+                                                    cfg_f, mock=self.mock)
             ini = agora()
             self.registro.acrescentar({
                 "tipo": "ferramenta", "fala": fala_n, "participante": "deepseek", "etapa": rodada_api,
@@ -1855,12 +2046,1304 @@ _turno_deepseek_original = Seminario._turno_deepseek
 
 
 def _turno_deepseek_roteador(self, part, prompt, timeout, rodada):
+    if getattr(self, "tipo_turno_atual", "fala") in ("proposta", "votacao"):
+        return _turno_deepseek_original(self, part, prompt, timeout, rodada)
     if self.modo == "camara" and self.cfg.get("ferramentas", {}).get("deepseek_ferramentas", True):
+        return _turno_deepseek_ferramentas(self, part, prompt, timeout, rodada)
+    if self.modo == "debate" and getattr(self, "mcp_ferramentas", None) and self.max_ferramentas > 0:
         return _turno_deepseek_ferramentas(self, part, prompt, timeout, rodada)
     return _turno_deepseek_original(self, part, prompt, timeout, rodada)
 
 
 Seminario._turno_deepseek = _turno_deepseek_roteador
+
+
+
+
+
+# ================================================================ MCP, NÍVEIS, LEITURA E IMAGENS
+import base64
+import mimetypes
+import queue
+import struct
+import threading
+import xml.etree.ElementTree as ET
+
+ENV_GITHUB = "GITHUB_PERSONAL_ACCESS_TOKEN"
+SEGREDOS_EXTRAS = {ENV_GITHUB}
+EXT_IMAGENS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+PROIBIDOS = ("wandering-dream-30529528", "coordia")
+
+
+def _evento(self, dados):
+    u, c = agora()
+    d = dict(dados)
+    d.setdefault("quando_utc", u)
+    d.setdefault("quando_cuiaba", c)
+    return self.registro.acrescentar(d)
+
+
+def _contem_proibido(obj):
+    t = json.dumps(obj, ensure_ascii=False).lower()
+    return next((p for p in PROIBIDOS if p in t), None)
+
+
+def _resolver_exe(nome):
+    if nome in ("python", "{python}"):
+        return sys.executable
+    achado = shutil.which(nome)
+    return achado or nome
+
+
+def _ambiente_limpo():
+    env = dict(os.environ)
+    for n in [ENV_CHAVE, ENV_ZIP] + sorted(SEGREDOS_EXTRAS):
+        env.pop(n, None)
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
+def _matar_arvore(proc):
+    if proc.poll() is not None:
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=10)
+        proc.kill()
+    except Exception:
+        pass
+
+
+class ServidorMCP:
+    """Cliente MCP mínimo via stdio: mensagens JSON-RPC 2.0 separadas por linha."""
+
+    def __init__(self, nome, cfg, sem, pasta_trabalho):
+        self.nome = nome
+        self.cfg = cfg
+        self.sem = sem
+        self.pasta_trabalho = pasta_trabalho
+        self.proc = None
+        self.fila = queue.Queue()
+        self.id = 0
+        self.erros = []
+        self.timeout = float(cfg.get("timeout_s", 60))
+
+    def iniciar(self):
+        c = self.cfg
+        cmd = list(c.get("comando") or ([c["command"]] + list(c.get("args", [])) if c.get("command") else []))
+        if not cmd or not all(isinstance(x, str) for x in cmd):
+            raise ErroSeminario("MCP %s: informe 'comando' como lista de textos." % self.nome)
+        cmd = [x.replace("{camara}", self.pasta_trabalho) for x in cmd]
+        cmd[0] = _resolver_exe(cmd[0])
+        env = _ambiente_limpo()
+        repassar = list(c.get("env_vars", []))
+        if not all(isinstance(x, str) for x in repassar):
+            raise ErroSeminario("MCP %s: env_vars deve listar nomes de variáveis." % self.nome)
+        for n in repassar:
+            if n in (ENV_CHAVE, ENV_ZIP):
+                raise ErroSeminario("MCP %s: a variável %s não pode ser repassada." % (self.nome, n))
+            if not os.environ.get(n):
+                raise ErroSeminario("MCP %s: defina a variável de ambiente %s." % (self.nome, n))
+            env[n] = os.environ[n]
+            SEGREDOS_EXTRAS.add(n)
+        env.update({str(k): str(v) for k, v in (c.get("env") or {}).items()})
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     cwd=self.pasta_trabalho, env=env)
+        threading.Thread(target=self._ler_saida, daemon=True).start()
+        threading.Thread(target=self._ler_erros, daemon=True).start()
+        ini = self.pedir("initialize", {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "seminario-superlab", "version": VERSAO},
+        })
+        self.enviar({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        ferramentas = []
+        cursor = None
+        for _ in range(100):
+            r = self.pedir("tools/list", {"cursor": cursor} if cursor else {})
+            ferramentas.extend(r.get("tools") or [])
+            cursor = r.get("nextCursor")
+            if not cursor:
+                break
+        return ini.get("serverInfo"), ferramentas
+
+    def _ler_saida(self):
+        try:
+            for linha in iter(self.proc.stdout.readline, b""):
+                t = linha.decode("utf-8", errors="replace").strip()
+                if not t:
+                    continue
+                try:
+                    self.fila.put(json.loads(t))
+                except ValueError:
+                    self.erros.append(t[:500])
+        except Exception:
+            pass
+        self.fila.put(None)
+
+    def _ler_erros(self):
+        try:
+            for linha in iter(self.proc.stderr.readline, b""):
+                self.erros.append(linha.decode("utf-8", errors="replace").rstrip())
+                if len(self.erros) > 100:
+                    del self.erros[:50]
+        except Exception:
+            pass
+
+    def enviar(self, msg):
+        if not self.proc or self.proc.poll() is not None:
+            raise ErroSeminario("MCP %s não está em execução." % self.nome)
+        dados = (json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8")
+        self.proc.stdin.write(dados)
+        self.proc.stdin.flush()
+
+    def pedir(self, metodo, params):
+        self.id += 1
+        ident = self.id
+        self.enviar({"jsonrpc": "2.0", "id": ident, "method": metodo, "params": params})
+        limite = time.monotonic() + (float(self.cfg.get("timeout_inicio_s", 60)) if metodo == "initialize" else self.timeout)
+        while True:
+            restante = limite - time.monotonic()
+            if restante <= 0:
+                raise ErroSeminario("MCP %s: tempo esgotado em %s." % (self.nome, metodo))
+            try:
+                msg = self.fila.get(timeout=restante)
+            except queue.Empty:
+                raise ErroSeminario("MCP %s: tempo esgotado em %s." % (self.nome, metodo))
+            if msg is None:
+                raise ErroSeminario("MCP %s encerrou durante %s. %s" % (
+                    self.nome, metodo, " ".join(self.erros)[-1000:]))
+            if not isinstance(msg, dict):
+                continue
+            if "method" in msg:
+                if "id" in msg:
+                    if msg.get("method") == "ping":
+                        self.enviar({"jsonrpc": "2.0", "id": msg["id"], "result": {}})
+                    else:
+                        self.enviar({"jsonrpc": "2.0", "id": msg["id"],
+                                     "error": {"code": -32601, "message": "Método não suportado"}})
+                continue
+            if msg.get("id") != ident:
+                continue
+            if "error" in msg:
+                raise ErroSeminario("MCP %s: erro em %s: %s" % (
+                    self.nome, metodo, json.dumps(msg["error"], ensure_ascii=False)))
+            return msg.get("result") or {}
+
+    def encerrar(self):
+        if not self.proc:
+            return
+        try:
+            if self.proc.stdin:
+                try:
+                    self.proc.stdin.close()
+                except Exception:
+                    pass
+            try:
+                self.proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                _matar_arvore(self.proc)
+                try:
+                    self.proc.wait(timeout=5)
+                except Exception:
+                    pass
+        finally:
+            for f in (self.proc.stdout, self.proc.stderr):
+                try:
+                    if f and self.proc.poll() is not None:
+                        f.close()
+                except Exception:
+                    pass
+
+
+def _lista_mcp(cfg):
+    m = cfg.get("mcp_servers") or []
+    if isinstance(m, dict):
+        itens = []
+        for nome, c in m.items():
+            if not isinstance(c, dict):
+                raise ErroSeminario("mcp_servers: configuração inválida para %s." % nome)
+            d = dict(c)
+            d["nome"] = nome
+            itens.append(d)
+        m = itens
+    if not isinstance(m, list):
+        raise ErroSeminario("mcp_servers deve ser uma lista ou um objeto com os servidores stdio.")
+    nomes = set()
+    for c in m:
+        if not isinstance(c, dict) or not isinstance(c.get("nome"), str) or not c["nome"]:
+            raise ErroSeminario("Cada servidor MCP precisa de um campo 'nome'.")
+        if c["nome"] in nomes:
+            raise ErroSeminario("Servidor MCP repetido: %s" % c["nome"])
+        nomes.add(c["nome"])
+        p = _contem_proibido(c)
+        if p:
+            raise ErroSeminario("MCP %s recusado: conexão proibida (%s)." % (c["nome"], p))
+        env = c.get("env") or {}
+        if not isinstance(env, dict):
+            raise ErroSeminario("MCP %s: 'env' deve ser um objeto." % c["nome"])
+        for k in env:
+            if re.search(r"token|secret|password|senha|api[_-]?key|authorization", str(k), re.I):
+                raise ErroSeminario("MCP %s: não grave segredos na configuração; use env_vars para repassar %s."
+                                    % (c["nome"], k))
+        for k in ("token", "password", "api_key", "url"):
+            if k in c:
+                if k == "url":
+                    raise ErroSeminario("MCP %s: o orquestrador aceita somente servidores stdio." % c["nome"])
+                raise ErroSeminario("MCP %s: não grave segredos na configuração." % c["nome"])
+    return m
+
+
+def iniciar_mcp(self):
+    self.mcp = []
+    self.mcp_ferramentas = {}
+    self.mcp_definicoes = []
+    ip = self.camara or self.pasta
+    for c in _lista_mcp(self.cfg):
+        nome = c["nome"]
+        if c.get("habilitado", True) is False:
+            continue
+        if self.mock and not c.get("iniciar_no_mock", False):
+            _evento(self, {"tipo": "mcp_ignorado", "servidor": nome,
+                           "motivo": "modo simulado: servidor externo não iniciado"})
+            dizer("MCP %s ignorado no modo simulado." % nome)
+            continue
+        srv = ServidorMCP(nome, c, self, ip)
+        self.mcp.append(srv)
+        try:
+            info, ferramentas = srv.iniciar()
+        except Exception as e:
+            _evento(self, {"tipo": "mcp_falhou", "servidor": nome, "erro": str(e)})
+            dizer("MCP %s FALHOU ao iniciar: %s" % (nome, e))
+            srv.encerrar()
+            if c.get("obrigatorio", False):
+                raise ErroSeminario(str(e))
+            continue
+        permitidas = c.get("ferramentas_permitidas")
+        bloqueadas = c.get("ferramentas_bloqueadas") or []
+        expostas = []
+        for f in ferramentas:
+            original = f.get("name")
+            if not isinstance(original, str):
+                continue
+            if permitidas is not None and original not in permitidas:
+                continue
+            if original in bloqueadas:
+                continue
+            base = re.sub(r"[^a-zA-Z0-9_-]", "_", "mcp_%s_%s" % (nome, original))
+            alias = base[:64]
+            n = 2
+            while alias in self.mcp_ferramentas:
+                suf = "_%d" % n
+                alias = base[:64 - len(suf)] + suf
+                n += 1
+            esquema = f.get("inputSchema") or {"type": "object", "properties": {}}
+            if not isinstance(esquema, dict):
+                esquema = {"type": "object", "properties": {}}
+            elif esquema.get("type") != "object":
+                esquema = dict(esquema)
+                esquema["type"] = "object"
+            self.mcp_ferramentas[alias] = (srv, original)
+            self.mcp_definicoes.append({"type": "function", "function": {
+                "name": alias,
+                "description": ("[MCP %s] " % nome + str(f.get("description") or original))[:1024],
+                "parameters": esquema}})
+            expostas.append({"funcao": alias, "ferramenta": original})
+        _evento(self, {"tipo": "mcp_iniciado", "servidor": nome, "pid": srv.proc.pid,
+                       "diretorio": ip, "informacoes": info, "ferramentas": expostas})
+        dizer("MCP %s iniciado: %d ferramenta(s) disponível(is) para o DeepSeek." % (nome, len(expostas)))
+
+
+def chamar_mcp(self, alias, args):
+    srv, original = self.mcp_ferramentas[alias]
+    p = _contem_proibido(args)
+    if p:
+        texto = "RECUSADO: a chamada menciona um recurso proibido (%s)." % p
+        _evento(self, {"tipo": "mcp_chamada", "fala": len(self.falas) + 1, "servidor": srv.nome,
+                       "ferramenta_mcp": original, "funcao": alias, "argumentos": args,
+                       "recusado": True, "resultado": texto})
+        return texto
+    bruto = None
+    try:
+        bruto = srv.pedir("tools/call", {"name": original, "arguments": args})
+        partes = []
+        for item in bruto.get("content") or []:
+            if not isinstance(item, dict):
+                partes.append(str(item))
+            elif item.get("type") == "text":
+                partes.append(str(item.get("text", "")))
+            elif item.get("type") == "resource":
+                partes.append(json.dumps(item.get("resource"), ensure_ascii=False))
+            elif item.get("type") in ("image", "audio"):
+                partes.append("[%s recebido do MCP; tipo %s; conteúdo binário omitido]" % (
+                    item.get("type"), item.get("mimeType", "")))
+            else:
+                partes.append(json.dumps(item, ensure_ascii=False))
+        if not partes and bruto.get("structuredContent") is not None:
+            partes.append(json.dumps(bruto["structuredContent"], ensure_ascii=False))
+        texto = "\n".join(partes)
+        if bruto.get("isError"):
+            texto = "ERRO DO MCP: " + texto
+    except Exception as e:
+        texto = "erro no MCP %s: %s" % (srv.nome, e)
+    bruto_log = None
+    if bruto is not None:
+        bruto_log = json.loads(json.dumps(bruto, ensure_ascii=False))
+        for item in bruto_log.get("content") or []:
+            if isinstance(item, dict) and item.get("type") in ("image", "audio") and "data" in item:
+                dado = str(item.pop("data"))
+                item["data_sha256"] = sha256_texto(dado)
+                item["data_omitido"] = True
+    _evento(self, {"tipo": "mcp_chamada", "fala": len(self.falas) + 1, "servidor": srv.nome,
+                   "ferramenta_mcp": original, "funcao": alias, "argumentos": args,
+                   "resposta_mcp": bruto_log, "resultado": texto})
+    limite = int(self.cfg.get("ferramentas", {}).get("limite_saida_ferramenta_chars", 8000))
+    if len(texto) > limite:
+        texto = texto[:limite] + "\n[SAÍDA TRUNCADA em %d caracteres]" % limite
+    return texto
+
+
+def encerrar_mcp(self):
+    if getattr(self, "_mcp_encerrado", False):
+        return
+    self._mcp_encerrado = True
+    for srv in getattr(self, "mcp", []):
+        pid = srv.proc.pid if srv.proc else None
+        srv.encerrar()
+        try:
+            _evento(self, {"tipo": "mcp_encerrado", "servidor": srv.nome, "pid": pid,
+                           "codigo_saida": srv.proc.poll() if srv.proc else None})
+        except Exception:
+            pass
+
+
+Seminario.iniciar_mcp = iniciar_mcp
+Seminario.encerrar_mcp = encerrar_mcp
+
+
+
+
+# ---------------------------------------------------------------- leitura e criação
+def _rodar_auxiliar(cmd, timeout=60):
+    return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          encoding="utf-8", errors="replace", timeout=timeout, env=_ambiente_limpo())
+
+
+def _metadados_imagem(alvo):
+    with open(alvo, "rb") as f:
+        d = f.read(1024 * 1024)
+    meta = {"arquivo": os.path.basename(alvo), "bytes": os.path.getsize(alvo),
+            "tipo": mimetypes.guess_type(alvo)[0] or "desconhecido", "sha256": sha256_arquivo(alvo)}
+    try:
+        if d[:8] == b"\x89PNG\r\n\x1a\n":
+            meta["largura"], meta["altura"] = struct.unpack(">II", d[16:24])
+        elif d[:6] in (b"GIF87a", b"GIF89a"):
+            meta["largura"], meta["altura"] = struct.unpack("<HH", d[6:10])
+        elif d[:2] == b"BM":
+            meta["largura"], meta["altura"] = struct.unpack("<ii", d[18:26])
+        elif d[:2] == b"\xff\xd8":
+            i = 2
+            while i + 9 < len(d):
+                if d[i] != 0xFF:
+                    i += 1
+                    continue
+                marca = d[i + 1]
+                if marca in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                    alt, larg = struct.unpack(">HH", d[i + 5:i + 9])
+                    meta["largura"], meta["altura"] = larg, alt
+                    break
+                if marca in (0xD8, 0xD9) or marca == 0xFF:
+                    i += 1
+                    continue
+                tam = struct.unpack(">H", d[i + 2:i + 4])[0]
+                i += 2 + tam
+        elif d[:4] == b"RIFF" and d[8:12] == b"WEBP" and d[12:16] == b"VP8X":
+            meta["largura"] = int.from_bytes(d[24:27], "little") + 1
+            meta["altura"] = int.from_bytes(d[27:30], "little") + 1
+    except (struct.error, ValueError):
+        pass
+    return meta
+
+
+def _python_tem(modulo):
+    try:
+        import importlib.util
+        return importlib.util.find_spec(modulo) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def ferramenta_leitura_criacao(nome, args, camara, cfg_f):
+    extensoes = EXT_IMAGENS | {".bmp", ".tif", ".tiff", ".svg"}
+    if nome == "ler_documento":
+        alvo = caminho_na_camara(camara, args.get("caminho"))
+        ext = os.path.splitext(alvo)[1].lower()
+        if ext in (".txt", ".md", ".csv", ".json", ".svg"):
+            with open(alvo, "r", encoding="utf-8-sig", errors="replace") as f:
+                texto = f.read()
+            if ext == ".json":
+                try:
+                    texto = json.dumps(json.loads(texto), ensure_ascii=False, indent=2)
+                except ValueError:
+                    pass
+            return texto
+        if ext == ".docx":
+            with zipfile.ZipFile(alvo) as z:
+                info = z.getinfo("word/document.xml")
+                if info.file_size > 20 * 1024 * 1024:
+                    return "INDISPONÍVEL: o conteúdo do DOCX é grande demais."
+                bruto = z.read(info)
+            if b"<!DOCTYPE" in bruto.upper() or b"<!ENTITY" in bruto.upper():
+                return "RECUSADO: DOCX com declaração XML não permitida."
+            raiz = ET.fromstring(bruto)
+            w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+            linhas = []
+            for p in raiz.iter(w + "p"):
+                partes = []
+                for e in p.iter():
+                    if e.tag == w + "t":
+                        partes.append(e.text or "")
+                    elif e.tag == w + "tab":
+                        partes.append("\t")
+                    elif e.tag in (w + "br", w + "cr"):
+                        partes.append("\n")
+                linhas.append("".join(partes))
+            return "\n".join(linhas)
+        if ext == ".pdf":
+            exe = shutil.which("pdftotext")
+            if exe:
+                p = _rodar_auxiliar([exe, "-enc", "UTF-8", "-layout", alvo, "-"])
+                if p.returncode != 0:
+                    return "erro ao ler PDF com pdftotext: " + p.stderr[-2000:]
+                return p.stdout if p.stdout.strip() else "PDF sem texto extraível (pode ser um documento digitalizado)."
+            if _python_tem("pypdf"):
+                codigo = ("import sys\nfrom pypdf import PdfReader\n"
+                          "sys.stdout.reconfigure(encoding='utf-8')\n"
+                          "print('\\n'.join((p.extract_text() or '') for p in PdfReader(sys.argv[1]).pages))\n")
+                p = _rodar_auxiliar([sys.executable, "-c", codigo, alvo])
+                if p.returncode == 0:
+                    return p.stdout or "PDF sem texto extraível."
+                return "erro ao ler PDF com pypdf: " + p.stderr[-2000:]
+            return "INDISPONÍVEL: leitura de PDF requer pdftotext (Poppler) ou pypdf; nenhum dos dois está instalado."
+        return "INDISPONÍVEL: formato %s não suportado. Use PDF, TXT, MD, CSV, JSON ou DOCX." % (ext or "(sem extensão)")
+
+    if nome == "descrever_imagem":
+        alvo = caminho_na_camara(camara, args.get("caminho"))
+        if os.path.splitext(alvo)[1].lower() not in extensoes:
+            return "INDISPONÍVEL: o arquivo não é uma imagem suportada."
+        meta = _metadados_imagem(alvo)
+        saida = "Metadados:\n" + json.dumps(meta, ensure_ascii=False, indent=2)
+        saida += "\nO DeepSeek não recebe imagens; aqui há apenas metadados e OCR. GPT e Grok são os participantes que veem imagens."
+        exe = shutil.which("tesseract")
+        if not exe:
+            return saida + "\nOCR INDISPONÍVEL: tesseract não está instalado."
+        p = _rodar_auxiliar([exe, alvo, "stdout"], timeout=120)
+        if p.returncode != 0:
+            return saida + "\nOCR falhou: " + p.stderr[-2000:]
+        return saida + "\nOCR (tesseract):\n" + (p.stdout.strip() or "(nenhum texto reconhecido)")
+
+    if nome == "criar_imagem":
+        caminho = args.get("caminho")
+        svg = args.get("svg")
+        if not isinstance(svg, str) or not svg.strip():
+            return "erro: informe o conteúdo SVG no campo 'svg'."
+        alvo = caminho_na_camara(camara, caminho)
+        ext = os.path.splitext(alvo)[1].lower()
+        if ext not in (".svg", ".png"):
+            return "erro: o caminho deve terminar em .svg ou .png."
+        if re.search(r"<!DOCTYPE|<!ENTITY", svg, re.I):
+            return "RECUSADO: SVG com DOCTYPE ou ENTITY não é permitido."
+        try:
+            raiz = ET.fromstring(svg)
+        except ET.ParseError as e:
+            return "erro: SVG inválido: %s" % e
+        if raiz.tag.split("}")[-1].lower() != "svg":
+            return "erro: o elemento raiz precisa ser <svg>."
+        for e in raiz.iter():
+            tag = e.tag.split("}")[-1].lower()
+            if tag in ("script", "foreignobject"):
+                return "RECUSADO: SVG contém elemento não permitido (%s)." % tag
+            for k, v in e.attrib.items():
+                kk = k.split("}")[-1].lower()
+                if kk.startswith("on"):
+                    return "RECUSADO: SVG contém atributo de evento."
+                if kk == "href" and not v.strip().startswith(("#", "data:image/png", "data:image/jpeg")):
+                    return "RECUSADO: SVG referencia recurso externo."
+        if re.search(r"url\(\s*['\"]?\s*(?!#|data:image/(png|jpeg))", svg, re.I) or re.search(r"@import", svg, re.I):
+            return "RECUSADO: SVG referencia recurso externo."
+        svg_rel = os.path.splitext(caminho)[0] + ".svg"
+        png_rel = os.path.splitext(caminho)[0] + ".png"
+        alvo_svg = caminho_na_camara(camara, svg_rel)
+        alvo_png = caminho_na_camara(camara, png_rel)
+        os.makedirs(os.path.dirname(alvo_svg), exist_ok=True)
+        with open(alvo_svg, "w", encoding="utf-8", newline="\n") as f:
+            f.write(svg)
+        resultado = "SVG gravado: " + svg_rel.replace("\\", "/")
+        if ext == ".svg" and args.get("png") is False:
+            return resultado
+        falhas = []
+        if _python_tem("cairosvg"):
+            codigo = "import sys,cairosvg\ncairosvg.svg2png(url=sys.argv[1],write_to=sys.argv[2])\n"
+            p = _rodar_auxiliar([sys.executable, "-c", codigo, alvo_svg, alvo_png])
+            if p.returncode == 0 and os.path.isfile(alvo_png):
+                return resultado + "\nPNG gravado: " + png_rel.replace("\\", "/")
+            falhas.append("cairosvg: " + p.stderr[-500:].strip())
+        exe = shutil.which("inkscape")
+        if exe:
+            p = _rodar_auxiliar([exe, alvo_svg, "--export-type=png", "--export-filename=" + alvo_png])
+            if p.returncode == 0 and os.path.isfile(alvo_png):
+                return resultado + "\nPNG gravado: " + png_rel.replace("\\", "/")
+            falhas.append("inkscape: " + p.stderr[-500:].strip())
+        return resultado + "\nPNG INDISPONÍVEL: " + ("; ".join(falhas) if falhas else "cairosvg e inkscape não estão instalados.")
+    raise ErroSeminario("ferramenta desconhecida: " + nome)
+
+
+_executar_ferramenta_base = executar_ferramenta
+
+
+def executar_ferramenta(nome, args, camara, cfg_f, mock=False):
+    if nome not in ("ler_documento", "descrever_imagem", "criar_imagem"):
+        return _executar_ferramenta_base(nome, args, camara, cfg_f, mock=mock)
+    limite = int(cfg_f.get("limite_saida_ferramenta_chars", 8000))
+    try:
+        saida = ferramenta_leitura_criacao(nome, args, camara, cfg_f)
+    except ErroSeminario as e:
+        saida = str(e)
+    except Exception as e:
+        saida = "erro na ferramenta %s: %s: %s" % (nome, type(e).__name__, e)
+    if len(saida) > limite:
+        saida = saida[:limite] + "\n[SAÍDA TRUNCADA em %d caracteres]" % limite
+    return saida
+
+
+FERRAMENTAS_DEEPSEEK.extend([
+    {"type": "function", "function": {"name": "ler_documento",
+        "description": "Extrai texto de PDF, TXT, MD, CSV, JSON ou DOCX dentro da câmara.",
+        "parameters": {"type": "object", "properties": {"caminho": {"type": "string"}}, "required": ["caminho"]}}},
+    {"type": "function", "function": {"name": "descrever_imagem",
+        "description": "Devolve metadados e OCR local de uma imagem da câmara. Não fornece visão da imagem.",
+        "parameters": {"type": "object", "properties": {"caminho": {"type": "string"}}, "required": ["caminho"]}}},
+    {"type": "function", "function": {"name": "criar_imagem",
+        "description": "Salva um SVG escrito por você na câmara e tenta gerar também um PNG.",
+        "parameters": {"type": "object", "properties": {
+            "caminho": {"type": "string", "description": "Caminho terminado em .svg ou .png"},
+            "svg": {"type": "string", "description": "Conteúdo completo do SVG"},
+            "png": {"type": "boolean", "description": "Gerar PNG também (padrão: sim)"}},
+            "required": ["caminho", "svg"]}}},
+])
+
+
+# ---------------------------------------------------------------- imagens de entrada
+def preparar_imagens(self):
+    self.imagens_anexadas = []
+    for origem in (getattr(self.args, "imagens", None) or []):
+        origem = os.path.abspath(origem)
+        ext = os.path.splitext(origem)[1].lower()
+        if not os.path.isfile(origem) or ext not in EXT_IMAGENS:
+            raise ErroSeminario("Imagem inválida ou inexistente (%s). Use PNG, JPG, GIF ou WEBP." % origem)
+        base = self.camara or self.pasta
+        real_base = os.path.realpath(base)
+        if os.path.realpath(origem).startswith(real_base.rstrip(os.sep) + os.sep) and self.camara:
+            destino = os.path.realpath(origem)
+        else:
+            n = 1
+            nome = os.path.basename(origem)
+            while True:
+                rel = os.path.join("anexos", os.path.basename(nome))
+                destino = os.path.join(base, rel)
+                self_dest = caminho_na_camara(base, destino)
+                if not os.path.exists(self_dest):
+                    destino = self_dest
+                    break
+                if sha256_arquivo(self_dest) == sha256_arquivo(origem):
+                    destino = self_dest
+                    break
+                n += 1
+                nome = "%s-%d%s" % (os.path.splitext(os.path.basename(origem))[0], n, ext)
+            os.makedirs(os.path.dirname(destino), exist_ok=True)
+            shutil.copyfile(origem, destino)
+        self.imagens_anexadas.append(destino)
+        _evento(self, {"tipo": "imagem_anexada", "arquivo": destino, "sha256": sha256_arquivo(destino)})
+
+
+def imagens_atuais(self):
+    cfg_i = self.cfg.get("imagens", {})
+    lista = []
+    for p in getattr(self, "imagens_anexadas", []):
+        if os.path.isfile(p):
+            if self.camara:
+                try:
+                    caminho_na_camara(self.camara, p)
+                except ErroSeminario:
+                    continue
+            lista.append(p)
+    if self.camara and cfg_i.get("detectar_na_camara", True):
+        achadas = []
+        for raiz, dirs, arquivos in os.walk(self.camara):
+            dirs[:] = sorted(d for d in dirs if d not in IGNORAR_DIRS)
+            for a in sorted(arquivos):
+                if os.path.splitext(a)[1].lower() not in EXT_IMAGENS:
+                    continue
+                c = os.path.join(raiz, a)
+                try:
+                    c = caminho_na_camara(self.camara, c)
+                    if os.path.isfile(c):
+                        achadas.append((os.path.getmtime(c), c))
+                except (ErroSeminario, OSError):
+                    continue
+        for _, c in sorted(achadas, key=lambda x: (-x[0], x[1])):
+            if c not in lista:
+                lista.append(c)
+    limite = int(cfg_i.get("max_por_turno", 8))
+    return lista[:max(0, limite)]
+
+
+Seminario.preparar_imagens = preparar_imagens
+Seminario.imagens_atuais = imagens_atuais
+
+
+
+
+# ---------------------------------------------------------------- escolha de modelo e esforço
+RE_PEDIR_NIVEL = re.compile(r"^\s*(?:[-*]\s*)?\x60?PEDIR_NIVEL:\s*(.+?)\x60?\s*$")
+RE_DEFINIR_NIVEL = re.compile(r"^\s*(?:[-*]\s*)?\x60?DEFINIR_NIVEL:\s*([^|]+?)\s*\|\s*(.+?)\x60?\s*$")
+
+
+def _niveis(self):
+    if not hasattr(self, "_nivel"):
+        self._nivel = {}
+        for pid, c in (self.cfg.get("niveis") or {}).items():
+            p = dict(c.get("padrao") or {})
+            self._nivel[pid] = {"modelo": p.get("modelo"), "esforco": p.get("esforco"), "origem": "padrão inicial"}
+    return self._nivel
+
+
+def validar_niveis(cfg):
+    niveis = cfg.get("niveis") or {}
+    for pid, c in niveis.items():
+        if pid not in cfg["participantes"]:
+            raise ErroSeminario("Níveis configurados para participante desconhecido: %s" % pid)
+        p = c.get("padrao") or {}
+        if p.get("modelo") not in (c.get("modelos") or []) or p.get("esforco") not in (c.get("esforcos") or []):
+            raise ErroSeminario("Nível padrão inválido para %s." % pid)
+    ds = cfg["deepseek"]
+    if "deepseek" in niveis:
+        for m in niveis["deepseek"]["modelos"]:
+            precos_modelo_ds(ds, m)
+
+
+def precos_modelo_ds(ds, modelo):
+    tabela = ds.get("precos_por_modelo") or {}
+    efetivo = (ds.get("aliases") or {}).get(modelo, modelo)
+    if modelo in tabela:
+        p = tabela[modelo]
+    elif efetivo in tabela:
+        p = tabela[efetivo]
+    elif efetivo == ds.get("modelo"):
+        p = ds.get("precos") or {}
+    else:
+        raise ErroSeminario("Sem preços configurados para o modelo DeepSeek %s. Execução recusada." % modelo)
+    for campo in ("entrada_sem_cache_por_milhao", "saida_por_milhao"):
+        try:
+            v = Decimal(str(p.get(campo)))
+        except InvalidOperation:
+            v = Decimal(0)
+        if not v.is_finite() or v <= 0:
+            raise ErroSeminario("Preço inválido para o modelo DeepSeek %s (%s)." % (modelo, campo))
+    for campo in ("entrada_sem_cache_por_milhao", "saida_por_milhao"):
+        pass
+    return p
+
+
+def _desc_nivel(n):
+    if not n:
+        return "sem nível configurado"
+    return "%s/%s" % (n.get("modelo"), n.get("esforco"))
+
+
+def interpretar_nivel(self, pid, pedido):
+    c = (self.cfg.get("niveis") or {}).get(pid)
+    if not c:
+        raise ErroSeminario("não há níveis configurados para %s" % pid)
+    atual = dict(_niveis(self)[pid])
+    pedido = pedido.strip().strip("\x60").strip("<>").strip()
+    modelos = c.get("modelos") or []
+    esforcos = c.get("esforcos") or []
+    if "/" in pedido:
+        modelo, esforco = [x.strip() for x in pedido.rsplit("/", 1)]
+    elif pedido.lower() in esforcos:
+        modelo, esforco = atual["modelo"], pedido.lower()
+    elif pedido in modelos:
+        modelo, esforco = pedido, atual["esforco"]
+    else:
+        raise ErroSeminario("nível desconhecido '%s'" % pedido)
+    modelo = modelo or atual["modelo"]
+    esforco = (esforco or atual["esforco"]).lower()
+    if modelo not in modelos:
+        raise ErroSeminario("modelo '%s' não está entre os disponíveis para %s" % (modelo, pid))
+    if esforco not in esforcos:
+        raise ErroSeminario("esforço '%s' não está entre os disponíveis para %s" % (esforco, pid))
+    restr = (c.get("esforcos_por_modelo") or {}).get(modelo)
+    if restr and esforco not in restr:
+        raise ErroSeminario("o modelo %s não aceita o esforço %s" % (modelo, esforco))
+    return {"modelo": modelo, "esforco": esforco}
+
+
+def aplicar_pedido_nivel(self, autor, alvo, pedido, fala, lider_na_fala):
+    anterior = dict(_niveis(self).get(alvo) or {})
+    erro = None
+    novo = None
+    if alvo not in self.cfg["participantes"]:
+        erro = "participante desconhecido"
+    elif autor != alvo and (lider_na_fala is None or autor != lider_na_fala):
+        erro = "somente o líder vigente pode definir o nível de outro participante"
+    else:
+        try:
+            novo = interpretar_nivel(self, alvo, pedido)
+        except ErroSeminario as e:
+            erro = str(e)
+    dados = {
+        "tipo": "nivel_recusado" if erro else "nivel_escolhido",
+        "fala": fala, "autor": autor, "participante": alvo, "pedido": pedido,
+        "anterior": _desc_nivel(anterior) if anterior else None,
+        "novo": _desc_nivel(novo) if novo else None,
+        "vale_a_partir_de": "próximo turno de %s" % alvo,
+        "errou": None,
+    }
+    dados.pop("errou")
+    if erro:
+        dados["motivo"] = erro
+        dizer("   (nível recusado: %s pediu '%s' para %s: %s)" % (autor, pedido, alvo, erro))
+    else:
+        novo["origem"] = ("escolha do próprio participante" if autor == alvo else "definido pelo líder %s" % autor)
+        self._nivel[alvo] = novo
+        dados["origem"] = novo["origem"]
+        if alvo == "deepseek" and hasattr(self, "orcamento"):
+            ds = self.cfg["deepseek"]
+            p = precos_modelo_ds(ds, novo["modelo"])
+            mt = max_tokens_nivel(ds, novo["esforco"])
+            orc = self.orcamento
+            teto, _ = orc.teto_efetivo()
+            restante = teto - Orcamento.estado(self.registro.ler())["comprometido"]
+            minimo = Decimal(mt) * Decimal(str(p["saida_por_milhao"])) / Decimal(1000000)
+            dados["reserva_minima_saida_usd"] = str(minimo.quantize(Decimal("0.000000001"), rounding=ROUND_UP))
+            dados["saldo_usd"] = str(restante)
+            dados["aviso_orcamento"] = ("o nível só será usado se a reserva completa couber no teto"
+                                        if minimo > restante else "")
+        dizer("   >>> NÍVEL: %s -> %s (%s)" % (alvo, _desc_nivel(novo), novo["origem"]))
+    _evento(self, dados)
+
+
+def max_tokens_nivel(ds, esforco):
+    tabela = ds.get("max_tokens_por_esforco") or {}
+    return int(tabela.get(esforco, ds["max_tokens"]))
+
+
+def _preparar_deepseek_original(self):
+    """Ajusta a API e a reserva ao nível escolhido, antes de qualquer chamada do turno."""
+    base = dict(self.cfg["deepseek"])
+    if "deepseek" not in (self.cfg.get("niveis") or {}):
+        return
+    n = _niveis(self)["deepseek"]
+    modelo = n["modelo"]
+    esforco = n["esforco"]
+    p = precos_modelo_ds(base, modelo)
+    base["modelo"] = (base.get("aliases") or {}).get(modelo, modelo)
+    base["max_tokens"] = max_tokens_nivel(base, esforco)
+    if esforco == "none":
+        base["_parametros"] = {"thinking": {"type": "disabled"}}
+    else:
+        base["_parametros"] = {"thinking": {"type": "enabled"}, "reasoning_effort": esforco}
+    self.ds_ativo = base
+    self.orcamento.preco_entrada = Decimal(str(p["entrada_sem_cache_por_milhao"]))
+    self.orcamento.preco_saida = Decimal(str(p["saida_por_milhao"]))
+    self.orcamento.max_tokens = int(base["max_tokens"])
+
+
+def preparar_deepseek(self):
+    _preparar_deepseek_original(self)
+    if "deepseek" not in (self.cfg.get("niveis") or {}):
+        return
+    padrao = self.cfg["niveis"]["deepseek"]["padrao"]
+    atual = dict(self._nivel["deepseek"])
+    if atual["modelo"] == padrao["modelo"] and atual["esforco"] == padrao["esforco"]:
+        return
+    orc = self.orcamento
+    # Estimativa mínima com o prompt atual; a reserva definitiva continua sendo feita antes do envio.
+    prompt = getattr(self, "_prompt_preparo", "") or ""
+    corpo = json.dumps({"content": prompt}, ensure_ascii=False).encode("utf-8")
+    cabe, pior, _, teto = orc.cabe(corpo)
+    if cabe:
+        return
+    if self._tentar_extra_meio_sessao(getattr(self, "_rodada_preparo", 0)):
+        cabe, pior, _, teto = orc.cabe(corpo)
+        if cabe:
+            return
+    custo_atual = (orc.preco_entrada * Decimal(len(corpo)) + orc.preco_saida * Decimal(orc.max_tokens)) / Decimal(1000000)
+    pp = precos_modelo_ds(self.cfg["deepseek"], padrao["modelo"])
+    custo_padrao = (Decimal(len(corpo)) * Decimal(str(pp["entrada_sem_cache_por_milhao"])) +
+                    Decimal(max_tokens_nivel(self.cfg["deepseek"], padrao["esforco"])) *
+                    Decimal(str(pp["saida_por_milhao"]))) / Decimal(1000000)
+    if custo_padrao >= custo_atual:
+        return
+    novo = {"modelo": padrao["modelo"], "esforco": padrao["esforco"],
+            "origem": "retorno ao padrão por orçamento insuficiente"}
+    self._nivel["deepseek"] = novo
+    _preparar_deepseek_original(self)
+    _evento(self, {"tipo": "nivel_fallback", "fala": len(self.falas) + 1, "participante": "deepseek",
+                   "anterior": _desc_nivel(atual), "novo": _desc_nivel(novo),
+                   "motivo": "a reserva estimada do nível escolhido não cabe no teto",
+                   "reserva_estimada_usd": str(pior), "teto_efetivo_usd": str(teto)})
+    dizer("   (DeepSeek voltou ao nível padrão %s: o nível %s não cabe no orçamento)" % (
+        _desc_nivel(novo), _desc_nivel(atual)))
+
+
+def _cfg_ds_ativa(self):
+    return getattr(self, "ds_ativo", None) or self.cfg["deepseek"]
+
+
+def instrucoes_capacidades(self, pid, imagens):
+    partes = []
+    niveis = self.cfg.get("niveis") or {}
+    if pid in niveis:
+        partes.append("NÍVEIS DISPONÍVEIS: você decide quais ferramentas e qual nível usar. Nada obriga a usar tudo.")
+        alvos = list(niveis) if pid == self.lider else [pid]
+        for a in alvos:
+            c = niveis[a]
+            partes.append("- %s: agora %s. Modelos: %s. Esforços: %s." % (
+                a, _desc_nivel(_niveis(self).get(a)), ", ".join(c["modelos"]), ", ".join(c["esforcos"])))
+            if a == "deepseek":
+                ds = self.cfg["deepseek"]
+                custos = []
+                for m in c["modelos"]:
+                    p = precos_modelo_ds(ds, m)
+                    custos.append("%s entrada US$ %s e saída US$ %s por milhão" % (
+                        m, p["entrada_sem_cache_por_milhao"], p["saida_por_milhao"]))
+                partes.append("  Preços do DeepSeek: " + "; ".join(custos) +
+                              ". Toda chamada respeita o teto absoluto de US$ %s." % TETO_ABSOLUTO)
+        partes.append("Para mudar a partir do seu próximo turno, escreva numa linha própria: PEDIR_NIVEL: <modelo/esforco>. "
+                      "Se não pedir, continua o nível atual.")
+        if pid == self.lider:
+            partes.append("Como líder vigente, você pode definir o nível de outro participante com: "
+                          "DEFINIR_NIVEL: <participante> | <modelo/esforco>")
+    if self.modo == "camara":
+        if pid == "deepseek":
+            nomes = [f["function"]["name"] for f in FERRAMENTAS_DEEPSEEK]
+            nomes += list(getattr(self, "mcp_ferramentas", {}).keys())
+            partes.append("FERRAMENTAS DISPONÍVEIS PARA VOCÊ: " + ", ".join(nomes) +
+                          ". Você recebe texto, metadados e OCR das imagens; GPT e Grok são os que veem as imagens.")
+        else:
+            partes.append("CAPACIDADES DISPONÍVEIS: você pode usar as ferramentas do seu CLI, ler documentos e ver imagens, "
+                          "pesquisar na web, executar testes e criar arquivos, gráficos e imagens escrevendo código "
+                          "(por exemplo, matplotlib ou Pillow), sempre trabalhando na pasta da câmara: %s. "
+                          "Os conectores MCP que o titular tiver configurado no seu CLI também estão disponíveis."
+                          % self.camara)
+    elif pid == "deepseek" and getattr(self, "mcp_ferramentas", None):
+        partes.append("CONECTORES MCP DISPONÍVEIS: " + ", ".join(self.mcp_ferramentas.keys()))
+    if imagens:
+        txt = "IMAGENS DISPONÍVEIS NESTE TURNO:\n" + "\n".join("- " + p for p in imagens)
+        if pid == "deepseek":
+            txt += "\nUse descrever_imagem para metadados e OCR, ou peça a GPT ou Grok que descrevam o conteúdo visual."
+        elif pid == "grok":
+            txt += "\nAbra essas imagens com as suas ferramentas se quiser analisá-las."
+        else:
+            txt += "\nAs imagens foram anexadas a esta chamada. Escolha se vai usá-las."
+        partes.append(txt)
+    if getattr(self, "eleicao_ativa", False):
+        partes.append("LÍDER VIGENTE: %s. A liderança muda por votação ao fim de cada rodada. "
+                      "Somente o líder vigente pode definir o número de rodadas (DEFINIR_RODADAS: <total>), "
+                      "liberar orçamento extra, definir níveis de outros e sair da câmara."
+                      % (self.lider or "ainda não eleito"))
+    return "\n".join(partes)
+
+
+
+
+# ---------------------------------------------------------------- liderança por mérito
+MAX_RODADAS_LIDER_CONSECUTIVAS = 3
+RE_VOTO = re.compile(r"^\s*(?:[-*]\s*)?\x60?VOTO_LIDER:\s*(.*?)\s*$")
+RE_RODADAS = re.compile(r"^\s*DEFINIR_RODADAS:\s*(\d+)\s*$")
+RE_EVIDENCIA = re.compile(
+    r"(^\s*EVID[EÊ]NCIA\s*:|https?://|\b[\w./-]+\.(?:py|md|json|txt|csv|svg|png|log|pdf|docx)\b|\b(?:teste|testes|diff)\b.*(?:passou|passaram|falhou|\d))",
+    re.I | re.M)
+
+
+def normalizar_participante(self, nome):
+    n = str(nome).strip().strip("\x60*_ ").lower()
+    for pid, p in self.cfg["participantes"].items():
+        if n == pid.lower() or n == str(p.get("nome", "")).lower():
+            return pid
+    aliases = {"codex": "gpt", "chatgpt": "gpt", "grok cli": "grok", "deep seek": "deepseek"}
+    a = aliases.get(n)
+    return a if a in self.cfg["participantes"] else None
+
+
+def ultima_evidencia(self, pid):
+    for f in reversed(self.falas):
+        if f.get("pid") != pid or f.get("status") != "OK":
+            continue
+        if f.get("tipo_fala") in ("votacao",):
+            continue
+        texto = "\n".join(l for l in f.get("texto", "").splitlines() if not RE_VOTO.match(l))
+        if RE_EVIDENCIA.search(texto):
+            return f["n"]
+    return 0
+
+
+def apurar_lideranca(self, votos, proxima_rodada):
+    """Votos: lista de dicts com votante, texto e status. Aplica as regras e devolve o vencedor."""
+    ordem = list(self.cfg["ordem"])
+    atual = self.lider
+    sequencia = getattr(self, "lider_sequencia", 0)
+    barrado = atual if atual is not None and sequencia >= MAX_RODADAS_LIDER_CONSECUTIVAS else None
+    contagem = {pid: 0 for pid in ordem}
+    validos, descartados = [], []
+    if barrado:
+        dizer("   >>> IMPEDIMENTO: %s liderou %d rodadas consecutivas e não pode liderar a rodada %d."
+              % (barrado, sequencia, proxima_rodada))
+        _evento(self, {"tipo": "lider_impedido", "participante": barrado, "rodadas_consecutivas": sequencia,
+                       "rodada": proxima_rodada, "volta_a_ser_elegivel_na_rodada": proxima_rodada + 1})
+    for v in votos:
+        votante = v["votante"]
+        alvo, justificativa, motivo = None, "", None
+        if v.get("status", "OK") != "OK":
+            motivo = "o participante falhou e não votou"
+        else:
+            linhas = [RE_VOTO.match(l).group(1) for l in (v.get("texto") or "").splitlines() if RE_VOTO.match(l)]
+            if not linhas:
+                motivo = "nenhum voto informado"
+            elif len(linhas) > 1:
+                motivo = "mais de um voto na mesma fala"
+            else:
+                linha = linhas[0]
+                if "|" in linha:
+                    nome, justificativa = [x.strip() for x in linha.split("|", 1)]
+                else:
+                    nome = linha.strip()
+                justificativa = justificativa.rstrip("\x60 ").strip()
+                alvo = normalizar_participante(self, nome)
+                if alvo is None or alvo not in ordem:
+                    motivo = "participante desconhecido ou fora da ordem: %s" % nome
+                elif alvo == votante:
+                    motivo = "voto em si mesmo não é permitido"
+                elif not justificativa:
+                    motivo = "voto sem justificativa"
+                elif alvo == barrado:
+                    motivo = "candidato impedido por já ter liderado 3 rodadas consecutivas"
+        reg = {"tipo": "voto_lider", "votante": votante, "candidato": alvo, "justificativa": justificativa,
+               "fala": v.get("fala"), "rodada_eleita": proxima_rodada, "valido": motivo is None}
+        if motivo:
+            reg["motivo_descarte"] = motivo
+            descartados.append(reg)
+            dizer("   VOTO descartado: %s -> %s | %s (%s)" % (votante, alvo or "?", justificativa, motivo))
+        else:
+            contagem[alvo] += 1
+            validos.append(reg)
+            dizer("   VOTO válido: %s -> %s | %s" % (votante, alvo, justificativa))
+        _evento(self, reg)
+
+    elegiveis = [p for p in ordem if p != barrado]
+    if not elegiveis:
+        raise ErroSeminario("Não há participante elegível para liderar.")
+    maximo = max(contagem[p] for p in elegiveis)
+    empatados = [p for p in elegiveis if contagem[p] == maximo]
+    evid = {p: ultima_evidencia(self, p) for p in elegiveis}
+    if len(empatados) == 1:
+        vencedor = empatados[0]
+        criterio = "maioria dos votos"
+    else:
+        melhor = max(evid[p] for p in empatados)
+        restantes = [p for p in empatados if evid[p] == melhor]
+        if len(restantes) == 1:
+            vencedor = restantes[0]
+            criterio = "desempate pela contribuição com evidência mais recente (fala %d)" % melhor
+        elif atual in restantes:
+            vencedor = atual
+            criterio = "desempate mantendo o líder atual"
+        else:
+            vencedor = next(p for p in ordem if p in restantes)
+            criterio = "desempate pela ordem dos participantes"
+        if maximo == 0:
+            criterio = "nenhum voto válido para candidato elegível; " + criterio
+    _evento(self, {"tipo": "apuracao_lider", "rodada_eleita": proxima_rodada, "contagem": contagem,
+                   "votos_validos": len(validos), "votos_descartados": len(descartados),
+                   "impedido": barrado, "vencedor": vencedor, "criterio": criterio,
+                   "ultima_evidencia": evid})
+    if vencedor == atual:
+        self.lider_sequencia = sequencia + 1
+    else:
+        self.lider_sequencia = 1
+        self.mandato = getattr(self, "mandato", 0) + 1
+    self.lider = vencedor
+    diz = ("APURAÇÃO para a rodada %d: %s | vencedor: %s (%s)" % (
+        proxima_rodada, ", ".join("%s=%d" % (p, contagem[p]) for p in ordem), vencedor, criterio))
+    dizer("   >>> " + diz)
+    if atual != vencedor:
+        _evento(self, {"tipo": "troca_lider", "anterior": atual, "novo": vencedor, "rodada": proxima_rodada,
+                       "rodadas_consecutivas": self.lider_sequencia})
+        dizer("   >>> TROCA DE LIDERANÇA: %s -> %s (rodada %d)" % (atual or "nenhum", vencedor, proxima_rodada))
+    else:
+        _evento(self, {"tipo": "lider_mantido", "lider": vencedor, "rodada": proxima_rodada,
+                       "rodadas_consecutivas": self.lider_sequencia})
+    if barrado is not None:
+        pass
+    if vencedor == barrado:
+        raise ErroSeminario("Violação interna do limite de liderança.")
+    return vencedor
+
+
+def eleger(self, proxima_rodada):
+    inicial = proxima_rodada == 1
+    if inicial:
+        self.lider_configurado = self.lider
+        self.lider = None
+        self.lider_sequencia = 0
+        dizer("\n=== Abertura: propostas para escolher o líder da rodada 1 ===")
+        for pid in self.cfg["ordem"]:
+            self.turno(pid, 0, tipo_fala="proposta")
+    dizer("\n=== Votação de liderança para a rodada %d ===" % proxima_rodada)
+    atual = self.lider
+    barrado = atual if atual is not None and getattr(self, "lider_sequencia", 0) >= MAX_RODADAS_LIDER_CONSECUTIVAS else None
+    self.contexto_votacao = {"rodada": proxima_rodada, "barrado": barrado}
+    votos = []
+    for pid in self.cfg["ordem"]:
+        f = self.turno(pid, proxima_rodada - 1, tipo_fala="votacao")
+        votos.append({"votante": pid, "texto": f["texto"], "status": f["status"], "fala": f["n"]})
+    self.contexto_votacao = None
+    vencedor = apurar_lideranca(self, votos, proxima_rodada)
+    if inicial:
+        pendente = getattr(self, "extra_inicial_pendente", None)
+        if pendente:
+            extra, justificativa = pendente["extra"], pendente["justificativa"]
+            indicado = pendente["lider"]
+            if indicado == vencedor:
+                _evento(self, {"tipo": "extra_liberado", "origem": "início da sessão", "lider": vencedor,
+                               "valor_usd": str(extra), "justificativa": justificativa})
+                dizer("   >>> EXTRA LIBERADO pelo líder eleito %s: US$ %s | %s" % (vencedor, extra, justificativa))
+            else:
+                _evento(self, {"tipo": "extra_recusado", "origem": "início da sessão", "lider": indicado,
+                               "valor_pedido_usd": str(extra), "justificativa": justificativa,
+                               "motivo": "o participante indicado não foi eleito líder da rodada 1"})
+                dizer("   (extra inicial recusado: %s não foi eleito líder)" % indicado)
+            self.extra_inicial_pendente = None
+    return vencedor
+
+
+def processar_poderes(self, pid, fala_n, texto, lider_na_fala, rodada, tipo_fala):
+    for linha in texto.splitlines():
+        limpa = linha.strip()
+        m = RE_PEDIR_NIVEL.match(linha)
+        if m:
+            pedido = m.group(1).strip()
+            # o líder também pode escrever: PEDIR_NIVEL: grok => grok-4.7/high
+            mm = re.match(r"^(\w+)\s*=>\s*(.+)$", pedido)
+            if mm:
+                alvo = normalizar_participante(self, mm.group(1)) or mm.group(1)
+                vigente = None if tipo_fala in ("proposta", "votacao") else lider_na_fala
+                aplicar_pedido_nivel(self, pid, alvo, mm.group(2), fala_n, vigente)
+            elif self.cfg.get("niveis"):
+                aplicar_pedido_nivel(self, pid, pid, pedido, fala_n, lider_na_fala)
+            continue
+        m = RE_DEFINIR_NIVEL.match(linha)
+        if m:
+            alvo = normalizar_participante(self, m.group(1)) or m.group(1)
+            vigente = None if tipo_fala in ("proposta", "votacao") else lider_na_fala
+            aplicar_pedido_nivel(self, pid, alvo, m.group(2), fala_n, vigente)
+            continue
+        m = RE_RODADAS.match(limpa)
+        if m:
+            n = int(m.group(1))
+            erro = None
+            if lider_na_fala is None or pid != lider_na_fala or tipo_fala in ("proposta", "votacao"):
+                erro = "somente o líder vigente pode definir o número de rodadas"
+            elif n < 1 or n < max(1, rodada):
+                erro = "o número precisa incluir pelo menos a rodada atual"
+            elif self.modo == "camara" and n * len(self.cfg["ordem"]) > getattr(self, "limite_turnos_fixo", 10 ** 9):
+                erro = "o pedido passa do limite máximo de turnos da câmara"
+            elif n > int((self.cfg.get("lideranca") or {}).get("max_rodadas", 100)):
+                erro = "o pedido passa do máximo de rodadas permitido"
+            antes = getattr(self, "rodadas_definidas", None) or getattr(self, "rodadas", None)
+            _evento(self, {"tipo": "rodadas_recusadas" if erro else "rodadas_definidas", "autor": pid,
+                           "fala": fala_n, "rodada": rodada, "anterior": antes, "novo": n, "motivo": erro})
+            if erro:
+                dizer("   (DEFINIR_RODADAS recusado: %s)" % erro)
+            else:
+                self.rodadas_definidas = n
+                if self.modo == "debate":
+                    self.rodadas = n
+                dizer("   >>> O líder %s definiu o total de rodadas: %d" % (pid, n))
+            continue
+        if getattr(self, "eleicao_ativa", False):
+            poder = None
+            if RE_LIBERAR.match(linha):
+                poder = "LIBERAR_EXTRA"
+            elif RE_SAIR_GLOBAL.match(linha):
+                poder = "SAIR_DA_CAMARA"
+            if poder and (lider_na_fala is None or pid != lider_na_fala or tipo_fala in ("proposta", "votacao")):
+                _evento(self, {"tipo": "poder_recusado", "autor": pid, "poder": poder, "fala": fala_n,
+                               "lider_vigente": lider_na_fala})
+                dizer("   (%s de %s recusado: somente o líder vigente pode usar esse poder)" % (poder, pid))
+
+
+RE_SAIR_GLOBAL = RE_SAIR
+
+
+_turno_base_v12 = Seminario.turno
+_montar_prompt_base_v12 = Seminario.montar_prompt
+
+
+def montar_prompt_v12(self, pid, rodada, pedido_resumo=False):
+    tipo = getattr(self, "tipo_turno_atual", "fala")
+    imagens = imagens_atuais(self)
+    self.imagens_turno = imagens
+    if tipo in ("proposta", "votacao"):
+        contexto_salvo = getattr(self, "contexto_camara", None)
+        self.contexto_camara = None
+        try:
+            base = _montar_prompt_base_v12(self, pid, rodada, False)
+        finally:
+            self.contexto_camara = contexto_salvo
+        marcador = "\n\nÉ a sua vez, "
+        corte = base.rfind(marcador)
+        if corte >= 0:
+            base = base[:corte]
+        if tipo == "proposta":
+            especial = ("[TURNO DE PROPOSTA | %s]\nApresente sua proposta de abertura para esta sessão, com evidências. "
+                        "Escreva numa linha própria EVIDENCIA: <prova ou motivo verificável>. "
+                        "Os participantes votarão na melhor proposta." % pid)
+        else:
+            cv = getattr(self, "contexto_votacao", None) or {}
+            candidatos = [p for p in self.cfg["ordem"] if p != pid and p != cv.get("barrado")]
+            especial = ("[TURNO DE VOTAÇÃO | %s]\nVote no líder da rodada %s, escolhendo a melhor proposta ou ideia "
+                        "sustentada por evidências. Não vote em você mesmo (%s). Candidatos possíveis: %s. "
+                        "Responda somente com uma linha: VOTO_LIDER: <nome> | <justificativa pelos critérios>"
+                        % (pid, cv.get("rodada"), pid, ", ".join(candidatos)))
+            if cv.get("barrado"):
+                especial += "\nImpedido nesta votação por 3 rodadas consecutivas: %s." % cv["barrado"]
+        return base + "\n\n" + especial
+    base = _montar_prompt_base_v12(self, pid, rodada, pedido_resumo)
+    caps = instrucoes_capacidades(self, pid, imagens)
+    if caps:
+        corte = base.find("\n\n")
+        # as instruções de capacidade ficam junto às instruções do papel
+        if corte >= 0:
+            base = base[:corte] + "\n\n" + caps + base[corte:]
+        else:
+            base += "\n\n" + caps
+    return base
+
+
+def turno_v12(self, pid, rodada, tipo_fala="fala"):
+    self.tipo_turno_atual = tipo_fala
+    self._rodada_preparo = rodada
+    try:
+        if self.cfg.get("niveis") and pid in self.cfg["niveis"]:
+            pass
+        if getattr(self, "modo", "debate") is not None and pid == "deepseek":
+            if self.cfg.get("niveis"):
+                preparar_deepseek(self)
+        return _turno_base_v12(self, pid, rodada, tipo_fala)
+    finally:
+        self.tipo_turno_atual = "fala"
+
+
+Seminario.montar_prompt = montar_prompt_v12
+Seminario.turno = turno_v12
+
+
+
+def mock_texto_eleicao(pid, prompt):
+    # Somente o trecho final do prompt indica que o turno atual é de proposta ou votação.
+    linhas = prompt.splitlines()
+    ultimo = -1
+    tipo = None
+    for i, linha in enumerate(linhas):
+        if linha.startswith("[TURNO DE PROPOSTA | ") and linha.endswith("]"):
+            ultimo, tipo = i, "proposta"
+        elif linha.startswith("[TURNO DE VOTAÇÃO | ") and linha.endswith("]"):
+            ultimo, tipo = i, "votacao"
+    if ultimo < 0:
+        return None
+    trecho = "\n".join(linhas[ultimo:])
+    if "\n\nÉ a sua vez, " in trecho:
+        return None
+    forcado = os.environ.get("SEMINARIO_MOCK_%s_%s" % (pid.upper(), tipo.upper()))
+    if forcado:
+        return forcado
+    if tipo == "proposta":
+        return "[SIMULADO] %s: proponho começar pela leitura da missão e dividir o trabalho.\nEVIDENCIA: o plano permite revisar o resultado em cada rodada." % pid
+    m = re.search(r"Candidatos possíveis: (.*?)\. Responda", trecho)
+    candidatos = [x.strip() for x in m.group(1).split(",")] if m else []
+    candidatos = [x for x in candidatos if x and x != pid]
+    if not candidatos:
+        return "[SIMULADO] Sem candidato disponível."
+    return "VOTO_LIDER: %s | [SIMULADO] melhor proposta, sustentada por evidências" % candidatos[0]
+
+
+def mcp_mock_chamadas(corpo):
+    if corpo["messages"][-1].get("role") == "tool":
+        return []
+    ferramentas = [t.get("function", {}).get("name", "") for t in corpo.get("tools") or []]
+    mcp = [n for n in ferramentas if n.startswith("mcp_")]
+    if not mcp:
+        return []
+    return [{"id": "call_mock_mcp", "type": "function",
+             "function": {"name": mcp[0], "arguments": json.dumps({"texto": "teste simulado"})}}]
+
+
+def descrever_evento(r):
+    t = r.get("tipo")
+    if t == "voto_lider":
+        return "Voto para a rodada %s: %s -> %s | justificativa: %s | %s" % (
+            r.get("rodada_eleita"), r.get("votante"), r.get("candidato") or "?",
+            r.get("justificativa") or "(sem justificativa)",
+            "válido" if r.get("valido") else "descartado (%s)" % r.get("motivo_descarte"))
+    if t == "apuracao_lider":
+        return "Apuração para a rodada %s: %s | vencedor: %s | critério: %s" % (
+            r.get("rodada_eleita"), ", ".join("%s=%s" % kv for kv in (r.get("contagem") or {}).items()),
+            r.get("vencedor"), r.get("criterio"))
+    if t == "lider_impedido":
+        return "Impedimento: %s liderou %s rodadas consecutivas e não pode liderar a rodada %s; volta a ser elegível na rodada %s." % (
+            r.get("participante"), r.get("rodadas_consecutivas"), r.get("rodada"), r.get("volta_a_ser_elegivel_na_rodada"))
+    if t == "troca_lider":
+        return "Troca de liderança na rodada %s: %s -> %s." % (r.get("rodada"), r.get("anterior") or "nenhum", r.get("novo"))
+    if t == "lider_mantido":
+        return "Liderança mantida na rodada %s: %s (%s rodada(s) consecutiva(s))." % (
+            r.get("rodada"), r.get("lider"), r.get("rodadas_consecutivas"))
+    dados = {k: v for k, v in r.items() if k not in ("hash", "hash_anterior", "seq", "tipo", "quando_utc", "quando_cuiaba")}
+    return "%s: %s" % (t, json.dumps(dados, ensure_ascii=False))
+
+
+# Mantém a liberação condicional: o extra só é usado quando o DeepSeek precisa.
+# Antes de trocar de líder, um pedido ainda pendente do líder vigente é processado
+# somente se alguma chamada do DeepSeek tiver sido bloqueada pelo orçamento.
+_eleger_base_v12 = eleger
+
+
+def eleger(self, proxima_rodada):
+    if proxima_rodada > 1 and self.lider:
+        f = self._ultima_fala_lider()
+        if f and f["n"] not in self.extras_usados_fala and any(RE_LIBERAR.match(l) for l in f["texto"].splitlines()):
+            houve = False
+            ep = 0
+            regs = self.registro.ler()
+            for r in regs:
+                if r.get("tipo") == "orcamento_recusa":
+                    ep = r["seq"]
+            fs = next((r["seq"] for r in regs if r.get("tipo") == "turno" and r.get("fala") == f["n"]), 0)
+            # Uma recusa anterior também conta: o líder pode ter respondido a ela.
+            if ep:
+                ult_extra = max([r["seq"] for r in regs if r.get("tipo") == "extra_liberado"] or [0])
+                houve = ep > ult_extra
+            if houve:
+                self._tentar_extra_meio_sessao(proxima_rodada - 1)
+    marca = len(self.falas)
+    vencedor = _eleger_base_v12(self, proxima_rodada)
+    self.eleicao_bloqueada_orcamento = any(
+        f["pid"] == "deepseek" and f["status"] != "OK" and "orçamento insuficiente" in f["texto"]
+        for f in self.falas[marca:])
+    return vencedor
 
 
 if __name__ == "__main__":
