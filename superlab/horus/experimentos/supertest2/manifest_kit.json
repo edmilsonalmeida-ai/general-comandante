@@ -1,0 +1,12 @@
+{
+  "versao": "SUPERTEST-2-2026-12-30",
+  "escopo": "LAB_ONLY — kit público sem gabarito",
+  "gabarito_lacrado_sha256": "e49857d8794f6efc258a27a4a1ecdde0d8e50b640de857f4f64c908e6b19a8a9",
+  "arquivos": {
+    "casos.json": "c0d8753290e9560f3a088d5a665ae53415740cce156f74486c1624d6c21f569f",
+    "casos.md": "9357e429c4566f417c460853ccd0b6e29711ef0343d8e584adb35a084b6a9aa0",
+    "prompt_agentes.md": "5ca378543a045f15d564826a55281ea4134cc0c4121dea4d062d20efa6a79e5c",
+    "pontuar.py": "535664b4e03aa7c30f322f6eecba9585133c28e9ab5962c59df3e8e249988d0d",
+    "ROTEIRO.md": "507e6cc8edd9aabe8a18d41ff66188b4a2e6fbbbf50ae217a626491e079e3b7d"
+  }
+}
