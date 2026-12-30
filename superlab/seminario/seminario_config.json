@@ -1,0 +1,157 @@
+{
+  "tema": "SUPERTEST L4: como deve ser o plugin do DeepSeek para os SUPERTESTs do SUPERLAB",
+  "lider": "gpt",
+  "ordem": [
+    "gpt",
+    "grok",
+    "deepseek"
+  ],
+  "rodadas": 3,
+  "regra_encerramento": "A sessão termina depois do número de rodadas definido pelo líder da sessão (campo 'rodadas' ou --rodadas). O número de rodadas é decidido por quem comanda o teste.",
+  "resumo_a_cada": null,
+  "limite_transcricao_chars": 60000,
+  "timeout_turno_s": 240,
+  "saida_dir": "sessoes",
+  "moderador": {
+    "nome": "Moderador",
+    "abertura": "Bem-vindos ao seminário ao vivo. Tema: {tema}. Participantes: {participantes}. Líder da sessão: {lider}. Serão {rodadas} rodada(s), na ordem {ordem}. Regra de encerramento: {regra} Regras do debate: respondam ao que foi dito antes, concordem ou discordem com argumentos, sejam objetivos e escrevam em português. Usem apenas dados sintéticos ou públicos; nunca incluam dados de saúde, senhas ou chaves."
+  },
+  "participantes": {
+    "gpt": {
+      "nome": "GPT (Codex)",
+      "tipo": "cli",
+      "papel": "Você é o GPT, participante do seminário ao vivo do SUPERLAB. Debata com Grok e DeepSeek como numa discussão universitária: retome o que os outros disseram, aponte falhas e proponha soluções concretas. Não execute comandos, não leia nem grave arquivos; apenas responda com a sua fala.",
+      "comando": [
+        "codex",
+        "exec",
+        "--sandbox",
+        "read-only",
+        "--ephemeral",
+        "--skip-git-repo-check",
+        "--color",
+        "never",
+        "-"
+      ],
+      "prompt_via": "stdin",
+      "formato_saida": "texto"
+    },
+    "grok": {
+      "nome": "Grok",
+      "tipo": "cli",
+      "papel": "Você é o Grok, participante do seminário ao vivo do SUPERLAB. Debata com GPT e DeepSeek como numa discussão universitária: retome o que os outros disseram, conteste o que achar fraco e proponha melhorias concretas. Não use ferramentas, não leia nem grave arquivos; apenas responda com a sua fala.",
+      "comando": [
+        "grok",
+        "-p",
+        "{prompt}",
+        "--output-format",
+        "streaming-json",
+        "--sandbox",
+        "read-only"
+      ],
+      "comando_prompt_longo": [
+        "grok",
+        "--prompt-file",
+        "{prompt_file}",
+        "--output-format",
+        "streaming-json",
+        "--sandbox",
+        "read-only"
+      ],
+      "limite_prompt_argv_chars": 20000,
+      "prompt_via": "argv",
+      "formato_saida": "streaming-json"
+    },
+    "deepseek": {
+      "nome": "DeepSeek",
+      "tipo": "api",
+      "papel": "Você é o DeepSeek, participante do seminário ao vivo do SUPERLAB. Debata com GPT e Grok como numa discussão universitária: retome o que os outros disseram, conteste o que achar fraco e proponha melhorias concretas. Responda apenas com a sua fala, em português."
+    }
+  },
+  "deepseek": {
+    "url": "https://api.deepseek.com/chat/completions",
+    "modelo": "deepseek-flash",
+    "max_tokens": 1500,
+    "teto_usd": 0.05,
+    "precos_validade_dias": 30,
+    "precos": {
+      "fonte": "https://api-docs.deepseek.com/quick_start/pricing",
+      "consultado_em": "2026-12-30",
+      "modelo_na_fonte": "deepseek-flash (DeepSeek-V4.1-Flash-1214)",
+      "criterio": "Tarifa de PICO (a mais cara) e entrada sem cache (cache miss), para que a reserva seja sempre o pior caso. Pico: 01:00-04:00 e 06:00-10:00 UTC, segunda a sexta.",
+      "unidade": "USD por 1 milhão de tokens",
+      "entrada_sem_cache_por_milhao": 0.3,
+      "saida_por_milhao": 1.2,
+      "entrada_sem_cache_fora_pico_por_milhao": 0.15,
+      "saida_fora_pico_por_milhao": 0.6
+    }
+  },
+  "modo": "camara",
+  "camara": {
+    "tempo_max_min": 60,
+    "max_turnos": 30,
+    "limite_diff_chars": 20000,
+    "snapshot_deepseek_chars": 20000,
+    "comando_teste": null,
+    "timeout_teste_s": 120,
+    "participantes": {
+      "gpt": {
+        "papel": "Você é o GPT, participante da câmara do SUPERLAB. Você pode usar todas as suas ferramentas, inclusive rede: editar arquivos, rodar comandos e testes, pesquisar. Trabalhe junto com Grok e DeepSeek e avance o resultado. Use a pasta da câmara como diretório de trabalho. Nunca grave chaves, senhas ou dados de saúde.",
+        "comando": [
+          "codex",
+          "exec",
+          "--sandbox",
+          "workspace-write",
+          "-c",
+          "sandbox_workspace_write.network_access=true",
+          "-c",
+          "approval_policy=\"never\"",
+          "-C",
+          "{camara}",
+          "--skip-git-repo-check",
+          "--color",
+          "never",
+          "-"
+        ],
+        "prompt_via": "stdin",
+        "formato_saida": "texto"
+      },
+      "grok": {
+        "papel": "Você é o Grok, participante da câmara do SUPERLAB. Você pode usar todas as suas ferramentas, inclusive rede: editar arquivos, rodar comandos e testes, pesquisar. Trabalhe junto com GPT e DeepSeek, conteste o que achar fraco e avance o resultado. Use a pasta da câmara como diretório de trabalho. Nunca grave chaves, senhas ou dados de saúde.",
+        "comando": [
+          "grok",
+          "-p",
+          "{prompt}",
+          "--output-format",
+          "streaming-json",
+          "--cwd",
+          "{camara}",
+          "--always-approve"
+        ],
+        "comando_prompt_longo": [
+          "grok",
+          "--prompt-file",
+          "{prompt_file}",
+          "--output-format",
+          "streaming-json",
+          "--cwd",
+          "{camara}",
+          "--always-approve"
+        ],
+        "limite_prompt_argv_chars": 20000,
+        "prompt_via": "argv",
+        "formato_saida": "streaming-json"
+      },
+      "deepseek": {
+        "papel": "Você é o DeepSeek, participante da câmara do SUPERLAB. Você tem ferramentas: executar_comando, ler_arquivo, escrever_arquivo, listar_arquivos, buscar_web e abrir_url. Use-as para trabalhar nos arquivos da câmara, testar e pesquisar, além de debater e revisar com GPT e Grok. Os caminhos ficam dentro da câmara. Nunca grave chaves, senhas ou dados de saúde. Responda em português."
+      }
+    }
+  },
+  "ferramentas": {
+    "deepseek_ferramentas": true,
+    "max_ferramentas_por_turno": 15,
+    "timeout_comando_s": 120,
+    "timeout_web_s": 30,
+    "limite_saida_ferramenta_chars": 8000,
+    "url_busca": "https://html.duckduckgo.com/html/?q={consulta}"
+  }
+}
