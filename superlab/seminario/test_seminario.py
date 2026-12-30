@@ -1428,7 +1428,7 @@ class TestReauditoria(Base):
                 status, _, erro = seminario._http_post(url, b"{}", CHAVE_FALSA, 5)
                 self.assertIsNone(status)
                 self.assertIn("redirecionamentos", erro)
-                self.assertEqual(enviar.call_count, 4)
+                self.assertEqual(enviar.call_count, 1)
             with mock.patch.object(seminario, "_enviar_post_fixado", return_value=(401, None, "nao")) as enviar:
                 self.assertEqual(seminario._http_post(url, b"{}", CHAVE_FALSA, 5), (401, "nao", None))
 
@@ -1459,6 +1459,87 @@ class TestReauditoria(Base):
         self.assertEqual(criar.call_args[0][0], ("8.8.8.8", 443))
         self.assertEqual(ctx.wrap_socket.call_args[1]["server_hostname"], "api.deepseek.com")
         self.assertEqual(conexao.request.call_args[0][:2], ("POST", "/chat/completions"))
+
+
+class TestReauditoria5884e34(Base):
+    def orc(self):
+        pasta = tempfile.mkdtemp(dir=self.tmp)
+        reg = seminario.Registro(pasta)
+        reg.acrescentar({"tipo": "inicio", "modo": "teste unitário"})
+        return reg, seminario.Orcamento(reg, "0.05", 0.3, 1.2, 1500)
+
+    def test_custo_acima_da_reserva_congela_e_registra_custo(self):
+        reg, orc = self.orc()
+        _, reserva, _, _ = orc.reservar("ds-001", b"{}", "teste")
+        with self.assertRaises(seminario.ContaCongelada):
+            orc.liquidar("ds-001", reserva, {"prompt_tokens": 100, "completion_tokens": 2000}, "excesso")
+        regs = reg.ler()
+        liquidacoes = [r for r in regs if r["tipo"] == "orcamento_liquidacao"]
+        self.assertEqual(len(liquidacoes), 1)
+        self.assertTrue(liquidacoes[0]["conta_congelada"])
+        self.assertGreater(Decimal(liquidacoes[0]["custo_usd"]), reserva)
+        outro = seminario.Orcamento(seminario.Registro(reg.pasta), "0.05", 0.3, 1.2, 1500)
+        with self.assertRaises(seminario.ContaCongelada):
+            outro.reservar("ds-002", b"{}", "teste")
+
+    def test_custo_dentro_da_reserva_nao_congela(self):
+        reg, orc = self.orc()
+        _, reserva, _, _ = orc.reservar("ds-001", b"{}", "teste")
+        orc.liquidar("ds-001", reserva, {"prompt_tokens": 10, "completion_tokens": 2}, "ok")
+        ok, _, _, _ = orc.reservar("ds-002", b"{}", "teste")
+        self.assertTrue(ok)
+
+    def test_excesso_interrompe_debate_e_camara(self):
+        for modo in ("debate", "camara"):
+            with self.subTest(modo=modo):
+                original = seminario.Orcamento.liquidar
+
+                def exceder(self_, chamada, reserva, uso, motivo):
+                    return original(self_, chamada, reserva,
+                                    {"prompt_tokens": 0, "completion_tokens": 100000}, motivo)
+
+                saida = os.path.join(self.tmp, "saida-" + modo)
+                args = ["--mock", "--modo", modo, "--rodadas", "3", "--saida", saida]
+                if modo == "camara":
+                    args += ["--camara", self.camara("camara-" + modo), "--max-turnos", "3"]
+                with mock.patch.object(seminario.Orcamento, "liquidar", exceder), \
+                     contextlib.redirect_stdout(io.StringIO()) as out:
+                    rc = seminario.main(args)
+                self.assertEqual(rc, 2, out.getvalue())
+                regs = registros(sessoes(saida)[-1])
+                self.assertEqual(len([r for r in regs if r["tipo"] == "orcamento_reserva"]), 1)
+                self.assertTrue(any(r.get("conta_congelada") for r in regs))
+                self.assertFalse([r for r in regs if r["tipo"] == "fim"])
+
+    def test_post_recusa_todos_os_redirecionamentos(self):
+        dns = [(seminario.socket.AF_INET, seminario.socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))]
+        with mock.patch.object(seminario.socket, "getaddrinfo", return_value=dns):
+            for codigo in (300, 301, 302, 303, 304, 307, 308):
+                for destino in ("/chat/completions", "https://api.deepseek.com/chat/completions", None):
+                    with self.subTest(codigo=codigo, destino=destino):
+                        with mock.patch.object(seminario, "_enviar_post_fixado",
+                                               return_value=(codigo, destino, "")) as enviar:
+                            status, _, erro = seminario._http_post(seminario.DEEPSEEK_URL, b"{}", CHAVE_FALSA, 5)
+                            self.assertIsNone(status)
+                            self.assertIn("RECUSADO", erro)
+                            self.assertEqual(enviar.call_count, 1)
+
+    def test_testemunha_recusa_eventos_nao_confirmados(self):
+        pasta = tempfile.mkdtemp(dir=self.tmp)
+        teste = os.path.join(self.tmp, "testemunha.json")
+        reg = seminario.Registro(pasta, testemunha=teste)
+        reg.acrescentar({"tipo": "inicio"})
+        primeiro = ler(teste)
+        reg.acrescentar({"tipo": "turno"})
+        self.assertTrue(reg.verificar()[0])
+        with open(teste, "w", encoding="utf-8") as f:
+            f.write(primeiro)
+        ok, _, motivo = reg.verificar()
+        self.assertFalse(ok)
+        self.assertIn("não confirmados", motivo)
+        self.assertEqual(rodar(["verificar-registro", "--registro", pasta, "--testemunha", teste]).returncode, 3)
+        with self.assertRaises(seminario.ErroSeminario):
+            reg.acrescentar({"tipo": "fim"})
 
 
 if __name__ == "__main__":

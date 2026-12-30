@@ -261,6 +261,9 @@ class Registro:
                                               "registra %d" % (len(registros), t_seq))
                 if t_seq >= 1 and registros[t_seq - 1].get("hash") != t_hash:
                     return False, registros, "o registro diverge da testemunha externa na posição %d" % t_seq
+                if len(registros) != t_seq or anterior != t_hash:
+                    return False, registros, ("o registro tem eventos não confirmados pela testemunha externa: "
+                                              "%d registro(s), testemunha indica %d" % (len(registros), t_seq))
             elif registros:
                 return False, registros, "testemunha externa ausente (apagada?)"
         return True, registros, "íntegro"
@@ -357,6 +360,9 @@ class Orcamento:
 
     def _exigir_conta_ativa(self):
         for r in self.registro.ler():
+            if r.get("tipo") == "orcamento_liquidacao" and r.get("conta_congelada"):
+                raise ContaCongelada("CONTAS CONGELADAS: custo acima da reserva ou do teto na chamada %s. A sessão foi interrompida."
+                                     % r.get("chamada"))
             if r.get("tipo") == "orcamento_liquidacao_duplicada":
                 raise ContaCongelada("CONTAS CONGELADAS: liquidação duplicada da chamada %s. A sessão foi interrompida."
                                      % r.get("chamada"))
@@ -458,11 +464,27 @@ class Orcamento:
             if uso_invalido:
                 base = "usage inválido recusado (%s): mantida a reserva integral" % uso_invalido
         custo = custo.quantize(Decimal("0.000000001"), rounding=ROUND_UP)
-        self.registro.acrescentar({
+        registros = self.registro.ler()
+        original = next((r for r in registros if r.get("tipo") == "orcamento_reserva"
+                         and r.get("chamada") == chamada), None)
+        reservado = Decimal(str(original["reserva_usd"])) if original is not None else Decimal(str(reserva))
+        comprometido = self.estado(registros)["comprometido"]
+        if original is not None:
+            comprometido -= reservado
+        teto, _ = self.teto_efetivo(registros)
+        excedeu = custo > reservado or custo > Decimal(str(reserva)) or comprometido + custo > teto
+        evento = {
             "tipo": "orcamento_liquidacao", "chamada": chamada, "custo_usd": str(custo),
             "reserva_usd": str(reserva), "usage": uso, "base": base,
             "fim_utc": agora()[0], "fim_cuiaba": agora()[1],
-        })
+        }
+        if excedeu:
+            evento.update({"conta_congelada": True, "motivo_congelamento": "custo acima da reserva ou do teto",
+                           "teto_efetivo_usd": str(teto)})
+        self.registro.acrescentar(evento)
+        if excedeu:
+            raise ContaCongelada("CONTAS CONGELADAS: custo acima da reserva ou do teto na chamada %s. A sessão foi interrompida."
+                                 % chamada)
         return custo
 
 
@@ -637,34 +659,24 @@ def _http_post(url, corpo_bytes, chave, timeout):
     timeout = limitar_timeout(timeout)
     if timeout <= 0:
         return None, "", "prazo da sessão ou do turno esgotado antes do envio"
-    atual = url
     limite_final = time.monotonic() + timeout
     try:
-        for salto in range(MAX_REDIRECIONAMENTOS + 1):
-            validar_url_deepseek(atual)
-            partes, ip, porta = _resolver_destino(atual)
-            restante = min(timeout, limite_final - time.monotonic())
-            if restante <= 0:
-                return None, "", "tempo esgotado"
-            status, local, texto = _enviar_post_fixado(partes, ip, porta, corpo_bytes, chave, restante)
-            if status in (301, 302, 303, 307, 308) and local:
-                if salto >= MAX_REDIRECIONAMENTOS:
-                    return None, "", "RECUSADO: mais de %d redirecionamentos" % MAX_REDIRECIONAMENTOS
-                destino = urllib.parse.urljoin(atual, local)
-                validar_url_deepseek(destino)
-                # Somente 307 e 308 preservam o POST. Reenviar uma chamada paga poderia duplicar o custo;
-                # 301, 302 e 303 mudariam o método. Em todos os casos fora desses dois, recusa-se.
-                if status not in (307, 308):
-                    return None, "", "RECUSADO: redirecionamento HTTP %d não permitido para o POST do DeepSeek" % status
-                atual = destino
-                continue
-            return status, texto, None
+        validar_url_deepseek(url)
+        partes, ip, porta = _resolver_destino(url)
+        restante = min(timeout, limite_final - time.monotonic())
+        if restante <= 0:
+            return None, "", "tempo esgotado"
+        status, local, texto = _enviar_post_fixado(partes, ip, porta, corpo_bytes, chave, restante)
+        # Cada reserva autoriza um único envio. Qualquer redirecionamento é recusado.
+        if 300 <= status < 400:
+            if local:
+                validar_url_deepseek(urllib.parse.urljoin(url, local))
+            return None, "", "RECUSADO: redirecionamentos não permitidos para o POST do DeepSeek (HTTP %d)" % status
+        return status, texto, None
     except ErroSeminario as e:
         return None, "", str(e)
     except Exception as e:
         return None, "", "%s: %s" % (type(e).__name__, e)
-    return None, "", "RECUSADO: redirecionamentos demais"
-
 
 def montar_requisicao_deepseek(cfg_ds, mensagens):
     res = Resultado()

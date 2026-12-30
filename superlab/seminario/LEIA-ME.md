@@ -428,6 +428,12 @@ Remove-Item Env:GITHUB_PERSONAL_ACCESS_TOKEN
 2. **Evento inicial obrigatório.** O primeiro evento do registro precisa ser `inicio`, com o identificador da sessão (`sessao_id`) e o hash de gênese (`hash_genese`). Um registro vazio ou sem esse evento falha na verificação, mesmo sem testemunha. As imagens e os conectores MCP só são preparados depois desse evento.
 3. **Testemunha nas sessões ao vivo.** A testemunha externa é fortemente recomendada. Para rodar ao vivo, informe `--testemunha <arquivo>`. Sem ela, o programa mostra um aviso e recusa a sessão, a menos que você passe `--sem-testemunha` explicitamente, aceitando o risco.
 4. **Revogação.** Somente HTTP 401 comprova a revogação e registra custo zero (seção 9).
-5. **Endereço fixo do DeepSeek.** O programa só envia a chave para `https://api.deepseek.com` na porta 443. Qualquer outro endereço na configuração é recusado antes de iniciar a sessão. A conexão vai direto ao IP público já validado, sem proxies do ambiente, e cada redirecionamento é conferido (no máximo 3). Redirecionamentos para outro endereço são recusados; no mesmo endereço, só 307 e 308 são seguidos.
+5. **Endereço fixo do DeepSeek.** O programa só envia a chave para `https://api.deepseek.com` na porta 443. Qualquer outro endereço na configuração é recusado antes de iniciar a sessão. A conexão vai direto ao IP público já validado, sem proxies do ambiente, e todos os redirecionamentos de POST são recusados, para que cada reserva autorize um único envio.
 
 Registros criados por versões anteriores não têm `sessao_id` nem `hash_genese` no evento inicial e, por isso, não passam na verificação desta versão.
+
+### Proteções adicionais de gastos e do registro
+
+- Se o custo liquidado passar da reserva original ou do teto efetivo, o custo real é registrado, a conta é congelada e a sessão para.
+- Quando há testemunha externa, a verificação exige que o registro termine exatamente no último evento confirmado por ela. Se o processo cair entre a gravação do registro e a da testemunha, o registro também falha na verificação.
+
