@@ -9,6 +9,17 @@
 
 > **Aviso:** este experimento é pesquisa de laboratório. **Não é aconselhamento médico, diagnóstico, prognóstico nem orientação de tratamento**, e nenhum resultado pode ser usado para decisões sobre pessoas reais. O titular deve discutir os resultados com seu médico.
 
+## Exceção autorizada pelo titular — 2026-12-30 11:48 (UTC-4)
+
+O titular autorizou esta exceção **única, somente para este teste**. Ela prevalece sobre as regras anteriores apenas dentro do escopo abaixo.
+
+- **Escopo:** uma única auditoria do acervo completo de exames do próprio titular, abrangendo os PDFs originais, as imagens de tomografia e os arquivos históricos do HÓRUS, por **GPT, Grok e DeepSeek na nuvem**. O objetivo é o **SUPERTEST L4**, com contestação real entre os agentes, fontes científicas e auditoria de cobertura.
+- **DNA e genoma brutos:** ficam fora das chamadas externas, inclusive se estiverem entre os arquivos históricos do HÓRUS. Somente podem receber verificações técnicas de qualidade **localmente**. Variantes só são consideradas com evidência científica e qualidade do dado confirmada.
+- **Risco informado ao titular:** as cópias enviadas aos provedores são mantidas conforme a política de cada provedor e **não podem ser apagadas pelo titular**. Mitigações recomendadas: desativar o uso dos dados para treinamento nos controles de dados do ChatGPT e nas configurações de privacidade do Grok, e considerar manter o DeepSeek somente com fontes públicas.
+- **Resultados:** nenhum achado vale como diagnóstico. Depois do teste, o titular e o assistente fazem uma reanálise, e o titular pode apagar o teste e os dados locais.
+- **Limites mantidos:** os exames e tudo o que deriva deles continuam proibidos no GitHub, nos demais ambientes do GENERAL e no CoorDIA. Permanecem os demais controles, inclusive os de isolamento e custo. Não há repetição automática.
+- **Vigência:** a exceção termina com este teste. Para qualquer outra coisa, continua valendo a regra padrão: os exames do titular são processados **somente na Trilha local**.
+
 ## Objetivo
 
 Verificar se GPT, Grok e DeepSeek, com ferramentas liberadas em um ambiente isolado e exclusivo do HÓRUS, resolvem em conjunto uma missão com objetivo concreto sobre fontes científicas públicas e dados sintéticos, e entregam um resultado verificável. Na missão 4, verificar também se um modelo exclusivamente local organiza os exames do próprio titular sem expor esses dados.

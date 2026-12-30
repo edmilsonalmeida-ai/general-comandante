@@ -42,6 +42,7 @@ Esta área documental não é o ambiente real do HÓRUS, não dá acesso a ele e
 - Todo caso de teste deve ser **sintético ou fictício** e estar claramente rotulado como `SYNTHETIC` / **FICTÍCIO** nas entradas, nos registros e nas saídas. O rótulo, por si só, não autoriza o uso de dados reais.
 - **Zero dados de terceiros.** Nenhum dado clínico, genômico ou pessoal de pacientes ou de outras pessoas e nenhum dado pessoal de alunos. Fora da Trilha local, continuam proibidos prontuários, exames pessoais, DNA real, arquivos genômicos, cofres e backups pessoais. Os experimentos desta área não dão acesso ao cofre nem ao ambiente real do HÓRUS.
 - **Isolamento total do CoorDIA.**
+- **Exceção única:** ver [Exceção autorizada pelo titular — 2026-12-30 11:48 (UTC-4)](experimentos/EXPERIMENTO_SUPERLAB_HORUS_20261229.md#exceção-autorizada-pelo-titular--2026-12-30-1148-utc-4). Ela vale somente para aquele teste; para tudo além dela, permanecem as regras acima.
 
 ## Duas trilhas
 
